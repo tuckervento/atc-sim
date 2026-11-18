@@ -381,6 +381,11 @@ function turnOnto(ctx: Context, j: number, node: NodeId, arrived: Edge | null, u
   const item = ctx.via[j];
   if (!item) throw new Error(`route item ${j} doesn't exist`);
   const sided = sidedWays(ctx.index, node, arrived, used, item.taxiway, fork);
+  // After a fork, every way on can be too sharp a turn off this branch (T7's VA, A, U, U2: 1.14).
+  if (sided.length === 0) {
+    const from = ctx.via[j - 1]?.taxiway ?? ctx.current;
+    return failed(j, used, `the turn onto ${item.taxiway} at ${junctionName(ctx.index, node)} is too sharp from this branch of ${from ?? 'the taxiway'}`);
+  }
   let ways = sided.map((s) => s.way);
   const side = (way: Way) => sided.find((s) => s.way === way)?.side ?? null;
   if (item.turn !== null) {

@@ -209,3 +209,12 @@ describe('a ramp route that misses', () => {
     });
   });
 });
+
+describe('a turn after a fork that no branch allows (1.14 F5)', () => {
+  it("answers unable, never throws: from T7's VA entrance, VA A U U2 (U's branches meet U2 only at sharp turns)", () => {
+    for (const runway of ['31L', '31R']) {
+      const result = route(`taxi ${runway} via VA A U U2`, 'n9328838863', 'x13b-g1011144695-j', 'T7');
+      expect(result).toMatchObject({ type: 'unable' });
+    }
+  });
+});
