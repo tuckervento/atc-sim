@@ -384,8 +384,13 @@ export interface RunwayConfiguration {
 
 export interface RunwayUse {
   end: RunwayEndDesignator;
-  /** One or both roles. A runway with both interleaves landings and takeoffs. */
+  /** One or both roles. A runway with both interleaves landings and takeoffs, unless `arrivalPriority`. */
   roles: RunwayRole[];
+  /**
+   * Only with both roles: arrivals are never held back for waiting departures, which take the
+   * gaps between them (JFK's 31R, Q 2026-11-17). Omitted = landings and takeoffs interleave.
+   */
+  arrivalPriority?: boolean;
   /**
    * The exits the tower sends arrivals to (ids of `runwayExits` for this end). Only with the
    * `arrivals` role. Omitted = every exit of the end.

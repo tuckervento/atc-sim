@@ -120,7 +120,7 @@ Generated items keep OSM ids. Hand-made items start with `x`: nodes `xk…` (Kil
 | Closures | none (stage a's Z and VA closures removed) | Q1, Q11: temporary, ignore |
 | Displaced thresholds 4L 140.2, 22R 1043.6, 13L 276.5, 31R 313.0, 13R 623.0, 31L 994.9 m | `displacedThresholdM` | Chart Supplement "Thld dsplcd" 460, 3424, 907, 1027, 2044, 3264 ft. 4R/22L: none |
 | Tower 123.9 (4L/22R, 13R/31L), 119.1 (4R/22L, 13L/31R) | `towerPositions`, `runways[].towerPosition` | Chart Supplement / FAA diagram |
-| Configuration `31s`: 31L arrivals + departures, 31R arrivals; default; arrival exits below | `configurations`, `set.defaultConfiguration` | Q (2026-11-14), Q8 |
+| Configuration `31s`: 31L arrivals + departures, 31R arrivals + departures with arrival priority (1.14a: departures take the gaps between 31R arrivals); default; arrival exits below | `configurations`, `set.defaultConfiguration` | Q (2026-11-14), Q8; Q (2026-11-17) for 31R departures and priority |
 | `h8025529446` (ILS, on Z, the diagram's "CAT 2 HOLD"): protects 4R/22L | `holdShorts.patch` | Q15b: accepted |
 | `h5607488397` (OSM ref "31R-APCH", on FB just past the 31R end): kept, faces down FB toward the crossing | `holdShorts.patch` (stage a removed it) | Q15c |
 | Runway hold `hxD13L` on D north of 13L/31R, 84.1 m from the centerline like D's south hold h8025529400 (84.3 m); D's edge from C split at node `xhD13L` | `nodes.add`, `edges.remove`/`add`, `holdShorts.add` | Q12 |
@@ -130,6 +130,7 @@ Generated items keep OSM ids. Hand-made items start with `x`: nodes `xk…` (Kil
 | Stub names NA (A → T1), TT (B → JetBlue hangar); and the 6–11 m pieces from A1, W and VA to their check-in marks named A1, W, VA | `edges.patch` | Q14; a ramp entrance's way in is its named stub |
 | 23 remote stands east of T4 as T4 gates: 72, 73 A380, 73A, 73B, 74, 78, 78B, 79, 79A, 79B, H1, H1A, H2–H11, H14 | `gates.add` | Q16 follow-up |
 | 31L departure line `line31L`: Y from n45357551 to n45355700, then Z to n4057398125 (Q1's longer queue), then Z to h8025529445 (Q1's line, 3 edges, 563 m); exits H at n4057398125 (west branch), J at n4068921630 (west branch) | `departureLines.add` | Q1, Q2 |
+| 31R departure line `line31R` (1.14a): YA from the 4L/22R hold n8025529396 through Y/YA (n45360769) to the full-length hold h45360773 (4 edges, 473 m; the ILS hold h45360770 on it doesn't stop traffic); exit Y at n45360769, south-west toward F/FA | `departureLines.add` | Q (2026-11-17), from map images |
 | Kilo pad, Zulu pad, penalty box, South Hardstand | `nodes.add`, `edges.add`, `holdingAreas.add` | Q3–Q5, Q9, follow-ups; below |
 | 9 hangars | `nodes.add`, `edges.add`, `hangars.add` | Q10; below |
 | 21 arrival exits (31L 8, 31R 13), in Q's order | `runwayExits.add`, `configurations[31s].arrivalExits` | Q8 |

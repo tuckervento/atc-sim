@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-17 (1.13c done: before the soak tests)_
+_Last updated: 2026-11-17 (1.14a done: peak throughput)_
 
 ## Snapshot
 
-21 of 22 tasks done: all of Phase 0 (0.1–0.6), 1.1–1.13, 1.13b and 1.13c. Left: 1.14. **LGA imports as a format check** (1.6), and **the map renders any airport** (1.7, Q checked it against the FAA diagram). **The simulated tower** (1.10, about 37 takeoffs an hour on 31L alongside 15 landings), **the reworked ramp** (1.11, with granular locks) and **the rule checks and score** (1.12) run. **The browser app (1.13) plays KJFK live with typed commands**: Q's manual run ended at Departures 5, Arrivals 3.
+22 of 23 tasks done: all of Phase 0 (0.1–0.6), 1.1–1.13, 1.13b, 1.13c and 1.14a. Left: 1.14. **LGA imports as a format check** (1.6), and **the map renders any airport** (1.7, Q checked it against the FAA diagram). **The simulated tower** (1.10), **the reworked ramp** (1.11, with granular locks) and **the rule checks and score** (1.12) run. **The browser app (1.13) plays KJFK live with typed commands**: Q's manual run ended at Departures 5, Arrivals 3. **The 31s carry the FAA peak** (1.14a): 52–54 takeoffs and 39–40 landings an hour, with both lines full in the generated mix, 15 arrivals an hour on 31L and 25 on 31R.
 
 **Phase 0's picks (Q signed off 2026-11-14):**
 - speech-to-text: Deepgram Nova-3
@@ -13,10 +13,20 @@ _Last updated: 2026-11-17 (1.13c done: before the soak tests)_
 
 **Live loop:** 2.2 s median end to end. The PRD's v1 target is now ≤ 2.0 s, with 1.0 s long-term.
 
-Next: 1.14, the last Phase 1 task. Open from 1.13b: two T7 stands can't take a B777-300ER until their data is fixed by hand (Deviations, 2026-11-16, "1.13b").
+Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: two T7 stands can't take a B777-300ER until their data is fixed by hand (Deviations, 2026-11-16, "1.13b").
 
 ## Completed
 
+- [x] 1.14a — Peak throughput: wake by category, 31R departures — done 2026-11-17 (me, inline on main, with background subagents for the long runs; commits 9fe47e4 wake, 778a491 exit guards, and the 31R/priority/drift commit after them). Verified by me and the subagents:
+  - typecheck exit 0, **496 of 496** (54 files, 70 s), the manual-test twin included.
+  - **Peak acceptance** (`tower-capacity.test.ts`, the 31s at the FAA peak; KJFK, both lines kept full in the generated mix, 15 arrivals an hour on 31L and 25 on 31R): takeoffs 52/54/52 (31L 31/31/30, 31R 21/23/22), landings 39/40/39, go-arounds 0, session running, seeds 1–3. The bound is ≥ 41 and ≥ 39.
+  - **Wake** (`tower.test.ts`, each red first and killed by a mutation): B738 behind B77W 1,146 ticks (5 NM), B77W behind B77W 655 (3 NM), B77W behind B738 600 (no minimum). 31L beside 10 arrivals an hour with a full queue in the generated mix: 30/30/29 departures an hour before, 35/36/35 after.
+  - **31R line:** KJFK validates (0 errors, the same 3 warnings); departures from YA's back and from the south via Y took off.
+  - **Drift fix and arrival priority** (`tower.test.ts`, `validate.test.ts`, `load.test.ts`, red first or killed by a mutation): a held stream's next arrival follows within 255 s, not a full interval; with priority on 27, BAW2 comes on schedule past a waiting departure; the validator and loader reject a misplaced or non-boolean `arrivalPriority`.
+  - **Exit guards** (`tower.test.ts`, each red first; the backstop killed by a mutation): a crosser holds short of A/D while an arrival leaves D north, then goes; a crossing whose way off the runway meets a parked arrival's way out is held; an aircraft already on a runway carries on off it.
+  - **TEST tower-safety, 400 seeds:** 0 gridlocks (HEAD: 4 head-ons, at 59, 191, 275, 282), 0 conflicts, no seed without takeoffs (HEAD: 4), 0 aircraft stopped on a runway; 2,194 landings, 2,294 takeoffs.
+  - **2 h TEST runs, seeds 1–5:** session running on all; 23/11, 23/12, 22/8, 22/9, 22/9 (1.13c: 23/12, 23/12, 22/8, 22/9, 22/8). Seeds 1 and 5 move from the drift fix alone (a copy with only it reverted gives 1.13c's numbers): later arrivals spawn at other ticks and draw other exits. Nothing stuck.
+  - **Wide KJFK sweep** (20 seeds × 60 min): collisions 0, pushbacks off the ramp 0, the same 3 player-made gridlocks at the same ticks, refused routes 107, no go-arounds, 0 runway stops. Seed 9's crossing is now held (Deviations).
 - [x] 1.13c — Before the soak tests: the ramp (seed 666), routes, crossings, two UI fixes — done 2026-11-17 (me, inline on main; commits 6eba2b2, 6398ae7, f93b5e6, 9c3665c). Verified by me:
   - typecheck exit 0, **486 of 486** (54 files, 55 s), the manual-test twin included.
   - **Ramp** (`ramp.test.ts`, `reservations.test.ts`, each with a killed mutation): EVA1126's case (B77W to T1 g632238190 past an A359 at g632238191) is offered again; an A388 there closes it; a gate something has since parked across is given back and not offered again; ramp says "RAMP: … waiting for a gate at T2" once, and again for each new handoff. Two heavy files (ramp-safety, tower-capacity) run about 12% slower alone (51.0 s against 45.6 s), from testing part against part.
@@ -1073,7 +1083,18 @@ Next: 1.14, the last Phase 1 task. Open from 1.13b: two T7 stands can't take a B
   - **Tests changed:** 12 expected reasons reworded again ("near" → a compass side); `ramp.test.ts`'s no-gate-free test expects the new `ramp-waiting`; `sim.test.ts`'s handoff advisory has a `tick`; `kjfk.test.ts`'s handoff names list the merged set; `traffic.test.ts`'s twin tests use `KJFK_TWINS`.
   - **A stalled verification, explained:** for a while every heavy test timed out (1,000 s files, 932 s wall against 17 s CPU). The laptop had been closed (Q): starved, not slow. Rerun with it open, everything took its usual time.
 
+- 2026-11-17 — **1.14a, peak throughput** (PLAN 1.14a, added before 1.14; Q's decisions at each step):
+  - **Why:** 1.14's peak (81 an hour, 40/41) didn't fit. 31L carried about 30 departures an hour beside 10 arrivals in the generated mix (61% widebodies, each given 2 minutes).
+  - **Wake (Q: radar minima as times):** research in `docs/research/wake-turbulence.md`. 7110.65BB already uses CWT categories, but four of our five heavies are B ("upper heavy"), so its time intervals gain nothing; the radar minima of 5-5-4 g may be applied in lieu. Tower (`wake.ts`, `wakeIntervalS`) lets a follower roll once the leader will be the minimum ahead at the follower's lift-off, by its own takeoff model with the leader held at its lift-off speed (mine, conservative). Unverified: whether JFK tower may apply radar minima to departures, whether the 31s' departure paths cross (3-9-6 g), and row C of the table. `HEAVY_TYPES` stays for takeoff performance; `DEPARTURE_SPACING_HEAVY_S` is gone. Our `E175` is E75L/E75S in 7360.1K (G either way); not renamed.
+  - **31R departures (Q):** `line31R`, YA from the 4L/22R hold to the full-length hold h45360773, exit Y (Q approved it from map images). The 31s are now "Land 31L and 31R, depart 31L and 31R": **a deviation from PRD §4.1/§8.4's "depart 31L"**.
+  - **Landings fell short at every split** (36 at best) with both lines full: tower's interleave holds each arrival for a takeoff, and a held arrival pushed the rest of its stream back. Q chose, in turn: the drift fix (a stream's arrivals stay on its schedule), then **31R arrival priority** (new airport-format field `arrivalPriority` on a configuration's runway: arrivals are never held for waiting departures, which take the gaps), then the 15/25 split from a subagent's measurements (12/28 and 10/30 also pass; 20/20 misses by one landing). The drift fix alone gave 38/37/38 landings and fewer takeoffs; priority gave the gain.
+  - **A pre-existing hole, found when the drift fix moved tower-safety's timing (seed 3) and fixed in 1.14a (Q):** tower checked an exit once, at commit, and nothing kept ground traffic out of it afterwards. A crosser cleared down TEST's D met an arrival exiting D north head-on; HEAD gridlocks the same way at seeds 59, 191, 275, 282 of 400, and hangs silently at 4 more (a crosser stuck inside an exit). Fix, design (b) (Q): `exit-guards.ts` guards a committed arrival's way out (its lead-off and the taxiway beyond to the first junction); others hold short by its half-span and SPACING_M, as stopped for traffic, until it has left. Tower's commit check covers the whole way out. Tower-safety's player no longer places crossers inside a guarded stretch (they stand for aircraft that would have held at the junction).
+  - **A bug in the first guard, found by the KJFK sweep (seed 9) and fixed (Q):** a crosser's hold point could fall on the runway it had just crossed (ICE572 on 31R; 8 go-arounds). Tower now holds such a crossing ("no room beyond the runway", `roomBeforeGuards`), and an aircraft already on a runway ignores guards.
+  - **Consequences to know:** an arrival left in its way out keeps it closed: in seed 9, ICE572's crossing waits 38 minutes (waiting, not a gridlock). 1.14's bot must taxi arrivals clear. The drift fix costs about 5% "no exit clear" go-arounds in tower-safety's TEST scenario (arrivals now follow at the 100 s minimum); tower being safe, not a bug.
+  - **Verification limits (the subagent's):** the wide KJFK sweep's player never hands departures to tower, so it exercises none of the wake, 31R or priority changes; the peak acceptance test is their long-run coverage until 1.14's bot.
+  - **Follow-up idea (Q asked):** a 13R configuration ("13s") is data only (a configuration, a 13R departure line, arrival exits); the app always starts in the default configuration (no picker until Phase 3). A small task after 1.14 if wanted.
+
 ## Next Up
 
-- 1.14 — Scoring-path and soak tests (needs 1.12, done, and the arrival turnaround or despawn; 1.13b and 1.13c done). 1.10's question 2 (mixed-runway throughput against 1.14's peak rate) is for its planning.
+- 1.14 — Scoring-path and soak tests (needs 1.12 and 1.14a, done). Soak at 1.14a's split: 15 arrivals an hour on 31L, 25 on 31R (arrival priority), departures on both. The bot uses KJFK one-way flows (Q, 2026-11-17), and must always taxi its arrivals clear: a parked arrival holds its way out for good (Deviations, 2026-11-17, "1.14a").
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

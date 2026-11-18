@@ -92,7 +92,9 @@
 // - MIN_ARRIVAL_SPACING_S 100 between arrivals on final for one runway: about 3.75 NM at
 //   135 kt. Mine: JFK runs about 3–4 NM; less, and a slow exit sends the next one around.
 // - Arrival streams: one every 3600/perHour s, ±ARRIVAL_JITTER 15% from the seeded RNG, never
-//   closer than MIN_ARRIVAL_SPACING_S. Interim until Phase 3's traffic generator.
+//   closer than MIN_ARRIVAL_SPACING_S. Each is due on the stream's schedule, so one held back
+//   (spacing, the interleave) doesn't push the rest back (1.14a). Interim until Phase 3's traffic
+//   generator.
 // - CROSSING_WINDOW_S 80: an arrival within 80 s of its threshold holds a crossing of its
 //   runway. Mine: 20 s for the decision point, about 45 s for a crosser to start and clear,
 //   about 10 s for the player to pass the clearance on, and a few to spare.
@@ -201,6 +203,8 @@ export interface RunwayEndSetup {
   runway: RunwayId;
   arrivals: boolean;
   departures: boolean;
+  /** Arrivals aren't held for waiting departures (RunwayUse.arrivalPriority). */
+  arrivalPriority: boolean;
   /** The centerline from this end's node to the other end's, with distances along it. */
   nodes: NodeId[];
   edges: EdgeId[];
@@ -242,6 +246,7 @@ export function towerSetup(index: AirportIndex, areas: ReadonlyMap<EdgeId, Runwa
       runway,
       arrivals,
       departures: use.roles.includes('departures'),
+      arrivalPriority: use.arrivalPriority === true,
       nodes,
       edges,
       nodeAt: track.nodeAt,
@@ -329,7 +334,8 @@ export function towerSpawns(sim: Sim): (ArrivalFlight & { runwayEnd: RunwayEndDe
     state.count += 1;
     state.departureSinceArrival = false;
     const intervalS = Math.max(MIN_ARRIVAL_SPACING_S, (3600 / stream.perHour) * nextInRange(sim.world.rng, 1 - ARRIVAL_JITTER, 1 + ARRIVAL_JITTER));
-    state.nextTick = sim.world.tick + Math.round(intervalS * TICK_HZ);
+    // From when it was due, not when it came: a held arrival doesn't push the rest back (1.14a).
+    state.nextTick += Math.round(intervalS * TICK_HZ);
   });
   return due;
 }
@@ -341,8 +347,8 @@ function canSpawn(sim: Sim, runwayEnd: RunwayEndDesignator, departureSinceArriva
     if (a.runwayEnd !== runwayEnd || a.committed) continue;
     if (FINAL_SPAWN_M - toThreshold(sim, a) < MIN_ARRIVAL_SPACING_S * APPROACH_MPS) return false;
   }
-  // Interleave: a waiting departure gets its turn first.
-  if (end.departures && !departureSinceArrival) {
+  // Interleave: a waiting departure gets its turn first, unless arrivals have priority here.
+  if (end.departures && !end.arrivalPriority && !departureSinceArrival) {
     const waiting = sim.world.tower.departures.some((d) => d.runwayEnd === runwayEnd && ['arrived', 'holding-short', 'lining-up', 'lined-up'].includes(aircraftOf(sim, d.callsign).status));
     if (waiting) return false;
   }

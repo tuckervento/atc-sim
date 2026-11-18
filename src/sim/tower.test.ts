@@ -7,7 +7,7 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, listAircraft, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
@@ -482,6 +482,46 @@ describe('a runway used for both arrivals and departures (Q, 2026-11-14)', () =>
     expect(sequence.match(/T/g)).toHaveLength(3);
   });
 
+  /** The tick each of the stream's first `count` arrivals appeared (BAW1, BAW2, …), within `ticks`. */
+  function spawnTicks(sim: Sim, count: number, ticks: number, onTick: (t: number) => void = () => {}): number[] {
+    const seen: number[] = [];
+    for (let t = 0; t < ticks && seen.length < count; t++) {
+      onTick(t);
+      step(sim, 1);
+      for (const e of drainEvents(sim)) if (e.type === 'clear-of-runway') removeAircraft(sim, e.callsign);
+      if (listAircraft(sim).some((a) => a.callsign === `BAW${seen.length + 1}`)) seen.push(sim.world.tick);
+    }
+    return seen;
+  }
+
+  it('keeps a held arrival stream on its schedule: once the hold ends, the next one is due as planned, not an interval later (TEST 27, 1.14a)', () => {
+    // 12 an hour from 120 s: each due 255–345 s after the last (±15%).
+    const sim = createSim(TEST, { seed: 1, arrivals: [{ ...stream('27', 12)[0]!, firstAtS: 120 }] });
+    // DAL4 waits at the hold and can't line up while JBU11 sits on the runway without tower's
+    // approval, until JBU11 leaves at 600 s. BAW1 isn't held (no arrival yet to interleave
+    // behind) and goes around until then; BAW2 is held (the interleave) until DAL4 rolls.
+    addAircraft(sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'r1D', arrivedVia: 'dHN-r1D' } });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aP2', arrivedVia: 'aP1-aP2' } });
+    transmit(sim, 'DAL4 taxi 27 via A, monitor tower');
+    const [, second, third] = spawnTicks(sim, 3, 40 * 60 * 10, (t) => t === 6000 && removeAircraft(sim, 'JBU11'));
+    expect(second).toBeGreaterThan(6000);
+    // BAW3 was due by 120 + 2 × 345 = 810 s: it follows BAW2 as soon as tower allows, not 255+ s later.
+    expect((third ?? Infinity) - (second ?? 0)).toBeLessThan(255 * 10);
+  });
+
+  it("doesn't hold arrivals for waiting departures on a runway with arrival priority: departures take the gaps (TEST 27, 1.14a)", () => {
+    const west = { id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'], arrivalExits: ['x27C', 'x27DN', 'x27DS'], arrivalPriority: true }, { end: '36', roles: ['arrivals'], arrivalExits: ['x36F'] }] };
+    const airport = loadAirport(testAirport, { formatVersion: 1, airport: 'TEST', configurations: { patch: [west] } });
+    const sim = createSim(indexAirport(airport), { seed: 1, arrivals: [{ ...stream('27', 12)[0]!, firstAtS: 120 }] });
+    // As above: DAL4 waits until JBU11 leaves at 600 s. With priority, BAW2 comes on schedule
+    // (by 120 + 345 = 465 s) all the same.
+    addAircraft(sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'r1D', arrivedVia: 'dHN-r1D' } });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aP2', arrivedVia: 'aP1-aP2' } });
+    transmit(sim, 'DAL4 taxi 27 via A, monitor tower');
+    const [, second] = spawnTicks(sim, 2, 40 * 60 * 10, (t) => t === 6000 && removeAircraft(sim, 'JBU11'));
+    expect(second).toBeLessThanOrEqual(4650);
+    expect(getAircraft(sim, 'DAL4').status).not.toBe('taking-off');
+  });
 });
 
 describe("a committed arrival's way out (1.14a)", () => {

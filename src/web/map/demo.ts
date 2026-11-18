@@ -20,7 +20,7 @@ export const DEMO_TRAFFIC: Record<string, DemoAircraft[]> = {
     { spec: { callsign: 'UAL9', type: 'B738', role: 'arrival', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } }, destination: 'T2', delayed: false },
     { spec: { callsign: 'AFR23', type: 'A359', role: 'departure', at: { kind: 'node', node: 'a7', arrivedVia: 'aK-a7' } }, destination: '27', delayed: true },
   ],
-  // Land 31L and 31R, depart 31L (the "31s", KJFK's default configuration).
+  // Land 31L and 31R, depart 31L and 31R (the "31s", KJFK's default configuration).
   KJFK: [
     // Parked at Terminal 4 gate B25, nose in along its lead-in.
     { spec: { callsign: 'DAL4', type: 'B739', role: 'departure', terminal: 'T4', at: { kind: 'node', node: 'n6965046827', arrivedVia: 'w744203516-n6965046847-n6965046827' } }, destination: '31L', delayed: false },

@@ -370,6 +370,23 @@ Phase 1's scoring-path, rule-check and soak tests pass.
   - Depends on: 1.13b
   - Acceptance: each item has a test that fails before and passes after; full suite, 2 h runs (session running, counts reported), the wide KJFK sweep (0 collisions, 0 pushbacks off the ramp, gridlocks explained) and tower-capacity (counts reported) pass; the UI items checked in Chrome.
 
+- [ ] **1.14a — Peak throughput: wake by category, 31R departures** (added 2026-11-17; Q: before 1.14, so the soak can run at the FAA peak)
+  - Scope: 1.10's question 2. Today 31L carries 43 departures an hour beside 10 arrivals with
+    A320s only, but 34–35 with one B77W in three, and KJFK's generated traffic is 61%
+    widebodies, each given 2 minutes. Q chose both:
+    - **Wake by category:** sourced research first (`docs/research/wake-turbulence.md`: FAA
+      7110.65 and the Consolidated Wake Turbulence categories), checked with Q, then the
+      tower's same-runway departure spacing by leader and follower category, replacing
+      `HEAVY_TYPES` and `DEPARTURE_SPACING_HEAVY_S`.
+    - **31R departures:** the 31s configuration departs 31R as well as 31L, with a 31R
+      departure line in `KJFK.overrides.json`, picked from the data and approved by Q from map
+      images. A deviation from PRD §4.1/§8.4 ("depart 31L").
+  - Depends on: 1.13c
+  - Acceptance: a KJFK tower-capacity scenario with both lines kept full of departures in the
+    generated fleet mix and 40 arrivals an hour split between 31L and 31R gives ≥ 41 takeoffs
+    and ≥ 39 landings an hour with no go-arounds, seeds 1–3; the split is recorded for 1.14.
+    Full suite, 2 h TEST runs and the wide KJFK sweep pass.
+
 - [ ] **1.14 — Scoring-path and soak tests**
   - Scope: A test-only "perfect player" bot in `src/sim/test/bot.ts` issues correct terse
     commands from sim state: routes via 1.8, requests crossings, and hands off. A simple
@@ -378,7 +395,7 @@ Phase 1's scoring-path, rule-check and soak tests pass.
       bound
     - soak: 3 simulated hours at peak rate × 10 seeds
     - ramp and tower never jam themselves
-  - Depends on: 1.12
+  - Depends on: 1.12, 1.14a (the peak rate needs its throughput)
   - Acceptance: `npm test` includes the scoring-path test and it passes. `npm run test:soak`
     reports 0 lost or stuck aircraft, 0 collisions and 0 gridlocks across all seeds, and
     finishes in under ~5 minutes.
@@ -400,3 +417,4 @@ Phase 1's scoring-path, rule-check and soak tests pass.
   - 1.13b (fixes from Q's run) comes before 1.14: the soak tests should run on the fixed
     router and ramp.
   - 1.13c (before the soak tests) follows 1.13b and comes before 1.14.
+  - 1.14a (peak throughput) follows 1.13c and comes before 1.14.

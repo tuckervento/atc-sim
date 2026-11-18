@@ -457,9 +457,10 @@ function decodeConfiguration(f: Fields): RunwayConfiguration {
 }
 
 function decodeRunwayUse(f: Fields): RunwayUse {
-  f.checkKeys(['end', 'roles', 'arrivalExits']);
+  f.checkKeys(['end', 'roles', 'arrivalExits', 'arrivalPriority']);
   const use: RunwayUse = { end: f.str('end'), roles: f.oneOfArray('roles', RUNWAY_ROLES) };
   setIfDefined(use, 'arrivalExits', f.optStrArray('arrivalExits'));
+  setIfDefined(use, 'arrivalPriority', f.optBool('arrivalPriority'));
   return use;
 }
 
@@ -547,6 +548,13 @@ class Fields {
       return 0;
     }
     return this.checkNum(key, v, range);
+  }
+
+  optBool(key: string): boolean | undefined {
+    const v = this.raw[key];
+    if (v === undefined || typeof v === 'boolean') return v;
+    this.issue(key, `expected true or false, got ${describe(v)}`);
+    return undefined;
   }
 
   optNum(key: string, range: NumRange = {}): number | undefined {

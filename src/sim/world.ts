@@ -212,7 +212,10 @@ export interface ExitGuard {
 
 export interface ArrivalStreamState {
   runwayEnd: RunwayEndDesignator;
-  /** The tick of the next spawn, if the final and the runway allow it then. */
+  /**
+   * The tick the next arrival is due, if the final and the runway allow it then. On the stream's
+   * schedule: one held past it is followed as soon as allowed, not an interval later.
+   */
   nextTick: number;
   /** Arrivals spawned so far: the next flight's number. */
   count: number;

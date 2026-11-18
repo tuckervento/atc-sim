@@ -89,6 +89,7 @@ export type IssueCode =
   | 'configuration-roles-invalid'
   | 'configuration-runway-repeated'
   | 'configuration-exits-without-arrivals'
+  | 'configuration-priority-without-both-roles'
   | 'configuration-exit-wrong-end'
   | 'configuration-arrival-end-without-exits'
   | 'configuration-departure-end-without-line'
@@ -855,6 +856,9 @@ class Validator {
           byRunway.set(end.runway.id, use.end);
         }
         const arrivals = use.roles.includes('arrivals');
+        if (use.arrivalPriority === true && !(arrivals && use.roles.includes('departures'))) {
+          this.error('configuration-priority-without-both-roles', `${uOwner} sets arrivalPriority but doesn't take both arrivals and departures; it only orders the two on one runway`, [c.id]);
+        }
         if (use.arrivalExits !== undefined) {
           if (!arrivals) {
             this.error('configuration-exits-without-arrivals', `${uOwner} lists arrivalExits but doesn't take arrivals`, [c.id]);

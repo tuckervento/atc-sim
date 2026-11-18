@@ -150,6 +150,14 @@ describe('checks (one change to TEST each)', () => {
     expect(codes(unknown.errors)).toEqual(['unknown-reference']);
   });
 
+  it('rejects arrival priority on a runway without both roles, and accepts it with both (1.14a)', () => {
+    const one = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'] }, { end: '36', roles: ['arrivals'], arrivalPriority: true }] }] } });
+    expect(codes(one.errors)).toEqual(['configuration-priority-without-both-roles']);
+    expect(one.errors[0]?.message).toContain('sets arrivalPriority but doesn\'t take both arrivals and departures');
+    const both = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'], arrivalPriority: true }, { end: '36', roles: ['arrivals'] }] }] } });
+    expect(codes(both.errors)).toEqual([]);
+  });
+
   it('rejects a default configuration that does not exist', () => {
     const r = check({ set: { defaultConfiguration: 'north' } });
     expect(codes(r.errors)).toEqual(['unknown-reference']);

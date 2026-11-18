@@ -188,6 +188,14 @@ describe('base file shape', () => {
     ]);
   });
 
+  it("requires a configuration's arrivalPriority to be true or false (1.14a)", () => {
+    const issues = loadIssues(testAirport, {
+      ...header,
+      configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'], arrivalPriority: 'yes' }] }] },
+    });
+    expect(issues).toEqual(['configurations[0] ("west").runways[0].arrivalPriority: expected true or false, got "yes"']);
+  });
+
   it('requires exactly two runway ends', () => {
     const [first, ...rest] = testAirport.runways;
     const oneEnd = { ...testAirport, runways: [{ ...first, ends: first?.ends.slice(0, 1) }, ...rest] };
