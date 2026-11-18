@@ -22,6 +22,7 @@
 //   one long taxiway segment out.
 
 import { MAX_DECEL_MPS2 } from './braking.ts';
+import { exitGuardStop } from './exit-guards.ts';
 import { runwaysOccupied } from './occupancy.ts';
 import { reservedStop } from './reservations.ts';
 import { crossingTaxiway, nextStop, nodeAt, useCrossing, type Stop } from './stops.ts';
@@ -105,6 +106,9 @@ function plan(sim: Sim, occupancy: Occupancy, ac: Aircraft): Plan {
   // A reserved movement (reservations.ts) goes no farther than it holds: waiting for someone, that's traffic.
   const held = reservedStop(sim, ac);
   if (held !== null && held.at < stop.at) stop = held.behind !== null ? { kind: 'traffic', at: held.at, behind: held.behind } : { kind: 'end', at: held.at };
+  // Short of a committed arrival's way out (exit-guards.ts): waiting for it, that's traffic too.
+  const guarded = exitGuardStop(sim, ac);
+  if (guarded !== null && guarded.at < stop.at) stop = { kind: 'traffic', ...guarded };
   let vMax = Math.min(ac.cruiseMps, safeSpeed(stop.at - ac.s, 0));
   for (const bend of ac.track.bends) {
     if (bend.at < ac.s) continue;

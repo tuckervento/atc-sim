@@ -105,6 +105,7 @@ import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '
 import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayId } from '../airport/types.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
+import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOut } from './exit-guards.ts';
 import { ACCEL_MPS2, DECEL_MPS2, KNOT_MPS, LOOKAHEAD_M, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S, turnSpeedMps } from './movement.ts';
 import { bodySpans } from './occupancy.ts';
 import { nextFloat, nextInRange } from './rng.ts';
@@ -273,6 +274,7 @@ export function initialTowerState(setup: TowerSetup): TowerState {
     requests: [],
     approvals: [],
     rolls: [],
+    exitGuards: [],
   };
 }
 
@@ -358,6 +360,7 @@ function canSpawn(sim: Sim, runwayEnd: RunwayEndDesignator, departureSinceArriva
 
 /** Tower's decisions for this tick, on the state the last tick left. */
 export function towerDecide(sim: Sim): void {
+  updateExitGuards(sim);
   trackApprovals(sim);
   for (const arrival of [...sim.world.tower.arrivals]) {
     if (!arrival.committed) decideLanding(sim, arrival);
@@ -399,13 +402,16 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   const end = setupOf(sim, arrival.runwayEnd);
   const blocked = landingBlocked(sim, ac, end);
   if (blocked !== null) return goAround(sim, ac, arrival, blocked);
-  const clear = end.exits.flatMap((x) => {
+  // Clear over its whole way out (exit-guards.ts): someone in the taxiway beyond the exit would meet it head-on.
+  const clear = end.exits.flatMap((x): (ExitPlan & { wayOut: EdgeId[] })[] => {
     const plan = planExit(sim.index, sim.runwayAreas, end, x, ac.lengthM);
-    return plan !== null && leadOffClear(sim, ac, plan.edges) ? [plan] : [];
+    if (plan === null) return [];
+    const out = wayOut(sim.index, plan.nodes, plan.edges);
+    return leadOffClear(sim, ac, out) ? [{ ...plan, wayOut: out }] : [];
   });
   // The exits it can make braking between the limits; failing those, the nearest beyond them.
   const inRange = clear.filter((p) => p.requiredMps2 >= ROLLOUT_DECEL_MIN_MPS2);
-  const nearest = clear.reduce<ExitPlan | null>((best, p) => (best === null || p.planned.nodeAt < best.planned.nodeAt ? p : best), null);
+  const nearest = clear.reduce<(ExitPlan & { wayOut: EdgeId[] }) | null>((best, p) => (best === null || p.planned.nodeAt < best.planned.nodeAt ? p : best), null);
   const options = inRange.length > 0 ? inRange : nearest === null ? [] : [nearest];
   if (options.length === 0) return goAround(sim, ac, arrival, 'no exit clear');
   const pick = options[Math.floor(nextFloat(sim.world.rng) * options.length)];
@@ -414,6 +420,7 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   ac.track = buildTrack(sim.index, [...end.nodes.slice(0, i + 1), ...pick.nodes.slice(1)], [...end.edges.slice(0, i), ...pick.edges]);
   arrival.committed = true;
   arrival.exit = pick.planned;
+  guardWayOut(sim, ac.callsign, pick.wayOut);
   // Approvals it would land over, not yet used: withdrawn.
   sim.world.tower.approvals = sim.world.tower.approvals.filter((a) => {
     if (a.entered || !a.areas.includes(end.runway)) return true;
@@ -751,8 +758,9 @@ function crossingBlocked(sim: Sim, target: CrossingTarget, callsign: string): st
 /**
  * Whether the crossing aircraft has somewhere to stop once across (1.10's question 5): on its
  * route past the runways' protected areas, for its length plus SPACING_M, no other aircraft's
- * body. Otherwise it could cross and stop on the runway, which jams it (safe, but stuck). With no
- * route there's nothing to look along, so it's true.
+ * body, and no guarded way out it would have to hold short of with its body still on the runway
+ * (exit-guards.ts, 1.14a). Otherwise it could cross and stop on the runway, which jams it (safe,
+ * but stuck). With no route there's nothing to look along, so it's true.
  */
 function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean {
   const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
@@ -768,6 +776,8 @@ function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean
     else if (inside) break;
   }
   if (!inside) return true;
+  // Nor run into a committed arrival's way out so soon that it would hold on the runway (exit-guards.ts).
+  if (!roomBeforeGuards(sim, ac, path, hold.index, j)) return false;
   const occupancy = occupancyOf(sim);
   let need = ac.lengthM + SPACING_M;
   for (; j < path.edges.length && need > 0; j++) {

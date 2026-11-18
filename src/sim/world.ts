@@ -198,6 +198,16 @@ export interface TowerState {
   approvals: CrossingApproval[];
   /** The last takeoff roll started on each runway, and its type, for departure spacing and wake. */
   rolls: { runway: RunwayId; tick: number; type: AircraftTypeCode }[];
+  /** Committed arrivals' ways out, kept clear of other aircraft until each has left its own (exit-guards.ts). */
+  exitGuards: ExitGuard[];
+}
+
+export interface ExitGuard {
+  callsign: string;
+  /** The exit's lead-off and the taxiway beyond it up to the first junction. */
+  edges: EdgeId[];
+  /** The arrival's body has been on them: once it's off them again, the guard ends. */
+  entered: boolean;
 }
 
 export interface ArrivalStreamState {

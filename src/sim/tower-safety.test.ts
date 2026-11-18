@@ -105,10 +105,17 @@ function run(scenario: Scenario, seed: number, ticks: number, check: boolean): {
     if (!n) throw new Error(`no node ${node}`);
     return sim.world.aircraft.some((a) => !a.airborne && Math.hypot(nose(a)[0] - n.x, nose(a)[1] - n.y) < metres);
   };
+  // An aircraft placed at a node stands for one that taxied there. Into a committed arrival's way
+  // out (exit-guards.ts) it would have held short instead, so none is placed there meanwhile.
+  const guarded = (at: { node: string; arrivedVia: string }) =>
+    sim.world.tower.exitGuards.some((g) => g.edges.includes(at.arrivedVia) || g.edges.some((id) => {
+      const e = sim.index.edges.get(id);
+      return e !== undefined && (e.from === at.node || e.to === at.node);
+    }));
   for (let t = 0; t < ticks; t++) {
     // The player: new aircraft, when there's room for them.
     scenario.flows.forEach((flow, i) => {
-      if (sim.world.tick < (next[i] ?? 0) || near(flow.at.node, 120)) return;
+      if (sim.world.tick < (next[i] ?? 0) || near(flow.at.node, 120) || (flow.at.kind === 'node' && guarded(flow.at))) return;
       count[i] = (count[i] ?? 0) + 1;
       const callsign = `${flow.prefix}${count[i]}`;
       addAircraft(sim, { callsign, type: flow.type, at: flow.at });
