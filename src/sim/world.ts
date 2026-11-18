@@ -196,8 +196,8 @@ export interface TowerState {
   requests: CrossingRequestState[];
   /** Current crossing approvals (1.12 checks crossings against these). In the order given. */
   approvals: CrossingApproval[];
-  /** The last takeoff roll started on each runway, for departure spacing. */
-  rolls: { runway: RunwayId; tick: number; heavy: boolean }[];
+  /** The last takeoff roll started on each runway, and its type, for departure spacing and wake. */
+  rolls: { runway: RunwayId; tick: number; type: AircraftTypeCode }[];
 }
 
 export interface ArrivalStreamState {

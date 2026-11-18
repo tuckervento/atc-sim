@@ -81,11 +81,13 @@
 //   the centerline. ROLL_DELAY_S 5 from lined up to brake release. Mine.
 // - Takeoff: 2.0 m/s² to lift-off at 150 kt (about 39 s, 1,500 m); heavies 1.6 m/s² to 165 kt
 //   (about 53 s, 2,250 m). Mine: typical jet takeoff rolls are 30–50 s.
-// - DEPARTURE_SPACING_S 60 between takeoff rolls on a runway, 120 behind a heavy. Mine for the
+// - DEPARTURE_SPACING_S 60 between takeoff rolls on a runway, or more for wake. Mine for the
 //   60: 3-9-6a alone would allow about 43 s (the leader 6,000 ft down at 2.0 m/s²), and line-up
-//   behind a roll already makes it about 45 s. The 2 minutes behind a heavy is 7110.65BB 3-9-6,
-//   wake turbulence: 2 minutes behind wake Category B or D on the same runway, 3 behind A
-//   (the A388 is A, from memory; tower gives every heavy 2 minutes, by Q's decision).
+//   behind a roll already makes it about 45 s. Wake (Q, 2026-11-17; wake.ts): the radar minima
+//   that 3-9-6 allows in lieu of its 2- and 3-minute intervals, as a time. A follower rolls once
+//   the leader will be the minimum ahead of it when it lifts off, by tower's takeoff model, with
+//   the leader held at its lift-off speed once airborne (mine: conservative, since jets
+//   accelerate after lift-off). B738 behind B77W (5 NM): 114.6 s; B77W behind B77W (3 NM): 65.5 s.
 // - SAME_RUNWAY_CAT_III_M 6,000 ft (1,829 m): 3-9-6a and 3-10-3b, either aircraft Category III.
 // - MIN_ARRIVAL_SPACING_S 100 between arrivals on final for one runway: about 3.75 NM at
 //   135 kt. Mine: JFK runs about 3–4 NM; less, and a slow exit sends the next one around.
@@ -101,6 +103,7 @@
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayId } from '../airport/types.ts';
+import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { ACCEL_MPS2, DECEL_MPS2, KNOT_MPS, LOOKAHEAD_M, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S, turnSpeedMps } from './movement.ts';
 import { bodySpans } from './occupancy.ts';
@@ -108,6 +111,7 @@ import { nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { occupancyOf, SPACING_M, trafficStop, type Occupancy } from './traffic.ts';
+import { wakeMinimumM } from './wake.ts';
 import {
   emit,
   type Aircraft,
@@ -141,10 +145,9 @@ export const TAKEOFF = {
   normal: { accelMps2: 2.0, liftoffKt: 150 },
   heavy: { accelMps2: 1.6, liftoffKt: 165 },
 } as const;
-/** Wake category heavy (FAA): the types in AIRCRAFT_TYPES over 300,000 lb maximum takeoff weight. */
+/** FAA weight class Heavy or Super (7360.1K): the types in AIRCRAFT_TYPES over 300,000 lb maximum takeoff weight, for takeoff performance. */
 export const HEAVY_TYPES: readonly string[] = ['B763', 'B789', 'A333', 'A359', 'B77W', 'A388'];
 export const DEPARTURE_SPACING_S = 60;
-export const DEPARTURE_SPACING_HEAVY_S = 120;
 export const MIN_ARRIVAL_SPACING_S = 100;
 export const ARRIVAL_JITTER = 0.15;
 export const CROSSING_WINDOW_S = 80;
@@ -520,7 +523,7 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const perf = takeoffOf(ac);
   const lineupS = 1.1 * travelTime(lineupAt - s, LINEUP_MPS, ACCEL_MPS2, DECEL_MPS2);
   const arrivalsClear = sim.world.tower.arrivals.filter((a) => passed.includes(a.callsign)).map((a) => predictedClearTick(sim, aircraftOf(sim, a.callsign), a) + 1);
-  const rollStart = Math.max(sim.world.tick + (lineupS + ROLL_DELAY_S) * TICK_HZ, spacingTick(sim, end.runway), ...arrivalsClear);
+  const rollStart = Math.max(sim.world.tick + (lineupS + ROLL_DELAY_S) * TICK_HZ, spacingTick(sim, end.runway, ac), ...arrivalsClear);
   const airborneBy = Math.ceil(rollStart + (perf.liftoffMps / perf.accelMps2) * TICK_HZ);
   const clearBy = rollStart + thresholdClearFromS(end, perf, lineupCenterlineAt, 0) * TICK_HZ;
   for (const a of sim.world.tower.arrivals) {
@@ -558,7 +561,7 @@ function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, areas: Ru
 function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const end = setupOf(sim, d.runwayEnd);
   if (d.linedUpTick === null || sim.world.tick < d.linedUpTick + ROLL_DELAY_S * TICK_HZ) return;
-  if (sim.world.tick < spacingTick(sim, end.runway)) return;
+  if (sim.world.tick < spacingTick(sim, end.runway, ac)) return;
   const areas = movementAreas(sim, ac);
   if (departureBlocked(sim, ac, end, areas, 'roll') !== null) return;
   // Rolling now, it must leave each arrival its separation (departureFits, with no margin: from
@@ -570,9 +573,8 @@ function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
     if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, areas, sim.world.tick, airborneTick, clearTick, 0)) return;
   }
   ac.status = 'taking-off';
-  const heavy = HEAVY_TYPES.includes(ac.type);
   const rolls = sim.world.tower.rolls.filter((r) => r.runway !== end.runway);
-  sim.world.tower.rolls = [...rolls, { runway: end.runway, tick: sim.world.tick, heavy }];
+  sim.world.tower.rolls = [...rolls, { runway: end.runway, tick: sim.world.tick, type: ac.type }];
   // It counts for the interleave only behind the last arrival: with none still on final here.
   // (One rolling ahead of an arrival on final leaves no takeoff between that one and the next.)
   const onFinal = sim.world.tower.arrivals.some((a) => a.runwayEnd === d.runwayEnd && aircraftOf(sim, a.callsign).airborne);
@@ -657,11 +659,25 @@ function timeToReach(v: number, a: number, d: number): number {
   return (-v + Math.sqrt(v * v + 2 * a * d)) / a;
 }
 
-/** The first tick a takeoff roll may start on `runway`, for spacing behind the last one. */
-function spacingTick(sim: Sim, runway: RunwayId): number {
+/** The first tick `ac`'s takeoff roll may start on `runway`, for spacing and wake behind the last one. */
+function spacingTick(sim: Sim, runway: RunwayId, ac: Aircraft): number {
   const last = sim.world.tower.rolls.find((r) => r.runway === runway);
   if (!last) return 0;
-  return last.tick + (last.heavy ? DEPARTURE_SPACING_HEAVY_S : DEPARTURE_SPACING_S) * TICK_HZ;
+  return last.tick + Math.ceil(Math.max(DEPARTURE_SPACING_S, wakeIntervalS(last.type, ac.type)) * TICK_HZ);
+}
+
+/**
+ * Seconds from `leader`'s roll to `follower`'s so that the leader is its wake minimum ahead when
+ * the follower lifts off (wake.ts): both from the same spot, the leader held at its lift-off
+ * speed once airborne. 0 with no minimum.
+ */
+export function wakeIntervalS(leader: AircraftTypeCode, follower: AircraftTypeCode): number {
+  const minimumM = wakeMinimumM(leader, follower);
+  if (minimumM === null) return 0;
+  const [l, f] = [takeoffOfType(leader), takeoffOfType(follower)];
+  const liftoff = (p: { accelMps2: number; liftoffMps: number }) => ({ s: p.liftoffMps / p.accelMps2, m: (p.liftoffMps * p.liftoffMps) / (2 * p.accelMps2) });
+  const [lo, fo] = [liftoff(l), liftoff(f)];
+  return (minimumM - (lo.m - fo.m)) / l.liftoffMps + lo.s - fo.s;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1277,7 +1293,11 @@ function pointOfNode(index: AirportIndex, id: NodeId): Point {
 // Small helpers
 
 function takeoffOf(ac: Aircraft): { accelMps2: number; liftoffMps: number } {
-  const perf = HEAVY_TYPES.includes(ac.type) ? TAKEOFF.heavy : TAKEOFF.normal;
+  return takeoffOfType(ac.type);
+}
+
+function takeoffOfType(type: AircraftTypeCode): { accelMps2: number; liftoffMps: number } {
+  const perf = HEAVY_TYPES.includes(type) ? TAKEOFF.heavy : TAKEOFF.normal;
   return { accelMps2: perf.accelMps2, liftoffMps: perf.liftoffKt * KNOT_MPS };
 }
 

@@ -9,6 +9,7 @@ import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import type { AircraftTypeCode } from './aircraft-types.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -200,19 +201,38 @@ describe('departures', () => {
     expect(sim.world.tower.departures).toEqual([]);
   });
 
-  it('launches a departure behind a heavy 2 minutes after its roll began (TEST 27)', () => {
+  /** The ticks between two departures' takeoff rolls on TEST 27, `leader` taxiing ahead of `follower`. */
+  function rollGap(leader: AircraftTypeCode, follower: AircraftTypeCode): number {
     const sim = createSim(TEST, { seed: 1 });
-    addAircraft(sim, { callsign: 'BAW1', type: 'B77W', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
-    addAircraft(sim, { callsign: 'DAL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
-    transmit(sim, 'BAW1 taxi 27 via A, monitor tower');
-    transmit(sim, 'DAL2 taxi 27 via A, monitor tower');
+    addAircraft(sim, { callsign: 'LEAD1', type: leader, at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'FOLL2', type: follower, at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    transmit(sim, 'LEAD1 taxi 27 via A, monitor tower');
+    transmit(sim, 'FOLL2 taxi 27 via A, monitor tower');
     const rolls: { tick: number; callsign: string }[] = [];
     for (let t = 0; t < 6000 && rolls.length < 2; t++) {
       step(sim, 1);
       for (const e of drainEvents(sim)) if (e.type === 'takeoff-roll') rolls.push(e);
     }
-    expect(rolls.map((r) => r.callsign)).toEqual(['BAW1', 'DAL2']);
-    expect((rolls[1]?.tick ?? 0) - (rolls[0]?.tick ?? 0)).toBe(120 * 10);
+    expect(rolls.map((r) => r.callsign)).toEqual(['LEAD1', 'FOLL2']);
+    return (rolls[1]?.tick ?? 0) - (rolls[0]?.tick ?? 0);
+  }
+
+  // Wake (Q, 2026-11-17: radar minima as times; docs/research/wake-turbulence.md). The follower
+  // rolls once the leader, held at its lift-off speed, will be the minimum ahead when the
+  // follower lifts off. Heavy: 1.6 m/s² to 165 kt (84.88 m/s), off at 53.05 s, 2,251.6 m;
+  // others: 2.0 m/s² to 150 kt, off at 38.58 s, 1,488.7 m.
+  it('launches an F behind a B (B738 behind B77W) once the B will be 5 NM ahead at its lift-off (TEST 27)', () => {
+    // (9,260 − (2,251.6 − 1,488.7)) / 84.88 + 53.05 − 38.58 = 114.57 s.
+    expect(rollGap('B77W', 'B738')).toBe(1146);
+  });
+
+  it('launches a B behind a B (B77W behind B77W) once the leader will be 3 NM ahead at its lift-off (TEST 27)', () => {
+    // 5,556 / 84.88 = 65.46 s: both lift off at the same point.
+    expect(rollGap('B77W', 'B77W')).toBe(655);
+  });
+
+  it('has no wake minimum behind an F (B77W behind B738): the 60 s spacing (TEST 27)', () => {
+    expect(rollGap('B738', 'B77W')).toBe(600);
   });
 
   it("isn't taken by tower at a runway the configuration doesn't depart from (TEST: 9 in the west flow)", () => {
@@ -460,6 +480,7 @@ describe('a runway used for both arrivals and departures (Q, 2026-11-14)', () =>
     expect(sequence).toMatch(/^L?(TT?L)+TT?$/);
     expect(sequence.match(/T/g)).toHaveLength(3);
   });
+
 });
 
 describe("the player's transmissions to tower's aircraft", () => {
