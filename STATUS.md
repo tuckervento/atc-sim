@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-20 (1.14 in progress: checkpoint)_
+_Last updated: 2026-11-21 (1.14 paused for decisions: handoff)_
 
 ## Snapshot
 
@@ -310,7 +310,10 @@ Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: tw
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests (started 2026-11-17; plan approved by Q; run with subagents in batch mode, Q 2026-11-18). Built: the router fix (8fb03ea), the flow rules and route builder, the bot, the harness, the soak spawner, the scoring-path test (in `npm test`), the soak (`npm run test:soak`, 10 seeds × 3 h, about 8 min). Checkpoint 2026-11-20: `npm test` 550 of 550; TEST tower-safety 400 seeds clean; C3 (60 min × 3 seeds) green; **the soak fails on all 10 seeds** (lost 0, unauthorized crossings 0; first failures at 21–136 min, about six kinds). Next, per Q (2026-11-20): fix the footprint check's sampling (a collision at B/Q), tower opens a 31R arrival gap for a crossing waiting about 3 min, then the soak to green in batch mode. Details: Deviations, 2026-11-20, "1.14 so far".
+- 1.14 — Scoring-path and soak tests: **paused for decisions (Q, 2026-11-21)**. Read `investigations/1.14-soak.md` first: the state, why the soak isn't converging, what it found (real sim bugs, map and data, the bot's own routing), Q's questions and the decisions they lead to.
+  - **Committed and green** (a122153, `npm test` 550 of 550): the bot, the harness, the scoring-path test, the soak setup, the sim fixes and the pads.
+  - **Not met:** the soak acceptance; at the last full run all 10 seeds failed (lost 0, unauthorized crossings 0).
+  - **Not applied:** `investigations/1.14-soak-wip.patch`, against a122153 (the file is committed; its changes aren't in the code): the exact footprint sweep (a real collision fix), a partly done "inside the path goes first" rule, and unreported changes to the bot's flows. Unverified past 548 of 551.
 
 ## Blocked
 
@@ -1113,6 +1116,6 @@ Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: tw
 
 ## Next Up
 
-- 1.14 — Scoring-path and soak tests (needs 1.12 and 1.14a, done). Soak at 1.14a's split: 15 arrivals an hour on 31L, 25 on 31R (arrival priority), departures on both. The bot uses KJFK one-way flows (Q, 2026-11-17), and must always taxi its arrivals clear: a parked arrival holds its way out for good (Deviations, 2026-11-17, "1.14a").
+- Decide, before more 1.14 work (`investigations/1.14-soak.md`, "The questions to settle first"): how much pilots resolve on their own against the player; what load v1 must be reliable at; then the approach (a sturdier ground-traffic model, keep patching, or change 1.14's bar); and what to do with the work-in-progress patch.
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

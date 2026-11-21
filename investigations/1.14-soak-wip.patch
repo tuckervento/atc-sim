@@ -1,0 +1,1001 @@
+diff --git a/src/sim/footprint.ts b/src/sim/footprint.ts
+index 1d7c4ef..01e8d8e 100644
+--- a/src/sim/footprint.ts
++++ b/src/sim/footprint.ts
+@@ -117,6 +117,44 @@ export function polygonsOverlap(a: readonly Point[], b: readonly Point[]): boole
+   return pa.some((x) => pb.some((y) => convexOverlap(x, y)));
+ }
+ 
++/**
++ * The distance between two shapes (as `polygonsOverlap` takes them), part by part: 0 where any
++ * part of one overlaps or touches any part of the other, else the nearest pair of their edges.
++ */
++export function shapesDistance(a: readonly Point[], b: readonly Point[]): number {
++  let best = Infinity;
++  for (const x of partsOf(a)) {
++    for (const y of partsOf(b)) {
++      if (convexOverlap(x, y)) return 0;
++      for (let i = 0; i < x.length; i++) {
++        const [p, q] = [x[i], x[(i + 1) % x.length]];
++        if (!p || !q) throw new Error('polygon has a missing corner');
++        for (let j = 0; j < y.length; j++) {
++          const [r, t] = [y[j], y[(j + 1) % y.length]];
++          if (!r || !t) throw new Error('polygon has a missing corner');
++          best = Math.min(best, segmentsDistance(p, q, r, t));
++        }
++      }
++    }
++  }
++  return best;
++}
++
++/** The distance between segments pq and rt: 0 if they cross, else the nearest end to the other segment. */
++function segmentsDistance(p: Point, q: Point, r: Point, t: Point): number {
++  const side = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
++  const [d1, d2, d3, d4] = [side(p, q, r), side(p, q, t), side(r, t, p), side(r, t, q)];
++  if (d1 * d2 < 0 && d3 * d4 < 0) return 0;
++  return Math.min(pointToSegment(p, r, t), pointToSegment(q, r, t), pointToSegment(r, p, q), pointToSegment(t, p, q));
++}
++
++function pointToSegment(p: Point, a: Point, b: Point): number {
++  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
++  const l2 = dx * dx + dy * dy;
++  const u = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
++  return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy);
++}
++
+ function partsOf(shape: readonly Point[]): readonly (readonly Point[])[] {
+   if ('parts' in shape) return (shape as FootprintShape).parts;
+   if (!isConvex(shape)) throw new Error(`polygonsOverlap: a ${shape.length}-corner polygon that isn't convex (a footprint's corners without its parts?)`);
+diff --git a/src/sim/movement.ts b/src/sim/movement.ts
+index 8a11d44..249749a 100644
+--- a/src/sim/movement.ts
++++ b/src/sim/movement.ts
+@@ -26,7 +26,7 @@ import { exitGuardStop } from './exit-guards.ts';
+ import { runwaysOccupied } from './occupancy.ts';
+ import { reservedStop } from './reservations.ts';
+ import { crossingTaxiway, nextStop, nodeAt, useCrossing, type Stop } from './stops.ts';
+-import { RESTART_M, trafficStop, type Occupancy, type TrafficStop } from './traffic.ts';
++import { RESTART_M, trafficStop, updateYields, type Occupancy, type TrafficStop } from './traffic.ts';
+ import { emit, type Aircraft, type AircraftStatus, type Sim } from './world.ts';
+ 
+ /** Simulation rate: ticks per simulated second. */
+@@ -71,6 +71,7 @@ interface Plan {
+  * itself are left alone. The tick's order is in sim.ts (`advance`).
+  */
+ export function moveTaxiing(sim: Sim, occupancy: Occupancy): void {
++  updateYields(sim, occupancy, LOOKAHEAD_M);
+   const taxiing = sim.world.aircraft.filter((ac) => ac.motion === 'taxi');
+   const plans = taxiing.map((ac) => plan(sim, occupancy, ac));
+   taxiing.forEach((ac, i) => {
+diff --git a/src/sim/sim.ts b/src/sim/sim.ts
+index f9ba519..0c6c947 100644
+--- a/src/sim/sim.ts
++++ b/src/sim/sim.ts
+@@ -85,6 +85,7 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
+     rules: initialRulesState(),
+     score: initialScore(),
+     reservations: initialReservations(),
++    traffic: { yields: [] },
+   };
+   return { index, world, events: [], runwayAreas: areas, tower, ramp };
+ }
+diff --git a/src/sim/test/flows.test.ts b/src/sim/test/flows.test.ts
+index d9b1a71..a310e8f 100644
+--- a/src/sim/test/flows.test.ts
++++ b/src/sim/test/flows.test.ts
+@@ -54,6 +54,17 @@ describe('KJFK one-way flows (Q, 2026-11-17)', () => {
+     expect([RULES.allowed(ex, 'n5326590474'), RULES.allowed(ex, 'n1744034741')]).toEqual([true, true]);
+   });
+ 
++  it('takes Q between A/MB/Q and B/Q only south-east, the way B runs beside it (1.14: the B/Q wedge)', () => {
++    // Every edge of Q from B/Q (n45345623) to A/MB/Q (n1743999301): allowed from the B/Q end, not back.
++    const stretch = RULES.forbidden.filter((f) => f.why === 'one-way' && f.taxiway === 'Q');
++    expect(stretch.length).toBeGreaterThan(0);
++    const q = KJFK.airport.edges.filter((e) => e.name === 'Q' && [e.from, e.to].includes('n45345623'));
++    const toBQ = q.find((e) => [e.from, e.to].some((n) => n !== 'n45345623'));
++    if (!toBQ) throw new Error('no Q edge at B/Q');
++    const far = toBQ.from === 'n45345623' ? toBQ.to : toBQ.from;
++    expect([RULES.allowed(toBQ.id, 'n45345623'), RULES.allowed(toBQ.id, far)]).toEqual([true, false]);
++  });
++
+   it("never goes into an arrival exit's way out toward the runway: 31R's U2, its lead-off and the stretch of U2 beyond", () => {
+     // x31R-U2 leaves 13L/31R at n45294540; its way out runs n45294540 → n8025529413 → n45294530 (U/U2).
+     const [lead, beyond] = ['w5784737-n8025529413-n45294540', 'w5784737-n45294530-n8025529413'];
+diff --git a/src/sim/test/flows.ts b/src/sim/test/flows.ts
+index 16eb31b..d3bb894 100644
+--- a/src/sim/test/flows.ts
++++ b/src/sim/test/flows.ts
+@@ -9,6 +9,9 @@
+ // - Way-outs: an arrival exit's lead-off and the taxiway beyond it to the first junction
+ //   (exit-guards.ts, `wayOut`) are never taken toward the runway. An arrival waiting in its way
+ //   out would otherwise be met head-on by a route going in (1.14's plan, F3a).
++// - One-way stretches: a taxiway between two of its nodes, taken only from the first toward the
++//   second, with its reason (KJFK's Q beside B south of B/Q: 1.14). One that doesn't exist is a
++//   spec error.
+ // - Exceptions: a directed edge the rules forbid but some route can't do without (T7's VA onto
+ //   A), each with its reason. One that forbids nothing is a spec error.
+ 
+@@ -20,6 +23,8 @@ export type RingDirection = 'clockwise' | 'counterclockwise';
+ 
+ export interface FlowSpec {
+   rings: { taxiway: string; dir: RingDirection }[];
++  /** Stretches of `taxiway` taken only from `from` toward `to` (along edges of that name). */
++  oneWay?: { taxiway: string; from: NodeId; to: NodeId; reason: string }[];
+   /** Directed edges allowed after all: along `edge` from `from`. */
+   exceptions: { edge: EdgeId; from: NodeId; reason: string }[];
+   /** Whether exit way-outs are forbidden toward the runway. */
+@@ -30,7 +35,7 @@ export interface FlowRules {
+   /** Whether a route may go along `edge` from `from`. */
+   allowed(edge: EdgeId, from: NodeId): boolean;
+   /** Every forbidden direction, and why: for tests and reports. */
+-  forbidden: readonly { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out'; taxiway: string | null }[];
++  forbidden: readonly { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out' | 'one-way'; taxiway: string | null }[];
+ }
+ 
+ /** The arrival exits of the airport's default configuration (all of an end's, where it lists none). */
+@@ -45,7 +50,7 @@ export function configuredExits(index: AirportIndex): RunwayExit[] {
+ }
+ 
+ export function flowRules(index: AirportIndex, spec: FlowSpec, exits: RunwayExit[]): FlowRules {
+-  const forbidden: { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out'; taxiway: string | null }[] = [];
++  const forbidden: { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out' | 'one-way'; taxiway: string | null }[] = [];
+   for (const ring of spec.rings) {
+     const walk = ringWalk(index, ring.taxiway);
+     const walkDir: RingDirection = signedArea(index, walk.map((s) => s.from)) < 0 ? 'clockwise' : 'counterclockwise';
+@@ -66,6 +71,10 @@ export function flowRules(index: AirportIndex, spec: FlowSpec, exits: RunwayExit
+       }
+     }
+   }
++  for (const way of spec.oneWay ?? []) {
++    // Back from `to` toward `from`: each edge of the stretch from its far end.
++    for (const { edge, to } of stretchWalk(index, way.taxiway, way.from, way.to)) forbidden.push({ edge, from: to, why: 'one-way', taxiway: way.taxiway });
++  }
+   for (const ex of spec.exceptions) {
+     const i = forbidden.findIndex((f) => f.edge === ex.edge && f.from === ex.from);
+     if (i < 0) throw new Error(`flow exception ${ex.edge} from ${ex.from} (${ex.reason}) forbids nothing`);
+@@ -76,6 +85,34 @@ export function flowRules(index: AirportIndex, spec: FlowSpec, exits: RunwayExit
+   return { allowed: (edge, from) => !(byEdge.get(edge)?.has(from) ?? false), forbidden };
+ }
+ 
++/** Taxiway `name` walked from `from` to `to` along its own edges (the shortest such walk). Throws if they aren't joined that way. */
++function stretchWalk(index: AirportIndex, name: string, from: NodeId, to: NodeId): { edge: EdgeId; from: NodeId; to: NodeId }[] {
++  const previous = new Map<NodeId, { edge: EdgeId; from: NodeId }>();
++  const queue: NodeId[] = [from];
++  const seen = new Set<NodeId>([from]);
++  while (queue.length > 0 && !seen.has(to)) {
++    const node = queue.shift();
++    if (node === undefined) break;
++    for (const e of edgesAt(index, node)) {
++      if (e.kind !== 'taxiway' || e.name !== name) continue;
++      const next = otherEnd(e, node);
++      if (seen.has(next)) continue;
++      seen.add(next);
++      previous.set(next, { edge: e.id, from: node });
++      queue.push(next);
++    }
++  }
++  if (!seen.has(to)) throw new Error(`one-way stretch: taxiway ${name} doesn't join ${from} to ${to}`);
++  const walk: { edge: EdgeId; from: NodeId; to: NodeId }[] = [];
++  for (let node = to; node !== from; ) {
++    const step = previous.get(node);
++    if (!step) throw new Error(`one-way stretch: no way back from ${node}`);
++    walk.unshift({ edge: step.edge, from: step.from, to: node });
++    node = step.from;
++  }
++  return walk;
++}
++
+ /** Ring `name` walked once round from its first edge in file order. Throws unless it's a simple loop. */
+ function ringWalk(index: AirportIndex, name: string): { edge: EdgeId; from: NodeId; to: NodeId }[] {
+   const ringEdges = (node: NodeId) => edgesAt(index, node).filter((e) => e.kind === 'taxiway' && e.name === name);
+diff --git a/src/sim/test/kjfk-flows.ts b/src/sim/test/kjfk-flows.ts
+index e595e8d..38e3fc3 100644
+--- a/src/sim/test/kjfk-flows.ts
++++ b/src/sim/test/kjfk-flows.ts
+@@ -9,6 +9,18 @@ export const KJFK_FLOWS: FlowSpec = {
+     { taxiway: 'A', dir: 'clockwise' },
+     { taxiway: 'B', dir: 'counterclockwise' },
+   ],
++  oneWay: [
++    {
++      // South of B/Q, B and Q run 5–34 m apart down to MB, closer than two wingspans: one lane in
++      // effect. With B taken south there, Q going north met it head-on side by side, and neither
++      // could pass (1.14: arrivals from 31L's MB to T4 looped up Q to turn back onto B at B/Q; C3
++      // seed 1, the scoring path and the determinism run gridlocked there).
++      taxiway: 'Q',
++      from: 'n45345623',
++      to: 'n1743999301',
++      reason: 'beside B south of B/Q (1.14)',
++    },
++  ],
+   exceptions: [
+     {
+       // A/VA to A/VA, 21 m. T7's VA stub forks onto A only at an angle built for going
+diff --git a/src/sim/test/routes.ts b/src/sim/test/routes.ts
+index 3f4ac1c..c7d3ecc 100644
+--- a/src/sim/test/routes.ts
++++ b/src/sim/test/routes.ts
+@@ -126,18 +126,34 @@ function search(index: AirportIndex, start: RouteStart, goal: RouteGoal, rules:
+     const judged: Judged = again >= 0 ? { kind: 'no', diverged: again } : judge(index, start, goal, rules, path, log);
+     if (judged.kind === 'ok') return judged.route;
+     // Steer the search off the move where the resolver left it, or that the unable reason names.
++    // Where avoiding that one leaves no path (a move only a later item can say: from MB onto A
++    // clockwise is "MB A L:N …" but never "MB A VA"), each later move along the same taxiway's run
++    // instead, so the search leaves it at a junction a route can name (1.14).
+     const at = judged.diverged;
+-    const [n, e] = at === null ? [undefined, undefined] : [path.nodes[at], path.edges[at]];
+-    const arrived = at === null ? null : at === 0 ? start.arrivedVia : (path.edges[at - 1] ?? null);
+-    if (n === undefined || e === undefined || avoid.has(turn(arrived, n, e))) {
++    const candidates = at === null ? [] : runMoves(index, start, path, at);
++    const usable = candidates.find((m) => !avoid.has(m) && shortest(index, start, target, rules, new Set([...avoid, m])) !== null);
++    if (usable === undefined) {
+       log?.(`try ${tryNo + 1}: nothing left to steer by`);
+       return null;
+     }
+-    avoid.add(turn(arrived, n, e));
++    avoid.add(usable);
+   }
+   return null;
+ }
+ 
++/** The move at `at` in `path` (with the edge it was made from), then each later move while the path stays on that edge's taxiway. */
++function runMoves(index: AirportIndex, start: RouteStart, path: SearchPath, at: number): string[] {
++  const moves: string[] = [];
++  const name = index.edges.get(path.edges[at] ?? '')?.name;
++  for (let i = at; i < path.edges.length; i++) {
++    const [n, e] = [path.nodes[i], path.edges[i]];
++    if (n === undefined || e === undefined) break;
++    if (i > at && (name === undefined || index.edges.get(e)?.name !== name)) break;
++    moves.push(turn(i === 0 ? start.arrivedVia : (path.edges[i - 1] ?? null), n, e));
++  }
++  return moves;
++}
++
+ interface Target {
+   /** The goal nodes (a holding area's spots; else one), and the edges they may be reached by (the line's last edge; the entrance's stub; a spot's lanes). */
+   nodes: Set<NodeId>;
+diff --git a/src/sim/traffic.test.ts b/src/sim/traffic.test.ts
+index b02ab8c..302ae19 100644
+--- a/src/sim/traffic.test.ts
++++ b/src/sim/traffic.test.ts
+@@ -9,8 +9,11 @@ import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
+ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
+ import { indexAirport } from '../airport/graph.ts';
+ import { loadAirport } from '../airport/load.ts';
+-import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, removeAircraft, step, type Sim } from './sim.ts';
++import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getSession, removeAircraft, step, type Sim } from './sim.ts';
+ import { parseTerse } from './terse.ts';
++import { footprintOf, polygonsOverlap } from './footprint.ts';
++import { LOOKAHEAD_M } from './movement.ts';
++import { occupancyOf, SPACING_M, trafficStop } from './traffic.ts';
+ 
+ const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+ 
+@@ -187,3 +190,102 @@ describe('a stop kept out of the way of the traffic it waits for (1.14, C3 seed
+     expect([past('ITY5985', 'n45349123'), past('VIR9880', 'n45345623')]).toEqual([true, true]);
+   });
+ });
++
++describe('an aircraft already inside another’s path goes first (1.14, Q 2026-11-20)', () => {
++  // VIR9880 (A333) stands at A/MB/Q, off MB, for B south via Q. South of B/Q, B curves back
++  // toward Q, so VIR's wing is over B's lane near MB: inside the path ITY5985 (A333) will sweep
++  // going south on B. ITY drove through B/Q, stopped for that wing, and blocked B/Q behind it;
++  // VIR, wanting B/Q, waited for ITY, and the gridlock rule ended the session. Now ITY holds back
++  // before the shared stretch, short of B/Q, by VIR's reach (64.8 m) plus SPACING_M: VIR turns 128°
++  // onto B there, and its body sweeps back over B north of B/Q (it touched ITY held a half-span
++  // back). ITY starts on A at A/N, 145 m from B/Q, with room to hold back.
++  it('the one outside holds back short of the junction before the shared stretch, and both get through', () => {
++    const sim = createSim(KJFK, { seed: 1 });
++    addAircraft(sim, { callsign: 'ITY5985', type: 'A333', at: { kind: 'node', node: 'n2994352436', arrivedVia: 'w1356437398-n4057452593-n2994352436' } });
++    addAircraft(sim, { callsign: 'VIR9880', type: 'A333', at: { kind: 'node', node: 'n1743999301', arrivedVia: 'w1356437397-n4057465074-n1743999301' } });
++    transmit(sim, 'ITY5985 taxi 31L via N L:B R:J R:Z');
++    const pairs: [string, string][] = [['ITY5985', 'VIR9880']];
++    stepClear(sim, 600, pairs);
++    // ITY waits short of B/Q by VIR's reach plus SPACING_M.
++    const ity = aircraft(sim, 'ITY5985');
++    const bq = ity.track.nodeAt[ity.track.nodes.indexOf('n45345623')] ?? NaN;
++    expect(ity).toMatchObject({ v: 0, blockedBy: 'VIR9880' });
++    expect(bq - ity.s).toBeGreaterThanOrEqual(64.8 + SPACING_M - 0.1);
++    transmit(sim, 'VIR9880 taxi ramp T4 via L:Q L:B L:G L:A R:A10');
++    const past = (callsign: string, node: string) => {
++      const ac = aircraft(sim, callsign);
++      const j = ac.track.nodes.indexOf(node);
++      return j >= 0 && ac.s > (ac.track.nodeAt[j] ?? Infinity);
++    };
++    for (let t = 0; t < 4 * 60 * 10 && !(past('ITY5985', 'n45349123') && past('VIR9880', 'n45345623')); t++) stepClear(sim, 1, pairs);
++    expect(getSession(sim)).toEqual({ state: 'running' });
++    expect([past('ITY5985', 'n45349123'), past('VIR9880', 'n45345623')]).toEqual([true, true]);
++  });
++});
++
++describe('a stop kept out of a pushback’s way (1.14, the scoring path: a collision at A/VA)', () => {
++  // ANA4362 (B789) is pushed back from T7's g1011144695 onto the lane at VA's entrance; VA's stub
++  // is 7 m long, so its body comes out over A. JAL7608 (B77W), clockwise on A, stopped short of
++  // ANA's body as it was, and ANA, pushed on, ran into it: a pushback's s goes backward, and the
++  // path it still had to take was looked for ahead of it.
++  it('a ground aircraft stops clear of the push still to come, and both get on', () => {
++    const sim = createSim(KJFK, { seed: 1 });
++    addAircraft(sim, { callsign: 'ANA4362', type: 'B789', at: { kind: 'gate', gate: 'g1011144695' } });
++    addAircraft(sim, { callsign: 'JAL7608', type: 'B77W', at: { kind: 'node', node: 'n4058675842', arrivedVia: 'w1356437398-n4058675842-n1743805056' } });
++    const pairs: [string, string][] = [['ANA4362', 'JAL7608']];
++    let pushed = false;
++    for (let t = 0; t < 5 * 60 * 10 && !pushed; t++) {
++      step(sim, 1);
++      pushed = drainEvents(sim).some((e) => e.type === 'pushback' && e.callsign === 'ANA4362');
++    }
++    expect(pushed).toBe(true);
++    // Cleared 10 s into the push, JAL reaches A/VA as ANA's body comes out over A.
++    step(sim, 100);
++    transmit(sim, 'JAL7608 taxi 31L via A L:F R:Z');
++    let checkedIn = false;
++    const past = () => {
++      const ac = aircraft(sim, 'JAL7608');
++      const j = ac.track.nodes.indexOf('n5326590474');
++      return j >= 0 && ac.s > (ac.track.nodeAt[j] ?? Infinity);
++    };
++    for (let t = 0; t < 6 * 60 * 10 && !checkedIn; t++) {
++      stepClear(sim, 1, pairs);
++      checkedIn = drainEvents(sim).some((e) => e.type === 'check-in' && e.callsign === 'ANA4362');
++    }
++    expect(checkedIn).toBe(true);
++    // ANA, checked in at VA, taxis away (as the player or the bot would clear it); then JAL goes on.
++    removeAircraft(sim, 'ANA4362');
++    for (let t = 0; t < 2 * 60 * 10 && !past(); t++) step(sim, 1);
++    expect(getSession(sim)).toEqual({ state: 'running' });
++    expect(past()).toBe(true);
++  });
++});
++
++describe('the footprint sweep finds every contact ahead (1.14, the soak: a collision at B/Q)', () => {
++  // EIN6205, an A333, comes along Q to turn 128° onto B at B/Q, where EVA7503, a B77W, stands
++  // on B. Their footprints touch over less than 0.5 m of EIN6205's travel: a sweep sampling every
++  // SWEEP_STEP_M found it on about one tick in three, so EIN6205 never braked.
++  it('stops EIN6205 short of EVA7503 from every nose position across a sample step', () => {
++    const sim = createSim(KJFK, { seed: 1 });
++    addAircraft(sim, { callsign: 'EVA7503', type: 'B77W', at: { kind: 'edge', edge: 'w5786355-n45345623-n45350009', from: 'n45350009', distanceM: 9.61 } });
++    addAircraft(sim, { callsign: 'EIN6205', type: 'A333', at: { kind: 'edge', edge: 'w5786123-n1743999301-n45345623', from: 'n1743999301', distanceM: 60 } });
++    const parsed = parseTerse('EIN6205 taxi ramp T7 via Q L:B L:VA L:A R:VA');
++    if (!parsed.ok) throw new Error(parsed.error.message);
++    applyCommand(sim, parsed.command);
++    const ein = sim.world.aircraft.find((a) => a.callsign === 'EIN6205');
++    const eva = sim.world.aircraft.find((a) => a.callsign === 'EVA7503');
++    if (!ein || !eva) throw new Error('missing aircraft');
++    // The first contact, found 1 cm at a time.
++    const evaShape = footprintOf(eva);
++    let first = Infinity;
++    for (let d = 0; d <= LOOKAHEAD_M && first === Infinity; d += 0.01) if (polygonsOverlap(footprintOf({ ...ein, s: ein.s + d }), evaShape)) first = ein.s + d;
++    expect(first - ein.s).toBeLessThan(LOOKAHEAD_M);
++    const occupancy = occupancyOf(sim);
++    const missed: string[] = [];
++    for (let dd = 0; dd < 1; dd += 0.02) {
++      const stop = trafficStop(KJFK, occupancy, { ...ein, s: ein.s + dd }, LOOKAHEAD_M);
++      if (stop === null || stop.at > first - SPACING_M + 0.01) missed.push(`+${dd.toFixed(2)}: ${stop ? `${stop.behind} at ${stop.at.toFixed(1)}` : 'none'}`);
++    }
++    expect(missed).toEqual([]);
++  });
++});
+diff --git a/src/sim/traffic.ts b/src/sim/traffic.ts
+index efd6e3b..ad5b399 100644
+--- a/src/sim/traffic.ts
++++ b/src/sim/traffic.ts
+@@ -71,7 +71,17 @@
+ //   where it stands is, it stops there rather than go into that path; where it stands isn't clear
+ //   either, the stop is left as it was. Not when the other's path runs back along this one's
+ //   route (head-on: no stop can let it pass), nor when it's holding position (it isn't going
+-//   anywhere yet). Not for a movement the reservations hold, as above.
++//   anywhere yet). Not for a movement the reservations hold, as above. The path of one being pushed
++//   back runs backward along its track, to where its push ends.
++// - Inside the path goes first (Q, 2026-11-20; 1.14's exact sweep found the case at B/Q):
++//   a stop for a body only the footprints found (beside the track, not on it: its wing over the
++//   lane, as where B and Q close up again at MB) means that body is already inside the path this
++//   one will sweep. Stopping just short of it can block the junction the other must go through
++//   (ITY5985 went through B/Q and stopped for VIR9880's wing; VIR, wanting B/Q, waited behind
++//   it). So this one holds back before the shared stretch: short of the last junction before the
++//   contact, by the other's reach (about its length) plus SPACING_M, so the other can go through
++//   it first however it turns there; by its own half-span plus SPACING_M if that's more. Not where it can
++//   no longer stop there, nor onto a runway; not for a movement the reservations hold.
+ // It plans to stop there at the planned braking rate. A body ahead never moves back (no
+ // reversing), so planning against where it is now is safe.
+ //
+@@ -81,11 +91,11 @@
+ import { edgesAt, type AirportIndex } from '../airport/graph.ts';
+ import type { EdgeId, NodeId, Point, RunwayId } from '../airport/types.ts';
+ import { MAX_DECEL_MPS2 } from './braking.ts';
+-import { footprintOf, polygonsOverlap, type FootprintShape } from './footprint.ts';
++import { footprintOf, MAIN_GEAR_FROM, polygonsOverlap, shapesDistance, type FootprintShape } from './footprint.ts';
+ import { bodySpans, runwaysOccupied } from './occupancy.ts';
+ import { nextStop } from './stops.ts';
+ import { placeOf, pointOf, type Track } from './track.ts';
+-import type { Aircraft, Sim } from './world.ts';
++import type { Aircraft, Sim, TrafficYield } from './world.ts';
+ 
+ /** Nose-to-tail spacing behind traffic, when stopped: about a quarter of a widebody's length. */
+ export const SPACING_M = 20;
+@@ -95,11 +105,11 @@ export const SPACING_M = 20;
+  */
+ export const RESTART_M = 2;
+ /**
+- * The footprint sweep's sample spacing, meters of nose travel. [Builder], mine: about one tick's
+- * travel at 20 kt, the spacing the collision rule itself samples at. The first overlap found is
+- * then pinned down to CONTACT_TOLERANCE_M.
++ * How near the footprint sweep counts as contact, and how finely it pins the first overlap down.
++ * The sweep steps by how far the footprint is from the body over how fast any part of it can
++ * close in (`footprintStops`), so it can't step past a contact (1.14: a fixed 1 m step missed
++ * one under 0.5 m long at B/Q, and EIN6205 hit EVA7503).
+  */
+-export const SWEEP_STEP_M = 1;
+ const CONTACT_TOLERANCE_M = 1e-3;
+ /**
+  * The converging rule's slowest speed for an arrival time: a stopped or crawling mover still gets
+@@ -158,6 +168,10 @@ export interface Occupancy {
+   aircraft: Map<string, Aircraft>;
+   /** The runway areas (sim.ts), so a stop is never pulled back onto a runway. */
+   runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>;
++  /** Who holds back for whom: the world's list (updateYields keeps it, in place). */
++  yields: readonly TrafficYield[];
++  /** Each aircraft being pushed back, and where its push ends: its `s` goes back to there (ramp.ts). */
++  pushTo: ReadonlyMap<string, number>;
+ }
+ 
+ export function occupancyOf(sim: Sim): Occupancy {
+@@ -166,6 +180,8 @@ export function occupancyOf(sim: Sim): Occupancy {
+   const bodies: Body[] = [];
+   const approaches = new Map<NodeId, Approach[]>();
+   const aircraft = new Map<string, Aircraft>();
++  const pushTo = new Map<string, number>();
++  for (const r of sim.world.ramp.aircraft) if (r.phase === 'pushback' && r.pushTo !== null) pushTo.set(r.callsign, r.pushTo);
+   const add = <K>(map: Map<K, Occupant[]>, key: K, o: Occupant) => {
+     const list = map.get(key);
+     if (list) list.push(o);
+@@ -176,6 +192,9 @@ export function occupancyOf(sim: Sim): Occupancy {
+     if (ac.airborne) continue;
+     aircraft.set(ac.callsign, ac);
+     bodies.push(bodyOf(ac));
++    // Being pushed back: the push still to come, as more of its body (its s goes back to pushTo).
++    const to = pushTo.get(ac.callsign);
++    if (to !== undefined) bodies.push(...pushAhead(ac, to));
+     const { nodes, edges, nodeAt } = ac.track;
+     const spans = bodySpans(ac);
+     if (spans.length === 0) {
+@@ -202,7 +221,7 @@ export function occupancyOf(sim: Sim): Occupancy {
+   const movements = sim.world.reservations.movements;
+   const reserved = new Set(movements.map((m) => m.id));
+   const reservedMoving = new Set(movements.filter((m) => !m.done).map((m) => m.id));
+-  return { byEdge, byNode, bodies, reserved, reservedMoving, approaches, aircraft, runwayAreas: sim.runwayAreas };
++  return { byEdge, byNode, bodies, reserved, reservedMoving, approaches, aircraft, runwayAreas: sim.runwayAreas, yields: sim.world.traffic.yields, pushTo };
+ }
+ 
+ /**
+@@ -227,6 +246,31 @@ function approachesOf(sim: Sim, ac: Aircraft): [NodeId, Approach][] {
+   return found;
+ }
+ 
++/** How far apart the push still to come is sampled (pushAhead): well under SPACING_M, which a stop keeps short of contact. */
++const PUSH_SAMPLE_M = 2;
++
++/** The push samples of each pushback's track, once per push (the track is replaced, never changed). */
++const pushCache = new WeakMap<Aircraft, { track: Track; samples: { s: number; body: Body }[] }>();
++
++/**
++ * The footprints `ac` will have as it's pushed back from where it is to `to`, every
++ * PUSH_SAMPLE_M and at `to` (1.14: JAL7608 found ANA4362's body only once it came out over A, too
++ * late to stop clear of the rest of the push, and was pushed into).
++ */
++function pushAhead(ac: Aircraft, to: number): Body[] {
++  let cached = pushCache.get(ac);
++  if (!cached || cached.track !== ac.track) {
++    const samples: { s: number; body: Body }[] = [];
++    for (let s = to; s < ac.s; s += PUSH_SAMPLE_M) {
++      const shape = footprintOf({ ...ac, s });
++      samples.push({ s, body: { callsign: ac.callsign, shape, box: boxOf(shape) } });
++    }
++    cached = { track: ac.track, samples };
++    pushCache.set(ac, cached);
++  }
++  return cached.samples.filter((x) => x.s < ac.s).map((x) => x.body);
++}
++
+ /**
+  * Bodies' footprints, reused while an aircraft stays at the same place on the same track: most
+  * aircraft on the ground are standing (parked, idle, holding), and a footprint is most of the
+@@ -265,7 +309,144 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
+     consider(at, behind);
+   };
+ 
+-  // In line, from the edge the nose is on (or about to enter).
++  // In line, from the edge the nose is on (or about to enter); occupied nodes ahead.
++  for (const { at, behind } of graphStopsAhead(index, occupancy, ac, horizon)) considerGraph(at, behind);
++
++  // Converging movers, at junctions ahead.
++  if (ac.motion === 'taxi') {
++    for (let j = 1; j < nodes.length; j++) {
++      const [node, at] = [nodes[j], nodeAt[j]];
++      if (node === undefined || at === undefined) throw new Error(`${ac.callsign}: track node ${j} is missing`);
++      if (at <= ac.s) continue;
++      if (at > horizon) break;
++      const approaches = occupancy.approaches.get(node) ?? [];
++      const own = approaches.find((x) => x.callsign === ac.callsign);
++      // Not going through it (held short of it, or its stop is there): nothing to yield for.
++      if (own === undefined) continue;
++      for (const other of approaches) {
++        if (other.callsign === ac.callsign || (other.waiting && !inBox(other, own))) continue;
++        if (other.distanceM > lookaheadM || other.via === edges[j - 1] || other.via === edges[j]) continue;
++        if (occupancy.reservedMoving.has(ac.callsign) && occupancy.reservedMoving.has(other.callsign)) continue;
++        if (goesFirst(other, own)) considerGraph(at - (other.wingspanM / 2 + SPACING_M), other.callsign);
++      }
++    }
++  }
++
++  // Footprints ahead. A contact past the nearest stop so far (plus the spacing) can't come nearer.
++  // (`consider` sets `best` in a closure, which TypeScript's narrowing doesn't see.)
++  const nearest = best as TrafficStop | null;
++  const limit = nearest === null ? horizon : Math.min(horizon, nearest.at + SPACING_M);
++  for (const { at, behind } of footprintStops(occupancy, ac, limit, graphStops)) consider(at, behind);
++  if (occupancy.reservedMoving.has(ac.callsign)) return best;
++  // Inside the path goes first: held back short of the junction for each one it yields to.
++  for (const y of occupancy.yields) {
++    if (y.callsign !== ac.callsign) continue;
++    const other = occupancy.aircraft.get(y.to);
++    const junction = junctionAhead(ac, y.junction);
++    if (!other || junction === null) continue;
++    consider(Math.max(ac.s, junction - holdBack(ac, other)), y.to);
++  }
++  return outOfTheirWay(index, occupancy, ac, clearOfJunctions(index, ac, best), lookaheadM);
++}
++
++/** How far short of the junction `ac` holds back for `other`: `other`'s reach or its own half-span, plus SPACING_M. */
++function holdBack(ac: Aircraft, other: Aircraft): number {
++  return Math.max(ac.wingspanM / 2, reachOf(other)) + SPACING_M;
++}
++
++/** Where `node` comes on `ac`'s track ahead of its nose; null if it doesn't. */
++function junctionAhead(ac: Aircraft, node: NodeId): number | null {
++  const { nodes, nodeAt } = ac.track;
++  for (let j = 0; j < nodes.length; j++) {
++    const at = nodeAt[j];
++    if (nodes[j] === node && at !== undefined && at > ac.s) return at;
++  }
++  return null;
++}
++
++/**
++ * Once a tick, before aircraft move (header, "Inside the path goes first"): ends the yields that
++ * are done, and makes new ones. A yield ends once the one it's for has its tail past the junction
++ * (or doesn't go through it) and is out of the yielder's path, or either has gone, or the
++ * junction is no longer ahead. A new one is made when a taxiing aircraft finds a body already
++ * inside its path, beside the track, with a junction before the contact it can still stop short
++ * of, at holdBack: unless that one already yields to it (the first made stands, so two never
++ * yield to each other).
++ */
++export function updateYields(sim: Sim, occupancy: Occupancy, lookaheadM: number): void {
++  const yields = sim.world.traffic.yields;
++  const horizonM = lookaheadM;
++  const inside = new Map<string, TrafficStop[]>();
++  const insideOf = (ac: Aircraft) => {
++    let found = inside.get(ac.callsign);
++    if (!found) {
++      found = insideContacts(occupancy, ac, ac.s + horizonM, graphFound(sim.index, occupancy, ac, horizonM));
++      inside.set(ac.callsign, found);
++    }
++    return found;
++  };
++  const kept = yields.filter((y) => {
++    const ac = occupancy.aircraft.get(y.callsign);
++    const other = occupancy.aircraft.get(y.to);
++    if (!ac || !other || ac.motion !== 'taxi' || occupancy.reservedMoving.has(ac.callsign)) return false;
++    if (junctionAhead(ac, y.junction) === null) return false;
++    const { nodes, nodeAt } = other.track;
++    const stillToGo = nodes.some((n, j) => n === y.junction && (nodeAt[j] ?? -Infinity) > other.s - other.lengthM);
++    // One that can reach the junction only through this one now follows it: it can't go first.
++    if (stillToGo && throughBody(other, ac, y.junction)) return false;
++    // Still in the path, however the graph's rules see it now (one closing on a junction ahead
++    // turns into an occupied node: still in the way).
++    return stillToGo || inPath(ac, other, ac.s + horizonM);
++  });
++  yields.splice(0, yields.length, ...kept);
++  for (const ac of sim.world.aircraft) {
++    if (ac.airborne || ac.motion !== 'taxi' || occupancy.reservedMoving.has(ac.callsign)) continue;
++    for (const contact of insideOf(ac)) {
++      if (yields.some((y) => (y.callsign === ac.callsign && y.to === contact.behind) || (y.callsign === contact.behind && y.to === ac.callsign))) continue;
++      const junction = holdBeforeShared(sim.index, occupancy, ac, contact);
++      if (junction !== null) yields.push({ callsign: ac.callsign, to: contact.behind, junction });
++    }
++  }
++}
++
++/** Whether `other`'s track, from its nose to `junction`, runs over an edge `ac`'s body is on: it would have to pass through `ac` to get there. */
++function throughBody(other: Aircraft, ac: Aircraft, junction: NodeId): boolean {
++  const occupied = new Set(bodySpans(ac).map(({ i }) => ac.track.edges[i]));
++  const { nodes, edges } = other.track;
++  for (let i = placeOf(other.track, other.s).i; i < edges.length; i++) {
++    if (occupied.has(edges[i])) return true;
++    if (nodes[i + 1] === junction) return false;
++  }
++  return false;
++}
++
++/** Whether `other`'s body lies anywhere in the path `ac` will sweep up to `horizon`. */
++function inPath(ac: Aircraft, other: Aircraft, horizon: number): boolean {
++  const end = Math.min(horizon, ac.track.lengthM);
++  if (end <= ac.s) return false;
++  const body = bodyOf(other);
++  const reach = reachOf(ac);
++  if (!boxesOverlap(corridorBox(ac.track, ac.s, end, reach), body.box)) return false;
++  return firstContact(ac, ac.s, end, body.shape, body.box, reach) !== null;
++}
++
++/**
++ * The bodies the graph's rules (in line, occupied nodes) find on `ac`'s track ahead, as
++ * trafficStop's do: within `horizonM` and twice `ac`'s reach beyond it, since its footprint can
++ * touch a body up to there before its nose reaches the horizon (TEST 27: a follower's wing met
++ * its leader's tail round the bend at aE, the leader's body just past the horizon).
++ */
++function graphFound(index: AirportIndex, occupancy: Occupancy, ac: Aircraft, horizonM: number): Map<string, number> {
++  const found = new Map<string, number>();
++  const stops = graphStopsAhead(index, occupancy, ac, ac.s + horizonM + 2 * reachOf(ac));
++  for (const { at, behind } of stops) found.set(behind, Math.min(at, found.get(behind) ?? Infinity));
++  return found;
++}
++
++/** trafficStop's graph rules: in line, and occupied nodes, up to `horizon`. */
++function graphStopsAhead(index: AirportIndex, occupancy: Occupancy, ac: Aircraft, horizon: number): TrafficStop[] {
++  const { nodes, edges, nodeAt } = ac.track;
++  const stops: TrafficStop[] = [];
+   for (let i = placeOf(ac.track, ac.s).i; i < edges.length; i++) {
+     const [id, from, start, end] = [edges[i], nodes[i], nodeAt[i], nodeAt[i + 1]];
+     if (id === undefined || from === undefined || start === undefined || end === undefined) throw new Error(`${ac.callsign}: track edge ${i} is missing`);
+@@ -276,12 +457,10 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
+     for (const o of occupancy.byEdge.get(id) ?? []) {
+       if (o.callsign === ac.callsign) continue;
+       const [t0, t1] = edge.from === from ? [start + o.u0, start + o.u1] : [start + len - o.u1, start + len - o.u0];
+-      if (t1 <= ac.s) continue; // behind the nose
+-      considerGraph(Math.max(t0, ac.s) - SPACING_M, o.callsign);
++      if (t1 <= ac.s) continue;
++      stops.push({ at: Math.max(t0, ac.s) - SPACING_M, behind: o.callsign });
+     }
+   }
+-
+-  // Occupied nodes ahead.
+   for (let j = 0; j < nodes.length; j++) {
+     const [node, at] = [nodes[j], nodeAt[j]];
+     if (node === undefined || at === undefined) throw new Error(`${ac.callsign}: track node ${j} is missing`);
+@@ -296,38 +475,74 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
+         if (distance <= o.wingspanM / 2) near.push(o);
+       }
+     }
+-    for (const o of near) {
+-      if (o.callsign !== ac.callsign) considerGraph(at - (o.wingspanM / 2 + SPACING_M), o.callsign);
+-    }
++    for (const o of near) if (o.callsign !== ac.callsign) stops.push({ at: at - (o.wingspanM / 2 + SPACING_M), behind: o.callsign });
+   }
++  return stops;
++}
+ 
+-  // Converging movers, at junctions ahead.
+-  if (ac.motion === 'taxi') {
+-    for (let j = 1; j < nodes.length; j++) {
+-      const [node, at] = [nodes[j], nodeAt[j]];
+-      if (node === undefined || at === undefined) throw new Error(`${ac.callsign}: track node ${j} is missing`);
+-      if (at <= ac.s) continue;
+-      if (at > horizon) break;
+-      const approaches = occupancy.approaches.get(node) ?? [];
+-      const own = approaches.find((x) => x.callsign === ac.callsign);
+-      // Not going through it (held short of it, or its stop is there): nothing to yield for.
+-      if (own === undefined) continue;
+-      for (const other of approaches) {
+-        if (other.callsign === ac.callsign || (other.waiting && !inBox(other, own))) continue;
+-        if (other.distanceM > lookaheadM || other.via === edges[j - 1] || other.via === edges[j]) continue;
+-        if (occupancy.reservedMoving.has(ac.callsign) && occupancy.reservedMoving.has(other.callsign)) continue;
+-        if (goesFirst(other, own)) considerGraph(at - (other.wingspanM / 2 + SPACING_M), other.callsign);
+-      }
+-    }
++/**
++ * Each body the footprint sweep meets along `ac`'s track up to `horizon` that the graph's rules
++ * didn't find (beside the track, not on it), as the stop SPACING_M short of the first contact:
++ * the bodies already inside the path `ac` will sweep.
++ */
++function insideContacts(occupancy: Occupancy, ac: Aircraft, horizon: number, graphStops: ReadonlyMap<string, number>): TrafficStop[] {
++  const track = ac.track;
++  const end = Math.min(horizon, track.lengthM);
++  if (ac.airborne || end <= ac.s) return [];
++  const own = bodyOf(ac);
++  const reach = reachOf(ac);
++  const corridor = corridorBox(track, ac.s, end, reach);
++  const found: TrafficStop[] = [];
++  for (const body of occupancy.bodies) {
++    // Not a body the ramp holds parked or finished (it goes nowhere first); one it's moving (a pushback
++    // over a taxiway: T7's VA stub, ANA4362 into JAL7608 on A) is inside the path like any other.
++    if (body.callsign === ac.callsign || graphStops.has(body.callsign)) continue;
++    if (occupancy.reserved.has(body.callsign) && !occupancy.reservedMoving.has(body.callsign)) continue;
++    // Nor one tower is moving: it goes first already (lining up, rolling out), with its own rules
++    // (exit guards, junction yielding); a departure following another into the line would hold
++    // back its reach behind it, and the runway would lose its takeoffs.
++    const other = occupancy.aircraft.get(body.callsign);
++    if (other && other.controller === 'tower' && other.motion === 'controller') continue;
++    if (!boxesOverlap(corridor, body.box)) continue;
++    if (boxesOverlap(own.box, body.box) && polygonsOverlap(own.shape, body.shape)) continue;
++    const contact = firstContact(ac, ac.s, end, body.shape, body.box, reach);
++    if (contact !== null) found.push({ at: contact - SPACING_M, behind: body.callsign });
+   }
++  return found;
++}
+ 
+-  // Footprints ahead. A contact past the nearest stop so far (plus the spacing) can't come nearer.
+-  // (`consider` sets `best` in a closure, which TypeScript's narrowing doesn't see.)
+-  const nearest = best as TrafficStop | null;
+-  const limit = nearest === null ? horizon : Math.min(horizon, nearest.at + SPACING_M);
+-  for (const { at, behind } of footprintStops(occupancy, ac, limit, graphStops)) consider(at, behind);
+-  if (occupancy.reservedMoving.has(ac.callsign)) return best;
+-  return outOfTheirWay(index, occupancy, ac, clearOfJunctions(index, ac, best), lookaheadM);
++/**
++ * Inside the path goes first (header, Q 2026-11-20): `stop` is for a body only the footprints
++ * found, beside the track rather than on it, so already inside the path `ac` will sweep. The
++ * junction `ac` holds back short of: the last one before the contact, so the other can go through
++ * it first, however it turns there, at holdBack (the other's reach: at B/Q, VIR9880's 128° turn
++ * onto B swept over ITY5985 held a half-span back). null where there's no such junction, where
++ * `ac` can no longer stop short of it at MAX_DECEL_MPS2 (too late to hold back), or where the hold
++ * point would put it on a runway.
++ */
++function holdBeforeShared(index: AirportIndex, occupancy: Occupancy, ac: Aircraft, stop: TrafficStop): NodeId | null {
++  const other = occupancy.aircraft.get(stop.behind);
++  if (!other) return null;
++  const contact = stop.at + SPACING_M;
++  const { nodes, nodeAt } = ac.track;
++  let junction: { node: NodeId; at: number } | null = null;
++  for (let j = 0; j < nodes.length; j++) {
++    const [node, nodeS] = [nodes[j], nodeAt[j]];
++    if (node === undefined || nodeS === undefined) throw new Error(`${ac.callsign}: track node ${j} is missing`);
++    if (nodeS >= contact) break;
++    if (nodeS > ac.s && edgesAt(index, node).length >= 3) junction = { node, at: nodeS };
++  }
++  if (junction === null) return null;
++  const at = junction.at - holdBack(ac, other);
++  if ((ac.v * ac.v) / (2 * MAX_DECEL_MPS2) > at - ac.s) return null;
++  if (runwaysOccupied(occupancy.runwayAreas, { ...ac, s: at }).length > 0) return null;
++  return junction.node;
++}
++
++/** How far any part of `ac`'s footprint is from its nose, at most. */
++function reachOf(ac: Aircraft): number {
++  const nose = pointOf(ac.track, ac.s).point;
++  return Math.max(...bodyOf(ac).shape.map(([x, y]) => Math.hypot(x - nose[0], y - nose[1])));
+ }
+ 
+ /** How far back a stop is moved at a time, looking for a point out of the way (the header's "Out of the way"). */
+@@ -344,7 +559,7 @@ function outOfTheirWay(index: AirportIndex, occupancy: Occupancy, ac: Aircraft,
+   if (stop === null || ac.runways.length > 0 || stop.at <= ac.s) return stop;
+   const other = occupancy.aircraft.get(stop.behind);
+   if (!other || other.holdPosition || !nearJunction(index, ac, stop.at) || headOn(ac, other, lookaheadM)) return stop;
+-  return { at: clearOfPath(index, occupancy.runwayAreas, ac, stop.at, other, lookaheadM), behind: stop.behind };
++  return { at: clearOfPath(index, occupancy.runwayAreas, ac, stop.at, other, lookaheadM, occupancy.pushTo.get(other.callsign)), behind: stop.behind };
+ }
+ 
+ /**
+@@ -354,9 +569,9 @@ function outOfTheirWay(index: AirportIndex, occupancy: Occupancy, ac: Aircraft,
+  * where no point ahead of the nose is, the nose if that's clear, else `at`. Never onto a runway:
+  * `at` if the way back runs onto one. (The header's "Out of the way"; exit-guards.ts's hold.)
+  */
+-export function clearOfPath(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>, ac: Aircraft, at: number, other: Aircraft, lookaheadM: number): number {
++export function clearOfPath(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>, ac: Aircraft, at: number, other: Aircraft, lookaheadM: number, otherPushTo?: number): number {
+   if (at <= ac.s) return at;
+-  const path = sweptPath(index, other, lookaheadM);
++  const path = sweptPath(index, other, lookaheadM, otherPushTo);
+   if (path === null) return at;
+   const inTheirWay = (s: number) => path.overlaps(footprintOf({ ...ac, s }));
+   if (!inTheirWay(at)) return at;
+@@ -405,27 +620,24 @@ function nearJunction(index: AirportIndex, ac: Aircraft, at: number): boolean {
+ 
+ /**
+  * `ac`'s footprint swept along its track, from where it is to its next stop (or the lookahead),
+- * as a test for whether a shape overlaps it; null if it has nowhere to go.
++ * as a test for whether a shape overlaps it; null if it has nowhere to go. Being pushed back
++ * (`pushTo`), its `s` goes backward: from where its push ends up to where it is (1.14: ANA4362
++ * pushed on into JAL7608, held short of ANA's body as it was).
+  */
+-function sweptPath(index: AirportIndex, ac: Aircraft, lookaheadM: number): { overlaps: (shape: FootprintShape) => boolean } | null {
++function sweptPath(index: AirportIndex, ac: Aircraft, lookaheadM: number, pushTo?: number): { overlaps: (shape: FootprintShape) => boolean } | null {
++  if (pushTo !== undefined) {
++    if (pushTo >= ac.s) return null;
++    const reach = reachOf(ac);
++    return { overlaps: (shape) => firstContact(ac, pushTo, ac.s, shape, boxOf(shape), reach) !== null };
++  }
+   const end = Math.min(ac.s + lookaheadM, ac.track.lengthM, nextStop(index, ac).at);
+   if (end <= ac.s) return null;
+   const nose = pointOf(ac.track, ac.s).point;
+   // Rigid about the nose, as in footprintStops: every part is always within this of it.
+   const reach = Math.max(...bodyOf(ac).shape.map(([x, y]) => Math.hypot(x - nose[0], y - nose[1])));
+-  const samples: number[] = [];
+-  for (let s = ac.s; s < end; s += PULL_BACK_STEP_M) samples.push(s);
+-  samples.push(end);
+-  return {
+-    overlaps(shape) {
+-      const box = boxOf(shape);
+-      return samples.some((s) => {
+-        if (distanceToBox(pointOf(ac.track, s).point, box) > reach) return false;
+-        const theirs = footprintOf({ ...ac, s });
+-        return boxesOverlap(boxOf(theirs), box) && polygonsOverlap(theirs, shape);
+-      });
+-    },
+-  };
++  // Swept soundly, as footprintStops sweeps (1.14: sampled every PULL_BACK_STEP_M, a stop
++  // could be left just inside the path between two samples, and the sweep then found it).
++  return { overlaps: (shape) => firstContact(ac, ac.s, end, shape, boxOf(shape), reach) !== null };
+ }
+ 
+ /**
+@@ -466,10 +678,6 @@ function footprintStops(occupancy: Occupancy, ac: Aircraft, horizon: number, gra
+   const reach = Math.max(...own.shape.map(([x, y]) => Math.hypot(x - nose[0], y - nose[1])));
+   const corridor = corridorBox(track, ac.s, end, reach);
+   const reservedMover = occupancy.reservedMoving.has(ac.callsign);
+-  const overlapsAt = (s: number, body: Body) => {
+-    const shape = footprintOf({ ...ac, s });
+-    return boxesOverlap(boxOf(shape), body.box) && polygonsOverlap(shape, body.shape);
+-  };
+   const stops: TrafficStop[] = [];
+   for (const body of occupancy.bodies) {
+     if (body.callsign === ac.callsign) continue;
+@@ -477,32 +685,10 @@ function footprintStops(occupancy: Occupancy, ac: Aircraft, horizon: number, gra
+     const bodyEnd = Math.min(end, graphStops.get(body.callsign) ?? Infinity);
+     if (bodyEnd <= ac.s || !boxesOverlap(corridor, body.box)) continue;
+     if (boxesOverlap(own.box, body.box) && polygonsOverlap(own.shape, body.shape)) continue;
+-    // Samples SWEEP_STEP_M apart, up to `bodyEnd`. `clear`: the farthest point known not to overlap.
+-    let clear = ac.s;
+-    let s = ac.s;
+-    while (s < bodyEnd) {
+-      s = Math.min(s + SWEEP_STEP_M, bodyEnd);
+-      const gap = distanceToBox(pointOf(track, s).point, body.box) - reach;
+-      if (gap > 0) {
+-        // Out of reach here, and the nose moves no farther than its travel along the track: so
+-        // out of reach for `gap` more.
+-        s = clear = Math.min(s + gap, bodyEnd);
+-        continue;
+-      }
+-      if (!overlapsAt(s, body)) {
+-        clear = s;
+-        continue;
+-      }
+-      let hit = s;
+-      while (hit - clear > CONTACT_TOLERANCE_M) {
+-        const mid = (clear + hit) / 2;
+-        if (overlapsAt(mid, body)) hit = mid;
+-        else clear = mid;
+-      }
+-      stops.push({ at: hit - SPACING_M, behind: body.callsign });
+-      end = Math.min(end, hit);
+-      break;
+-    }
++    const contact = firstContact(ac, ac.s, bodyEnd, body.shape, body.box, reach);
++    if (contact === null) continue;
++    stops.push({ at: contact - SPACING_M, behind: body.callsign });
++    end = Math.min(end, contact);
+   }
+   return stops;
+ }
+@@ -555,6 +741,101 @@ function boxesOverlap(a: Box, b: Box): boolean {
+   return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+ }
+ 
++/**
++ * The first nose position from `from` to `to` where `ac`'s footprint (every part within `reach`
++ * of its nose) touches `shape`, pinned down to CONTACT_TOLERANCE_M; null if none. Steps no
++ * farther than `safeStep` allows, so it can't step past a contact.
++ */
++function firstContact(ac: Aircraft, from: number, to: number, shape: FootprintShape, box: Box, reach: number): number | null {
++  const track = ac.track;
++  const touches = (s: number) => {
++    const ours = footprintOf({ ...ac, s });
++    const ourBox = boxOf(ours);
++    return boxesOverlap(ourBox, box) ? shapesDistance(ours, shape) : boxesDistance(ourBox, box);
++  };
++  // `clear`: the farthest point known not to touch.
++  let clear = from;
++  let s = from;
++  let hit: number | null = null;
++  for (;;) {
++    // Out of reach of the nose, which moves no farther than its travel along the track. Near
++    // reach (under 1 m: a step of a rounding crumb would never get anywhere), the footprint's own
++    // distance too, whichever lets it go farther: both are sound.
++    const gap = distanceToBox(pointOf(track, s).point, box) - reach;
++    let ahead = gap;
++    if (gap < 1) {
++      const d = touches(s);
++      if (d <= CONTACT_TOLERANCE_M) {
++        hit = s;
++        break;
++      }
++      ahead = Math.max(gap, safeStep(track, s, MAIN_GEAR_FROM * ac.lengthM, reach, d));
++    }
++    if (s >= to) break;
++    clear = s;
++    s = Math.min(s + ahead, to);
++  }
++  if (hit === null) return null;
++  // Pin a real overlap down; a touch within the tolerance is the contact itself.
++  const overlapsAt = (at: number) => {
++    const ours = footprintOf({ ...ac, s: at });
++    return boxesOverlap(boxOf(ours), box) && polygonsOverlap(ours, shape);
++  };
++  let contact: number = hit;
++  if (contact === from || !overlapsAt(contact)) return contact;
++  while (contact - clear > CONTACT_TOLERANCE_M) {
++    const mid: number = (clear + contact) / 2;
++    if (overlapsAt(mid)) contact = mid;
++    else clear = mid;
++  }
++  return contact;
++}
++
++/**
++ * How far the nose can go on from `s` with no part of the footprint (within `reach` of the nose,
++ * its axis from the main gear `gearM` behind the nose to the nose: footprint.ts) moving `d` or
++ * more, so not reaching a body `d` away. The nose moves at most its travel. The axis turns:
++ * - at most the track's whole turning from the gear to the step's end (the chord lies among the
++ *   track's directions between its ends), which is no turn at all on a straight;
++ * - and at most 2/c a metre, c the gear–nose chord, which changes at most 2 m a metre: over a
++ *   step of at most c/4 every point moves at most 1 + 4 × reach/c a metre.
++ * Whichever allows the longer step; never less than CONTACT_TOLERANCE_M, so the sweep always
++ * moves on (both fail only with the gear by the track's start in a sharp bend).
++ */
++function safeStep(track: Track, s: number, gearM: number, reach: number, d: number): number {
++  // Turning: the step h with h + reach × (turning over [s − gearM, s + h]) under d.
++  let h = d;
++  for (let i = 0; i < 6 && h > 0; i++) {
++    const room = d - reach * Math.min(Math.PI, turningBetween(track, s - gearM, s + h));
++    if (h < room) break;
++    h = room * 0.99;
++  }
++  const byTurning = h > 0 && h + reach * Math.min(Math.PI, turningBetween(track, s - gearM, s + h)) < d ? h : 0;
++  const chord = Math.hypot(...minus(pointOf(track, s).point, pointOf(track, s - gearM).point));
++  const bySpeed = chord > 0 ? Math.min(d / (1 + (4 * reach) / chord), chord / 4) : 0;
++  return Math.max(byTurning, bySpeed, CONTACT_TOLERANCE_M);
++}
++
++/** The track's total turning between two distances along it, radians (its bends, either way). */
++function turningBetween(track: Track, s0: number, s1: number): number {
++  let total = 0;
++  for (const bend of track.bends) {
++    if (bend.at > s1) break;
++    if (bend.at >= s0) total += (bend.deflectionDeg * Math.PI) / 180;
++  }
++  return total;
++}
++
++function boxesDistance(a: Box, b: Box): number {
++  const dx = Math.max(b[0] - a[2], 0, a[0] - b[2]);
++  const dy = Math.max(b[1] - a[3], 0, a[1] - b[3]);
++  return Math.hypot(dx, dy);
++}
++
++function minus(a: Point, b: Point): [number, number] {
++  return [a[0] - b[0], a[1] - b[1]];
++}
++
+ function distanceToBox(p: Point, box: Box): number {
+   const dx = Math.max(box[0] - p[0], 0, p[0] - box[2]);
+   const dy = Math.max(box[1] - p[1], 0, p[1] - box[3]);
+diff --git a/src/sim/world.ts b/src/sim/world.ts
+index f7e5718..307955e 100644
+--- a/src/sim/world.ts
++++ b/src/sim/world.ts
+@@ -71,6 +71,20 @@ export interface World {
+   session: Session;
+   rules: RulesState;
+   score: ScoreState;
++  /** Who holds back for whom (traffic.ts, "Inside the path goes first"). */
++  traffic: TrafficState;
++}
++
++export interface TrafficState {
++  /** In the order made. Each lasts until the one it's for has gone through `junction` and is out of the way. */
++  yields: TrafficYield[];
++}
++
++/** `callsign` holds back short of `junction` (on its own track) for `to`, already inside its path. */
++export interface TrafficYield {
++  callsign: string;
++  to: string;
++  junction: NodeId;
+ }
+ 
+ /**
