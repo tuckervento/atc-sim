@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-17 (1.14a done: peak throughput)_
+_Last updated: 2026-11-20 (1.14 in progress: checkpoint)_
 
 ## Snapshot
 
@@ -309,6 +309,8 @@ Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: tw
   - Partial (documented as [Unverified] in the doc): where the 31L queue forms and its exits, the penalty box / pad locations, and the arrival/departure split of the peak.
 
 ## In Progress
+
+- 1.14 — Scoring-path and soak tests (started 2026-11-17; plan approved by Q; run with subagents in batch mode, Q 2026-11-18). Built: the router fix (8fb03ea), the flow rules and route builder, the bot, the harness, the soak spawner, the scoring-path test (in `npm test`), the soak (`npm run test:soak`, 10 seeds × 3 h, about 8 min). Checkpoint 2026-11-20: `npm test` 550 of 550; TEST tower-safety 400 seeds clean; C3 (60 min × 3 seeds) green; **the soak fails on all 10 seeds** (lost 0, unauthorized crossings 0; first failures at 21–136 min, about six kinds). Next, per Q (2026-11-20): fix the footprint check's sampling (a collision at B/Q), tower opens a 31R arrival gap for a crossing waiting about 3 min, then the soak to green in batch mode. Details: Deviations, 2026-11-20, "1.14 so far".
 
 ## Blocked
 
@@ -1094,7 +1096,23 @@ Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: tw
   - **Verification limits (the subagent's):** the wide KJFK sweep's player never hands departures to tower, so it exercises none of the wake, 31R or priority changes; the peak acceptance test is their long-run coverage until 1.14's bot.
   - **Follow-up idea (Q asked):** a 13R configuration ("13s") is data only (a configuration, a 13R departure line, arrival exits); the app always starts in the default configuration (no picker until Phase 3). A small task after 1.14 if wanted.
 
+- 2026-11-20 — **1.14 so far** (checkpoint; Q's decisions in order):
+  - **Plan choices (2026-11-17):** the bot uses KJFK one-way flows, A (inner) clockwise and B (outer) counter-clockwise (IVAO's KJFK SOP, unverified), with T7 VA's 21 m of A the wrong way as the one exception; it holds a clearance while an opposing user could meet it on a shared lane ("only if they could meet", narrowed later); every arrival is towed (`departShare: 0`) and the departure streams give 41 an hour; arrivals are weighted by usable gates per terminal; 31R's U2 and U3 exits are kept, and routes from them cross 31R twice (Q: "a pain for the pilot, but only when it must be").
+  - **Batch mode (Q 2026-11-18):** subagents fix bot faults with tests, and sim faults only as direct extensions of rules Q approved; anything new in kind stops for Q. Every fix is logged (the 1.14 batch log, in the session scratchpad) and was reviewed by Q before this checkpoint.
+  - **Sim changes, each test-first, with the full suite and the TEST tower-safety 400-seed sweep after it:**
+    - **Router:** a too-sharp turn after a fork is unable, not a crash (8fb03ea).
+    - **Tower, runway turn-taking (Q):** a waiting crossing blocks a line-up only once a departure has rolled since it began waiting.
+    - **Exit guards (Q, "both"):** a guard also holds traffic short of the junction at its way out's end until the arrival has gone through it, and its hold points stay out of the arrival's path. Junction yielding counts aircraft tower is moving; tower's own movements never yield. Found as a collision in C3 seed 1 (B/V).
+    - **Junction rules (Q, "both", refined):** keep the box clear (a stop never leaves the stopper's body in a junction it hasn't entered; reserved ramp movers exempt), and a waiting aircraft within the mover's half-span goes first (J/Z gridlock, C3 seed 2). The wedge clearance (Q): a stop near a junction is pulled back clear of the other aircraft's swept path (B/Q gridlock, C3 seed 1).
+    - **Ramp:** `gatesFor` takes an optional entrance (Q); ramp doesn't push a departure out by an entrance a ground arrival is cleared to, at every entrance (Q); an arrival is offered a gate only if it leaves a way out for every neighbour that will push back under power (Q, "only those that will push back").
+  - **Data (Q, from images):** every KJFK holding area is drive-through, so a spot can be left forward (nothing reverses on the ground): Kilo 1 spot, Zulu 1, Quebec 3 (the de-icing stands), South 2; South's PB lane continues to Q6, and junctions are added where its lanes crossed with no node. A test checks that no holding spot can be reached by a route it can't be left from.
+  - **Measured, no change (Q: "find why"):** the bot's departures aren't short of capacity. About 16 min pass from spawn to takeoff, so about 11 are always in progress; the backlog doesn't grow, and steady-state takeoffs are 34–41 an hour against 41 spawned. Bot variants (31R cap, the 31R crossing hold, runway choice) gained nothing and caused failures.
+  - **Scoring path (Q):** 30 sim minutes at the KJFK peak, with every handed-off aircraft scored within 30 min; TEST is checked by scripted cases only, because its layout deadlocks a stream (T1 has one entrance; every route to 27 passes A/D; its pads are dead ends).
+  - **The soak's time target is now about 10 min** (Q), not 5.
+  - **Open:** the soak's failures (see In Progress); 31R crossing waits of 5–10 min on every seed, so tower will open gaps (Q); TEST's dead-end holding areas; the Zulu-to-31L path (Next Up).
+
 ## Next Up
 
 - 1.14 — Scoring-path and soak tests (needs 1.12 and 1.14a, done). Soak at 1.14a's split: 15 arrivals an hour on 31L, 25 on 31R (arrival priority), departures on both. The bot uses KJFK one-way flows (Q, 2026-11-17), and must always taxi its arrivals clear: a parked arrival holds its way out for good (Deviations, 2026-11-17, "1.14a").
+- Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

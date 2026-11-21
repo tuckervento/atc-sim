@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
+    "test:soak": "vitest run --config vitest.soak.config.ts",
     "typecheck": "tsc -p tsconfig.sim.json && tsc -p tsconfig.web.json && tsc -p tsconfig.node.json",
     "validate-airport": "node tools/validate-airport.ts",
     "import-airport": "node tools/import-airport.ts",

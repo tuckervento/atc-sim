@@ -1,0 +1,211 @@
+// The soak harness (PLAN 1.14): watches a session tick by tick and says what went wrong, so a
+// soak's acceptance (0 lost or stuck aircraft, 0 collisions, 0 gridlocks) is a report, not a hope.
+//
+// - Lost: an aircraft gone from the sim without leaving properly: a departure `departed` (after
+//   lift-off), an arrival towed (`towed-to-hangar`) or turned into a departure (`turnaround`).
+// - Stuck: over a bound (StuckBounds) between two milestones of its flight, waiting for a crossing
+//   approval, standing still (not parked, not on final, not waiting at a holding area for a gate),
+//   or stopped behind the same aircraft. The
+//   last two catch what the sim's gridlock rule can't: a wait that's no cycle (rules.ts counts
+//   only aircraft blocked by each other), such as one held behind an aircraft that's idle.
+// - Problems: the session ending (a collision or a gridlock), and any unauthorized crossing.
+// - "Ramp and tower never jam themselves" (PLAN 1.14): the bounds only the controllers' own
+//   aircraft can break, tower's (accepted to lift-off) and ramp's (accepted to the gate).
+// The sim has no per-aircraft lifecycle record, so the harness keeps one: when each callsign
+// first appears in `world.aircraft`, and the tick of each milestone event.
+
+import type { Sim, SimEvent } from '../world.ts';
+
+export interface StuckBounds {
+  checkInToTakeoffS: number;
+  acceptedToTakeoffS: number;
+  clearToGateS: number;
+  /** clear-of-runway to the gate when it went by a holding area first. */
+  clearToGateHoldingS: number;
+  rampAcceptedToGateS: number;
+  crossingApprovalS: number;
+  unmovedS: number;
+  sameBlockerS: number;
+}
+
+/** The plan's starting bounds (1.14), to be tuned with Q at checkpoint C3. */
+export const DEFAULT_BOUNDS: StuckBounds = {
+  checkInToTakeoffS: 40 * 60,
+  acceptedToTakeoffS: 20 * 60,
+  clearToGateS: 30 * 60,
+  clearToGateHoldingS: 60 * 60,
+  rampAcceptedToGateS: 10 * 60,
+  crossingApprovalS: 10 * 60,
+  unmovedS: 10 * 60,
+  sameBlockerS: 10 * 60,
+};
+
+export type StuckBound = 'check-in to took-off' | 'tower-accepted to took-off' | 'clear-of-runway to gate' | 'ramp-accepted to gate' | 'crossing approval' | 'unmoved' | 'same blocker';
+
+export interface Stuck {
+  callsign: string;
+  bound: StuckBound;
+  /** The tick its wait began, and the tick the bound was passed. */
+  since: number;
+  tick: number;
+  /** Its controller, status and blocker then. */
+  state: string;
+}
+
+export interface HarnessReport {
+  counts: { seen: number; checkedIn: number; tookOff: number; departed: number; landed: number; atGate: number; towed: number; turned: number; holding: number };
+  /** The longest of each wait among the flights that finished it, seconds. */
+  maxS: { checkInToTakeoff: number; acceptedToTakeoff: number; clearToGate: number; rampAcceptedToGate: number; crossingApproval: number };
+  lost: { callsign: string; tick: number }[];
+  stuck: Stuck[];
+  /** The stuck entries only a controller's own aircraft can cause (tower's, ramp's). */
+  jammed: Stuck[];
+  problems: string[];
+}
+
+export interface Harness {
+  /** After each tick's `drainEvents`. */
+  observe(events: readonly SimEvent[]): void;
+  report(): HarnessReport;
+}
+
+type Milestone = 'check-in' | 'tower-accepted' | 'took-off' | 'departed' | 'landed' | 'clear-of-runway' | 'ramp-accepted' | 'arrived-at-gate' | 'towed-to-hangar' | 'turnaround';
+const MILESTONES: ReadonlySet<string> = new Set<Milestone>(['check-in', 'tower-accepted', 'took-off', 'departed', 'landed', 'clear-of-runway', 'ramp-accepted', 'arrived-at-gate', 'towed-to-hangar', 'turnaround']);
+const ENDS: ReadonlySet<string> = new Set<Milestone>(['departed', 'towed-to-hangar', 'turnaround']);
+const CONTROLLERS: ReadonlySet<StuckBound> = new Set<StuckBound>(['tower-accepted to took-off', 'ramp-accepted to gate']);
+
+interface Life {
+  at: Partial<Record<Milestone, number>>;
+  ended: boolean;
+  /** Went by a holding area (an `arrived` at one). */
+  holding: boolean;
+  crossingSince: number | null;
+  still: { key: string; since: number };
+  blocker: { by: string; since: number } | null;
+  flagged: Set<StuckBound>;
+}
+
+export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
+  const lives = new Map<string, Life>();
+  const lost: HarnessReport['lost'] = [];
+  const stuck: Stuck[] = [];
+  const problems: string[] = [];
+  const maxS: HarnessReport['maxS'] = { checkInToTakeoff: 0, acceptedToTakeoff: 0, clearToGate: 0, rampAcceptedToGate: 0, crossingApproval: 0 };
+  const counts: HarnessReport['counts'] = { seen: 0, checkedIn: 0, tookOff: 0, departed: 0, landed: 0, atGate: 0, towed: 0, turned: 0, holding: 0 };
+
+  const longest = (key: keyof HarnessReport['maxS'], from: number | undefined, to: number) => {
+    if (from !== undefined) maxS[key] = Math.max(maxS[key], (to - from) / 10);
+  };
+
+  function onEvent(e: SimEvent): void {
+    if (e.type === 'session-ended') {
+      problems.push(`session ended at tick ${e.tick}: ${e.cause.kind} of ${e.cause.aircraft.map((a) => a.callsign).join(', ')} (origin ${e.cause.origin})`);
+      return;
+    }
+    if (e.callsign === null) return;
+    const life = lives.get(e.callsign);
+    if (e.type === 'unauthorized-crossing') problems.push(`unauthorized crossing by ${e.callsign} at tick ${e.tick} (${e.runways.join(', ')})`);
+    if (!life) return;
+    if (e.type === 'crossing-requested') life.crossingSince ??= e.tick;
+    if (e.type === 'crossing-approved') {
+      longest('crossingApproval', life.crossingSince ?? undefined, e.tick);
+      life.crossingSince = null;
+    }
+    if (e.type === 'arrived' && e.destination.kind !== 'runway' && e.destination.kind !== 'ramp' && !life.holding) {
+      life.holding = true;
+      counts.holding += 1;
+    }
+    if (!MILESTONES.has(e.type)) return;
+    const m = e.type as Milestone;
+    life.at[m] ??= e.tick;
+    if (ENDS.has(m)) life.ended = true;
+    switch (m) {
+      case 'check-in':
+        counts.checkedIn += 1;
+        break;
+      case 'took-off':
+        counts.tookOff += 1;
+        longest('checkInToTakeoff', life.at['check-in'], e.tick);
+        longest('acceptedToTakeoff', life.at['tower-accepted'], e.tick);
+        break;
+      case 'departed':
+        counts.departed += 1;
+        break;
+      case 'landed':
+        counts.landed += 1;
+        break;
+      case 'arrived-at-gate':
+        counts.atGate += 1;
+        longest('clearToGate', life.at['clear-of-runway'], e.tick);
+        longest('rampAcceptedToGate', life.at['ramp-accepted'], e.tick);
+        break;
+      case 'towed-to-hangar':
+        counts.towed += 1;
+        break;
+      case 'turnaround':
+        counts.turned += 1;
+        break;
+      default:
+        break;
+    }
+  }
+
+  function flag(callsign: string, life: Life, bound: StuckBound, since: number, state: string): void {
+    if (life.flagged.has(bound)) return;
+    life.flagged.add(bound);
+    stuck.push({ callsign, bound, since, tick: sim.world.tick, state });
+  }
+
+  function watch(): void {
+    const now = sim.world.tick;
+    const present = new Set<string>();
+    const parkedByRamp = new Set(sim.world.ramp.aircraft.filter((r) => r.phase === 'at-gate' || r.phase === 'ready' || r.phase === 'parked').map((r) => r.callsign));
+    for (const ac of sim.world.aircraft) {
+      present.add(ac.callsign);
+      const key = `${ac.track.nodes[0] ?? ''}|${ac.track.lengthM.toFixed(1)}|${ac.s.toFixed(2)}`;
+      let life = lives.get(ac.callsign);
+      if (!life) {
+        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, flagged: new Set() };
+        lives.set(ac.callsign, life);
+        counts.seen += 1;
+      }
+      const state = `${ac.controller}/${ac.status}${ac.blockedBy === null ? '' : ` behind ${ac.blockedBy}`}`;
+      const over = (since: number | undefined, limitS: number) => since !== undefined && now - since > limitS * 10;
+      const { at } = life;
+      if (at['took-off'] === undefined) {
+        if (over(at['check-in'], bounds.checkInToTakeoffS)) flag(ac.callsign, life, 'check-in to took-off', at['check-in'] ?? now, state);
+        if (over(at['tower-accepted'], bounds.acceptedToTakeoffS)) flag(ac.callsign, life, 'tower-accepted to took-off', at['tower-accepted'] ?? now, state);
+      }
+      if (at['arrived-at-gate'] === undefined) {
+        if (over(at['clear-of-runway'], life.holding ? bounds.clearToGateHoldingS : bounds.clearToGateS)) flag(ac.callsign, life, 'clear-of-runway to gate', at['clear-of-runway'] ?? now, state);
+        if (over(at['ramp-accepted'], bounds.rampAcceptedToGateS)) flag(ac.callsign, life, 'ramp-accepted to gate', at['ramp-accepted'] ?? now, state);
+      }
+      if (life.crossingSince !== null && over(life.crossingSince, bounds.crossingApprovalS)) flag(ac.callsign, life, 'crossing approval', life.crossingSince, state);
+      // Standing still: not while parked at a gate, on final or airborne, nor waiting at a holding
+      // area it was sent to for want of a gate (that wait is clear-of-runway to gate's, with a
+      // holding area: soak seed 1, CPA8416 at Zulu).
+      const destination = ac.clearance?.path.destination.kind;
+      const holding = ac.status === 'arrived' && destination !== undefined && destination !== 'runway' && destination !== 'ramp';
+      if (key !== life.still.key || ac.airborne || ac.status === 'parked' || parkedByRamp.has(ac.callsign) || holding) life.still = { key, since: now };
+      else if (over(life.still.since, bounds.unmovedS)) flag(ac.callsign, life, 'unmoved', life.still.since, state);
+      if (ac.blockedBy === null) life.blocker = null;
+      else if (life.blocker?.by !== ac.blockedBy) life.blocker = { by: ac.blockedBy, since: now };
+      else if (over(life.blocker.since, bounds.sameBlockerS)) flag(ac.callsign, life, 'same blocker', life.blocker.since, state);
+    }
+    for (const [callsign, life] of lives) {
+      if (life.ended || present.has(callsign)) continue;
+      life.ended = true;
+      lost.push({ callsign, tick: now });
+    }
+  }
+
+  return {
+    observe(events) {
+      for (const e of events) onEvent(e);
+      watch();
+    },
+    report() {
+      return { counts: { ...counts }, maxS: { ...maxS }, lost: [...lost], stuck: [...stuck], jammed: stuck.filter((s) => CONTROLLERS.has(s.bound)), problems: [...problems] };
+    },
+  };
+}

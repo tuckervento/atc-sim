@@ -1,0 +1,503 @@
+// The test bot (PLAN 1.14): a "perfect player" that works ground at KJFK (or any airport) by
+// terse commands alone, as Q would type them, so the soak tests exercise the sim the way a
+// session does. It may be conservative: the soak tests the sim's reliability, not the bot's
+// throughput.
+//
+// - Departures: on `check-in`, a route (routes.ts) to the end of 31L or 31R that's quicker by
+//   taxi time (length ÷ TAXI_MPS) plus the departures it already has going there × HEADWAY_S.
+//   At most MAX_31R_UNACCEPTED cleared to 31R and not yet tower's (its line is 473 m long), and
+//   none newly to 31R while a 31R crossing is held (31R's gaps are scarce: 1.14's F2). Handed to
+//   tower with the taxi: "taxi 31L via KF L:B R:J R:Z, monitor tower".
+// - Arrivals: on `clear-of-runway`, the same tick (its exit's guard stays up while it sits there,
+//   exit-guards.ts), to a ramp entrance of its terminal if ramp has a gate for it (`gatesFor`):
+//   arrival-marked entrances first, then "both" (BOTH_PENALTY_M), then departure-marked
+//   (DEPARTURES_PENALTY_M: every entrance takes both, Q 2026-11-16; C3 seed 1's QTR9717 had gates
+//   only through T8's TA). Never one a departure is at or already leaving by (pushing back or
+//   taxiing out), or whose gates the bot's other arrivals still heading for it would use up (else
+//   they queue there), nor one whose own way in reaches no gate for it (`gatesFor` by entrance:
+//   T8's S reaches one B77W stand). One a departure still at its gate plans to leave by only when
+//   there's no other: ramp then keeps that departure at its gate until the arrival is in (1.14's
+//   F3b, ramp.ts). Handed to ramp with the
+//   taxi. An entrance can become busy after the arrival was sent there (ramp picks a departure's
+//   exit at its gate), or lose its last gate for it (checked every GATE_RECHECK_S): one still
+//   REROUTE_MIN_M or more short of it is sent to another. Nearer, it carries on.
+// - No gate yet (none at any entrance, `gatesFor`): to a free holding area, one aircraft each
+//   (the resolver picks the nearest spot, so a second would queue behind the first), the one with
+//   the shortest route. Every spot is drive-through (1.14's pads), so it can always be left. Once
+//   it's there and a gate has freed (checked every GATE_RECHECK_S), on to the gate as above. With
+//   no area free it waits where it is, unless that's in its exit's way out (exit-guards.ts): then
+//   it throws, as the bot has nowhere to put it.
+// - Crossings: at a runway hold it asks (`request-crossing`), and crosses once tower approves.
+//   A route that crosses twice (31R's U2 and U3) asks at each hold in turn. An approval tower
+//   cancels before the aircraft is on the runway: it holds position and asks again.
+// - Shared lanes (Q's decision 3): a clearance waits while another aircraft still has to use one
+//   of its edges the other way (its remaining track), a guarded exit way out (outward), or an
+//   aircraft standing with no clearance (either way). Waiting ones are retried every tick, oldest
+//   first. An aircraft already at the start of the contested edge isn't held: it's there.
+//
+// No randomness, and everything in insertion order: the same sim gives the same commands. Any
+// command the sim answers with unable, ambiguous or crossing-unable is a bot bug, and throws.
+
+import { edgeLength, type AirportIndex } from '../../airport/graph.ts';
+import type { EdgeId, HoldingArea, HoldingAreaId, NodeId, RampHandoff, RunwayEndDesignator } from '../../airport/types.ts';
+import { applyCommand } from '../apply.ts';
+import { bodySpans } from '../occupancy.ts';
+import { departurePlansFor, gatesFor } from '../ramp.ts';
+import { parseTerse } from '../terse.ts';
+import { placeOf, pointOf } from '../track.ts';
+import type { Aircraft, Sim, SimEvent } from '../world.ts';
+import type { FlowRules } from './flows.ts';
+import { findRoute, goalText, routeStart, type FoundRoute, type RouteGoal } from './routes.ts';
+
+export interface BotOptions {
+  /** The one-way flows its routes keep; null: none. */
+  flows: FlowRules | null;
+}
+
+export interface BotStats {
+  clearances: number;
+  /** Clearances held for traffic using the way the other way (decision 3), and the longest wait, seconds. */
+  opposingHolds: number;
+  maxOpposingWaitS: number;
+  /** Crossing requests by runway, and the longest from request to approval, seconds. */
+  crossingRequests: Record<string, number>;
+  maxCrossingWaitS: Record<string, number>;
+  /** Approvals tower cancelled before the aircraft was on the runway. */
+  cancelledCrossings: number;
+  /** Arrivals sent to another entrance after theirs became busy. */
+  reroutes: number;
+  /** Arrivals sent to a holding area for want of a gate. */
+  holdingUses: number;
+}
+
+export interface Bot {
+  /** After each tick's `drainEvents`: answers them, then clears whoever is waiting. */
+  step(events: readonly SimEvent[]): void;
+  readonly stats: BotStats;
+  /** Every transmission, in order. */
+  readonly said: readonly string[];
+}
+
+export const TAXI_MPS = 8;
+/** Seconds between takeoffs at the peak (1.14a: 31 and 22 an hour beside 15 and 25 arrivals). */
+export const HEADWAY_S: Readonly<Record<string, number>> = { '31L': 116, '31R': 164 };
+export const MAX_31R_UNACCEPTED = 5;
+/** How much farther an entrance arrivals share with departures counts as, against an arrival-only one. */
+export const BOTH_PENALTY_M = 1500;
+/** Departure-marked entrances last: only where the others reach no gate (C3 seed 1, QTR9717 at T8's TA). */
+export const DEPARTURES_PENALTY_M = 3000;
+/** How far short of its entrance an arrival must still be to be sent to another. */
+export const REROUTE_MIN_M = 300;
+/** How often an arrival's entrance is checked for a gate it can still reach from there, seconds. */
+export const GATE_RECHECK_S = 30;
+
+interface Waiting {
+  callsign: string;
+  role: 'departure' | 'arrival';
+  since: number;
+  /** Held for opposing traffic since this tick, if it is. */
+  heldSince: number | null;
+}
+
+interface Request {
+  runways: string[];
+  since: number;
+  held: boolean;
+}
+
+export function createBot(sim: Sim, options: BotOptions): Bot {
+  const index = sim.index;
+  const stats: BotStats = { clearances: 0, opposingHolds: 0, maxOpposingWaitS: 0, crossingRequests: {}, maxCrossingWaitS: {}, cancelledCrossings: 0, reroutes: 0, holdingUses: 0 };
+  const said: string[] = [];
+  /** Waiting for a clearance, oldest first. */
+  const waiting = new Map<string, Waiting>();
+  /** Departures cleared, by callsign: their runway end, and whether tower has them yet. */
+  const departures = new Map<string, { end: RunwayEndDesignator; accepted: boolean }>();
+  /** Arrivals cleared to a ramp entrance, not yet ramp's: the entrance. */
+  const arrivalsTo = new Map<string, string>();
+  /** Open crossing requests. */
+  const requests = new Map<string, Request>();
+  /** At a runway hold: the runways it protects. */
+  const holdingAt = new Map<string, string[]>();
+  /** Told to hold position after a cancelled approval: released with the next `cross`. */
+  const stopped = new Set<string>();
+  /** Arrivals sent to a holding area for want of a gate, until they're sent on to one. */
+  const holdingTo = new Map<string, HoldingAreaId>();
+
+  const aircraft = (callsign: string): Aircraft | undefined => sim.world.aircraft.find((a) => a.callsign === callsign);
+
+  function say(text: string): void {
+    const parsed = parseTerse(text);
+    if (!parsed.ok) throw new Error(`bot: '${text}' doesn't parse: ${parsed.error.message}`);
+    const before = sim.events.length;
+    applyCommand(sim, parsed.command);
+    said.push(text);
+    for (const e of sim.events.slice(before)) {
+      if (e.type === 'unable' || e.type === 'ambiguous' || e.type === 'crossing-unable' || e.type === 'not-on-frequency' || e.type === 'unknown-callsign') {
+        throw new Error(`bot: '${text}' at tick ${sim.world.tick}: ${JSON.stringify(e)}`);
+      }
+    }
+  }
+
+  function ask(callsign: string, runways: string[]): void {
+    say(`${callsign} request-crossing`);
+    requests.set(callsign, { runways, since: sim.world.tick, held: false });
+    for (const r of runways) stats.crossingRequests[r] = (stats.crossingRequests[r] ?? 0) + 1;
+  }
+
+  function onEvent(e: SimEvent): void {
+    switch (e.type) {
+      case 'check-in':
+        waiting.set(e.callsign, { callsign: e.callsign, role: 'departure', since: e.tick, heldSince: null });
+        return;
+      case 'clear-of-runway':
+        waiting.set(e.callsign, { callsign: e.callsign, role: 'arrival', since: e.tick, heldSince: null });
+        return;
+      case 'holding-short':
+        if (e.runways.length > 0) holdingAt.set(e.callsign, e.runways);
+        return;
+      case 'crossing-held': {
+        const r = requests.get(e.callsign);
+        if (r) r.held = true;
+        return;
+      }
+      case 'crossing-approved': {
+        const r = requests.get(e.callsign);
+        if (r) {
+          const waitS = (e.tick - r.since) / 10;
+          for (const runway of r.runways) stats.maxCrossingWaitS[runway] = Math.max(stats.maxCrossingWaitS[runway] ?? 0, waitS);
+        }
+        requests.delete(e.callsign);
+        holdingAt.delete(e.callsign);
+        say(`${e.callsign} cross ${e.designators.join(' ')}${stopped.delete(e.callsign) ? ', continue' : ''}`);
+        return;
+      }
+      case 'crossing-cancelled': {
+        stats.cancelledCrossings += 1;
+        const ac = aircraft(e.callsign);
+        // Not on the runway yet: it stops, and asks again where it stops.
+        if (ac && !e.runways.some((r) => ac.runways.includes(r))) {
+          say(`${e.callsign} hold`);
+          stopped.add(e.callsign);
+          ask(e.callsign, e.runways);
+        }
+        return;
+      }
+      case 'crossing-unable':
+        throw new Error(`bot: ${e.callsign}'s crossing request at tick ${e.tick}: ${e.reason}`);
+      case 'tower-accepted': {
+        const d = departures.get(e.callsign);
+        if (d) d.accepted = true;
+        return;
+      }
+      case 'took-off':
+        departures.delete(e.callsign);
+        return;
+      case 'ramp-accepted':
+        arrivalsTo.delete(e.callsign);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Aircraft stopped at a runway hold with nothing asked: asks for them (two crossings on one route ask in turn). */
+  function sweepHolds(): void {
+    for (const [callsign, runways] of holdingAt) {
+      const ac = aircraft(callsign);
+      if (!ac || ac.status !== 'holding-short') {
+        holdingAt.delete(callsign);
+        continue;
+      }
+      if (!requests.has(callsign)) ask(callsign, runways);
+    }
+  }
+
+  // ---- Routes and their candidates ----
+
+  function departureChoices(ac: Aircraft): { route: FoundRoute; end: RunwayEndDesignator; score: number }[] {
+    const start = routeStart(ac);
+    const ends = sim.tower.ends;
+    const queued = (end: string) => [...departures.values()].filter((d) => d.end === end).length;
+    const unaccepted31R = [...departures.values()].filter((d) => d.end === '31R' && !d.accepted).length;
+    const held31R = [...requests.values()].some((r) => r.held && r.runways.includes('13L/31R'));
+    const out: { route: FoundRoute; end: RunwayEndDesignator; score: number }[] = [];
+    for (const [end, setup] of ends) {
+      if (!setup.departures) continue;
+      if (end === '31R' && (unaccepted31R >= MAX_31R_UNACCEPTED || held31R)) continue;
+      const route = findRoute(index, start, { kind: 'runway', end }, options.flows);
+      if (!route) continue;
+      out.push({ route, end, score: route.lengthM / TAXI_MPS + queued(end) * (HEADWAY_S[end] ?? 120) });
+    }
+    return out.sort((a, b) => a.score - b.score);
+  }
+
+  function arrivalChoices(ac: Aircraft): { route: FoundRoute; handoff: RampHandoff; score: number }[] {
+    const terminal = ac.terminal;
+    if (terminal === null) throw new Error(`bot: arrival ${ac.callsign} has no terminal`);
+    const start = routeStart(ac);
+    const free: { route: FoundRoute; handoff: RampHandoff; score: number }[] = [];
+    const planned: typeof free = [];
+    for (const handoff of index.airport.rampHandoffs) {
+      if (!handoff.terminals?.includes(terminal)) continue;
+      const use = busy(handoff, ac.callsign);
+      if (use === 'busy') continue;
+      // An entrance whose own way in reaches no gate for it: ramp would leave it waiting there (C3 seed 3).
+      if (gatesFor(sim, ac.callsign, handoff.id).length === 0) continue;
+      const goal: RouteGoal = { kind: 'ramp', terminal, handoff: handoff.id };
+      const route = findRoute(index, start, goal, options.flows);
+      if (!route) continue;
+      const penalty = handoff.use === 'arrivals' ? 0 : handoff.use === 'departures' ? DEPARTURES_PENALTY_M : BOTH_PENALTY_M;
+      (use === 'free' ? free : planned).push({ route, handoff, score: route.lengthM + penalty });
+    }
+    return (free.length > 0 ? free : planned).sort((a, b) => a.score - b.score);
+  }
+
+  /**
+   * 'busy': an entrance a departure is at or already leaving by (pushing back, taxiing out), or
+   * that the bot's other arrivals heading for it would leave no gate at (they queue there
+   * otherwise: better than waiting in an exit, whose guard closes its junction behind them; C3
+   * seed 1, JBU2739 held 150 s at V). 'planned': only a departure still at its gate plans to
+   * leave by it (ramp holds that one at its gate once an arrival is cleared there). 'free'.
+   */
+  function busy(handoff: RampHandoff, self: string): 'busy' | 'planned' | 'free' {
+    const heading = [...arrivalsTo].filter(([cs, h]) => cs !== self && h === handoff.id).length;
+    if (heading > 0 && heading >= gatesFor(sim, self, handoff.id).length) return 'busy';
+    const node = index.nodes.get(handoff.node);
+    if (!node) throw new Error(`no node ${handoff.node}`);
+    for (const other of sim.world.aircraft) {
+      if (other.callsign === self || other.airborne) continue;
+      const [x, y] = pointOf(other.track, other.s).point;
+      if (Math.hypot(x - node.x, y - node.y) < other.lengthM) return 'busy';
+    }
+    let planned = false;
+    for (const r of sim.world.ramp.aircraft) {
+      if (!departureLeaving(r.phase)) continue;
+      const atGate = r.phase === 'at-gate' || r.phase === 'ready';
+      if (r.rampHandoff === handoff.id) {
+        if (!atGate) return 'busy';
+        planned = true;
+        continue;
+      }
+      const ac = aircraft(r.callsign);
+      if (!ac || r.plan === null) continue;
+      const plans = departurePlansFor(sim, r.gate, ac.type);
+      if ('unable' in plans || plans[r.plan]?.rampHandoff !== handoff.id) continue;
+      if (!atGate) return 'busy';
+      planned = true;
+    }
+    return planned ? 'planned' : 'free';
+  }
+
+  function clearWaiting(): void {
+    let uses: Uses | null = null;
+    for (const w of [...waiting.values()]) {
+      const ac = aircraft(w.callsign);
+      if (!ac) {
+        waiting.delete(w.callsign);
+        continue;
+      }
+      uses = usesBy(sim, w.callsign);
+      const cleared = w.role === 'departure' ? clearDeparture(ac, uses) : clearArrival(ac, uses);
+      if (cleared) {
+        if (w.heldSince !== null) stats.maxOpposingWaitS = Math.max(stats.maxOpposingWaitS, (sim.world.tick - w.heldSince) / 10);
+        waiting.delete(w.callsign);
+        stats.clearances += 1;
+      } else if (w.heldSince === null) {
+        w.heldSince = sim.world.tick;
+        stats.opposingHolds += 1;
+      }
+    }
+  }
+
+  function clearDeparture(ac: Aircraft, uses: Uses): boolean {
+    const choices = departureChoices(ac);
+    if (choices.length === 0 && waiting.get(ac.callsign)?.heldSince === null && [...sim.tower.ends.values()].every((s) => !s.departures || findRoute(index, routeStart(ac), { kind: 'runway', end: s.end }, options.flows) === null)) {
+      throw new Error(`bot: no route for departure ${ac.callsign} from ${routeStart(ac).node}`);
+    }
+    const pick = choices.find((c) => !opposed(index, c.route.path, uses));
+    if (!pick) return false;
+    say(`${ac.callsign} taxi ${pick.end} via ${pick.route.via}, monitor tower`);
+    departures.set(ac.callsign, { end: pick.end, accepted: false });
+    return true;
+  }
+
+  /**
+   * Arrivals whose entrance has become busy, or (checked every GATE_RECHECK_S) has no gate left for
+   * them, still far enough short of it: to another one.
+   */
+  function rerouteArrivals(): void {
+    const recheck = sim.world.tick % (GATE_RECHECK_S * 10) === 0;
+    for (const [callsign, handoffId] of [...arrivalsTo]) {
+      const ac = aircraft(callsign);
+      const handoff = index.airport.rampHandoffs.find((h) => h.id === handoffId);
+      if (!ac || !handoff) throw new Error(`bot: arrival ${callsign} to ${handoffId}: gone or no such entrance`);
+      if (ac.controller !== 'ground' || ac.track.lengthM - ac.s < REROUTE_MIN_M) continue;
+      if (busy(handoff, callsign) === 'free' && !(recheck && gatesFor(sim, callsign, handoffId).length === 0)) continue;
+      if (clearArrival(ac, usesBy(sim, callsign), handoffId)) stats.reroutes += 1;
+    }
+  }
+
+  /** `current`: the entrance it's already heading for, re-routing: no new taxi if that's still the pick. */
+  function clearArrival(ac: Aircraft, uses: Uses, current: string | null = null): boolean {
+    if (gatesFor(sim, ac.callsign).length === 0) return sendToHolding(ac, uses);
+    const pick = arrivalChoices(ac).find((c) => !opposed(index, c.route.path, uses));
+    if (!pick || pick.handoff.id === current) return false;
+    say(`${ac.callsign} taxi ramp ${ac.terminal} via ${pick.route.via}, contact ramp`);
+    arrivalsTo.set(ac.callsign, pick.handoff.id);
+    holdingTo.delete(ac.callsign);
+    return true;
+  }
+
+  /** No gate yet: to the free holding area with the shortest route (false: it waits where it is). */
+  function sendToHolding(ac: Aircraft, uses: Uses): boolean {
+    if (holdingTo.has(ac.callsign)) return false;
+    const start = routeStart(ac);
+    const choices: { route: FoundRoute; goal: RouteGoal; area: HoldingArea }[] = [];
+    for (const area of index.airport.holdingAreas) {
+      if (!holdingFree(area, ac.callsign)) continue;
+      const goal: RouteGoal = { kind: 'holding', area: area.id };
+      const route = findRoute(index, start, goal, options.flows);
+      if (route) choices.push({ route, goal, area });
+    }
+    const pick = choices.sort((a, b) => a.route.lengthM - b.route.lengthM).find((c) => !opposed(index, c.route.path, uses));
+    if (pick) {
+      say(`${ac.callsign} taxi ${goalText(index, pick.goal)} via ${pick.route.via}`);
+      holdingTo.set(ac.callsign, pick.area.id);
+      stats.holdingUses += 1;
+      return true;
+    }
+    if (choices.length === 0 && sim.world.tower.exitGuards.some((g) => g.callsign === ac.callsign)) {
+      throw new Error(`bot: no gate and no free holding area for arrival ${ac.callsign} at tick ${sim.world.tick}, and it's in its exit's way out`);
+    }
+    return false;
+  }
+
+  /** No other aircraft is on one of the area's spots or sent there by the bot. */
+  function holdingFree(area: HoldingArea, self: string): boolean {
+    if ([...holdingTo].some(([cs, id]) => cs !== self && id === area.id)) return false;
+    return !area.spots.some((spot) => {
+      const node = index.nodes.get(spot);
+      if (!node) throw new Error(`no node ${spot}`);
+      return sim.world.aircraft.some((o) => {
+        if (o.callsign === self || o.airborne) return false;
+        const [x, y] = pointOf(o.track, o.s).point;
+        return Math.hypot(x - node.x, y - node.y) < o.lengthM;
+      });
+    });
+  }
+
+  /** Every GATE_RECHECK_S: arrivals stopped at a holding area whose terminal has a gate again, back to be cleared on to it. */
+  function recheckHolding(): void {
+    if (sim.world.tick % (GATE_RECHECK_S * 10) !== 0) return;
+    for (const callsign of [...holdingTo.keys()]) {
+      const ac = aircraft(callsign);
+      if (!ac) {
+        holdingTo.delete(callsign);
+        continue;
+      }
+      if (ac.status !== 'arrived' || waiting.has(callsign) || gatesFor(sim, callsign).length === 0) continue;
+      waiting.set(callsign, { callsign, role: 'arrival', since: sim.world.tick, heldSince: null });
+    }
+  }
+
+  return {
+    stats,
+    said,
+    step(events) {
+      for (const e of events) onEvent(e);
+      sweepHolds();
+      rerouteArrivals();
+      recheckHolding();
+      clearWaiting();
+    },
+  };
+}
+
+// ---- The opposing-use check (decision 3) ----
+
+/** A route as nodes and the edges between them. */
+interface Way {
+  nodes: readonly NodeId[];
+  edges: readonly EdgeId[];
+}
+
+/**
+ * Every directed use of an edge by others, as "from>edge", with how far that user still has to go
+ * to reach it, meters along its route (0: there now, or no clearance to go anywhere else).
+ */
+type Uses = Map<string, number>;
+
+/**
+ * Only a user that could meet this one counts (Q, 2026-11-17): one reaching the contested edge
+ * within 2 × this one's distance to its far end, plus MEET_MARGIN_M. Twice, because this one may
+ * be held up on the way (a queue, a crossing) while the other isn't; the margin covers bodies'
+ * lengths and the spacing between them. Mine.
+ */
+const MEET_FACTOR = 2;
+const MEET_MARGIN_M = 300;
+
+/** Whether `way`, for `self`, meets traffic using it the other way (`usesBy`), ignoring the edge it starts on: it's already there. */
+export function opposedBy(sim: Sim, self: string, way: Way): boolean {
+  return opposed(sim.index, way, usesBy(sim, self));
+}
+
+/** Every directed use of an edge by others but `self` (`Uses`): a body with no clearance uses its edges both ways. */
+function usesBy(sim: Sim, self: string): Uses {
+  const index = sim.index;
+  const uses: Uses = new Map();
+  const add = (key: string, distanceM: number) => uses.set(key, Math.min(distanceM, uses.get(key) ?? Infinity));
+  for (const other of sim.world.aircraft) {
+    if (other.callsign === self || other.airborne || other.controller === 'tower') continue;
+    if (other.clearance === null) {
+      for (const { i } of bodySpans(other)) {
+        const e = other.track.edges[i];
+        const edge = e === undefined ? undefined : index.edges.get(e);
+        if (edge) [add(`${edge.from}>${edge.id}`, 0), add(`${edge.to}>${edge.id}`, 0)];
+      }
+      continue;
+    }
+    const here = placeOf(other.track, other.s).i;
+    for (let i = here; i < other.track.edges.length; i++) add(`${other.track.nodes[i]}>${other.track.edges[i]}`, Math.max(0, (other.track.nodeAt[i] ?? 0) - other.s));
+  }
+  for (const guard of sim.world.tower.exitGuards) {
+    if (guard.callsign === self) continue;
+    for (const [from, edge] of outward(index, guard.edges)) add(`${from}>${edge}`, 0);
+  }
+  return uses;
+}
+
+function opposed(index: AirportIndex, way: Way, uses: Uses): boolean {
+  // This one's distance to each edge's far end, from the start of the way.
+  let through = 0;
+  for (let i = 0; i < way.edges.length; i++) {
+    const [id, to] = [way.edges[i], way.nodes[i + 1]];
+    const edge = id === undefined ? undefined : index.edges.get(id);
+    if (!edge || to === undefined) throw new Error(`bot: way edge ${i} is missing`);
+    through += edgeLength(index, edge);
+    if (i === 0) continue;
+    const other = uses.get(`${to}>${edge.id}`);
+    if (other !== undefined && other < MEET_FACTOR * through + MEET_MARGIN_M) return true;
+  }
+  return false;
+}
+
+/** A ramp departure still on its way out of the ramp, whose exit is set. */
+function departureLeaving(phase: string): boolean {
+  return phase === 'at-gate' || phase === 'ready' || phase === 'pushback' || phase === 'pushed' || phase === 'taxi-out';
+}
+
+/** A guard's edges, each with the node it's left by going outward (away from the runway). */
+function outward(index: AirportIndex, edges: EdgeId[]): [NodeId, EdgeId][] {
+  const out: [NodeId, EdgeId][] = [];
+  for (let i = 0; i < edges.length; i++) {
+    const edge = index.edges.get(edges[i] ?? '');
+    if (!edge) throw new Error(`no edge ${edges[i]}`);
+    const next = index.edges.get(edges[i + 1] ?? '');
+    const prev = index.edges.get(edges[i - 1] ?? '');
+    // The node shared with the next edge is the far one; failing that, the one shared with the previous is the near one.
+    const from = next ? (next.from === edge.to || next.to === edge.to ? edge.from : edge.to) : prev ? (prev.from === edge.from || prev.to === edge.from ? edge.from : edge.to) : edge.from;
+    out.push([from, edge.id]);
+  }
+  return out;
+}
