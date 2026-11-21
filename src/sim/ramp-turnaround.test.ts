@@ -200,6 +200,23 @@ describe('a turnaround that has to wait', () => {
     step(sim, 1);
     expect(drainEvents(sim)).toEqual([{ type: 'turnaround', tick: sim.world.tick, callsign: 'DAL4', gate, newCallsign: 'DAL5' }]);
   });
+
+  it("waits, parked, while an arrival parked next door blocks its only way out, and goes once that one has left (1.14 F3: KJFK T1 g632238173 beside g632238172, a B77W each)", () => {
+    // White-box, as above: DAL4 is placed and its turnaround set due, as park would.
+    const gate = 'g632238173';
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B77W', role: 'arrival', airline: 'DAL', at: { kind: 'gate', gate } });
+    addAircraft(sim, { callsign: 'EVA1', type: 'B77W', role: 'arrival', at: { kind: 'gate', gate: 'g632238172' } });
+    const record = sim.world.ramp.aircraft.find((r) => r.callsign === 'DAL4');
+    if (!record) throw new Error('no record for DAL4');
+    record.turnaround = { tick: sim.world.tick + 1, then: 'depart' };
+    step(sim, 600);
+    expect(drainEvents(sim)).toEqual([]);
+    expect(getGate(sim, gate).occupant).toBe('DAL4');
+    removeAircraft(sim, 'EVA1');
+    step(sim, 1);
+    expect(drainEvents(sim)).toEqual([{ type: 'turnaround', tick: sim.world.tick, callsign: 'DAL4', gate, newCallsign: 'DAL5' }]);
+  });
 });
 
 describe('the defaults', () => {

@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-21 (1.14: Q's decisions, the pilot-rule audit and the load sweep)_
+_Last updated: 2026-11-21 (1.14: F3, no departure at a gate it can't leave)_
 
 ## Snapshot
 
@@ -310,8 +310,16 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests: **the 0.75 failures diagnosed (2026-11-21, `investigations/1.14-remaining-0.75.md`; no code changed); before that, F2 done and committed**: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
-  - **Verified by me:**
+- 1.14 — Scoring-path and soak tests: **F3 done (2026-11-21): no departure is placed at a gate whose way out an arrival parked next door blocks** (Deviations, "1.14 F3"). Before that, the 0.75 failures were diagnosed (`investigations/1.14-remaining-0.75.md`), and F2 was done and committed: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
+  - **Verified by me (F3, this cycle):**
+    - The three new tests (`ramp.test.ts` placement and spawn streams, `ramp-turnaround.test.ts` wait) each fail on HEAD's `ramp.ts` and pass with the change.
+    - `npm run typecheck` exit 0; `npm test` **563 of 563** (67 s).
+    - **F3's own measure** (a scratch probe, not committed; 0.75, seeds 1–10, 180 min without the harness's bounds): departures ready ≥ 10 min whose plan a parked arrival blocks: **0** (before: 7, in seeds 1 and 7 alone, each blocked by an arrival parked next door before it was placed). Seed 9 has two departures ready ≥ 10 min with nothing parked in their way (SWR9335 g632238191, TAP8848 g632238190): another wait, not diagnosed.
+    - **The 0.75 sweep** (`npm run soak-sweep -- --loads 0.75 --seeds 1-10`): **6 failures (8 before)**; seeds 2, 3, 5, 10 clean. Paths change with the gates, so the drop isn't F3's measure:
+      - seed 1: **a ground collision at U/A, 31.9 min** (JBU791 A320 / CPA6634 B77W, both taxiing, origin player). New, not diagnosed. Where seed 3 gridlocked before; Q's wedge decision has the pair "gridlock … never touching", so a collision there is probably a pilot-rule fault (theory);
+      - seeds 4, 8, 9: the same cases as the diagnosis (AMX1950; ANA9199 at J/Z; CPA6089 "no gate"), the bot's;
+      - seed 6: THY4395 waiting at an entrance 60 min (`ground/arrived`); seed 7: AMX6926 idle. Not checked; they look like the bot's F4 and seed 4's case.
+  - **Verified by me (F2, the cycle before):**
     - The four push tests (A1; S/SA +60 s and +70 s; A10 +0 s) fail with the rule switched off and pass with it on. The three `sweptShape` tests: red on a stub, then green.
     - `npm run typecheck` exit 0; `npm test` 560 of 560. That's after a run during the sweep, where two slow tests (the 31L capacity test and the T4 alley) went over their time limits from CPU contention, and passed alone.
     - T4 alley: all 100 seeds within its 11 min bound. (The test doesn't print its median.)
@@ -1180,14 +1188,24 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   - **A deviation from the approved plan:** its rules 1 (a generalised `arrivalBound`) and 3 (no push started in front of traffic too close to stop) **weren't built**. Every reproduction passes with this rule alone, including taxiers released up to 30 s before the push starts. The sweep decides whether they're needed.
   - **Performance:** first built every tick, the swept area made ramp.test.ts's T1 spawn run 33 times slower (0.2 s to 7.4 s). It's now built once per push and trimmed as it goes: 0.34 s.
   - **Found, not fixed (F3 family):** released 24–30 s before FIN4186's push, IBE4347 got in first and was parked at g1011515875, the stand FIN4186's plan swings into, and FIN4186 never pushed in 20 min. Theory, unverified: ramp allowed the gate because FIN4186 has another open plan, but `startPushback` keeps its first plan unless an arrival is bound for its exit.
+- 2026-11-21 — **1.14 F3: no departure at a gate it can't leave now** (Q's pick, with MC; `src/sim/ramp.ts`):
+  - **Found (probe):** `choosePlan` checked only a plan's swing stand. The departure streams (and turnarounds) placed departures at gates whose only way out an arrival parked next door already blocked; `keepsWaysOut` guards only aircraft already there when an arrival is assigned.
+  - **Built:** `choosePlan` also needs no arrival at another gate (`called`, `taxi-in`, `parked`, by its parked footprint) to block the plan (`wayOutBlocker`). Spawns don't place there; turnarounds wait, parked, as for a taken swing stand; `adoptAtGate` picks an open plan. `planBlockedByParked` is `keepsWaysOut`'s old inner check, shared both ways round with its cache.
+  - **Departures next door don't count:** they're leaving. Counting them broke ramp-safety's T2 TD test (two departures pushing side by side) in a trial.
+  - **A small deviation from the plan:** `placeAtGate`'s new message names the blocking gate by id, not name, as its other messages do (gate labels exist only in the web layer). It's a developer error, not a player message.
+  - **The lookahead:** the shared check uses the ramp's taxi speed (10 kt). `keepsWaysOut` used the pilot's, 18–22 kt, always capped to the same; only a test aircraft given under 10 kt would differ.
+  - **MC kept (Q):** its hold line is 40.2 m short of N (MB's was 41.6 m short of B), but six 31R exits Q kept are the same shape (D1, W, U1787, U1790, U2, C5: 37–41 m). Seed 6's MC/N gridlock is the bot's.
+  - **PB and PC (Q asked):** PB can't be a 31L exit as the data stands (its two edges run P/PB to Q/PB, none on 31L). PC is a 31s exit already, 2,668 m past touchdown; tower takes the nearest clear exit, so it's a fallback after MC, MD and PA. Spreading arrivals to far exits would change tower's exit choice: open for Q.
+  - **Not done:** `keepsWaysOut` at spawn (no case seen); a harness bound from ready to push; FIN4186's plan switch (above, unverified); a departure–departure mutual block (theory, never seen).
 - 2026-11-21 — **1.14: the remaining 0.75 failures diagnosed, not fixed** (the count had stayed at 8 for two cycles). All 8 cases traced: 6 are the bot's, 1–2 F3 (ramp) and capacity, and MC is probably MB's shape. Details, evidence and the recommended order are in `investigations/1.14-remaining-0.75.md`. Also noted: an untracked `2026-11-21_DRIFT_REPORT.md` (PRD against code) appeared. It isn't mine and is left as is; its soak-gate point is in Next Up.
 
 ## Next Up
 
 - **Q's picks, from `investigations/1.14-remaining-0.75.md`** (diagnosis, 2026-11-21). Of the 8 failures at 0.75, 6 are the test bot's, 1–2 are F3 (ramp) and capacity, and 1 is MC, MB's shape. Recommended order:
-  1. **F3 and MC** (sim faults).
+  1. ~~F3 and MC~~: F3 done, MC kept (Q), 2026-11-21.
+  1b. **New first: seed 1's ground collision at U/A** (0.75, 31.9 min; In Progress). Diagnose: a pilot rule, or the bot's wedge.
   2. **The bot's cheap fixes:** "no gate"; a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
   3. **The soak sorts its failures** and gates on sim faults at 0.75, as Q decided. The soak test still gates at the full peak on any failure.
-- Also open for Q: whether the exit cue reads at whole-airport zoom.
+- Also open for Q: whether the exit cue reads at whole-airport zoom; whether tower should spread arrivals to far exits (PC–PF; Deviations, "1.14 F3").
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

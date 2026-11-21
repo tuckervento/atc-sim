@@ -78,6 +78,41 @@ describe('gates', () => {
       "DAL1: gate T1-3 can't push back now: its pushback swings into T1-1 or T1-2, taken",
     );
   });
+
+  it("a departure isn't placed at a gate whose only way out an arrival parked next door blocks (1.14 F3: KJFK T1 g632238173 beside g632238172, a B77W each; 0.75 seeds 1 and 7)", () => {
+    const plans = departurePlansFor(createSim(KJFK, { seed: 1 }), 'g632238173', 'B77W');
+    expect('unable' in plans ? plans.unable : plans.map((p) => p.swing)).toEqual([null]);
+    // With nothing beside it, it's placed.
+    const free = createSim(KJFK, { seed: 1 });
+    addAircraft(free, { callsign: 'CCA1', type: 'B77W', at: { kind: 'gate', gate: 'g632238173' } });
+    expect(getGate(free, 'g632238173').occupant).toBe('CCA1');
+    // With a B77W parked at g632238172, its push and taxi-out are blocked: not placed.
+    const blocked = createSim(KJFK, { seed: 1 });
+    addAircraft(blocked, { callsign: 'EVA1', type: 'B77W', role: 'arrival', at: { kind: 'gate', gate: 'g632238172' } });
+    expect(() => addAircraft(blocked, { callsign: 'CCA1', type: 'B77W', at: { kind: 'gate', gate: 'g632238173' } })).toThrow(
+      "CCA1: gate g632238173 can't push back now: its way out is blocked by EVA1 parked at g632238172",
+    );
+  });
+
+  it('the departure streams never spawn one at that gate while the arrival is parked next door, and do without it (1.14 F3: 40 B77Ws for T1, each removed as it appears)', () => {
+    const gatesSpawnedAt = (blocker: boolean): string[] => {
+      const sim = createSim(KJFK, { seed: 1, turnaround: false, departures: [{ perHour: 360, flight: (n) => ({ callsign: `CCA${n + 1}`, type: 'B77W', terminal: 'T1' }) }] });
+      if (blocker) addAircraft(sim, { callsign: 'EVA1', type: 'B77W', role: 'arrival', at: { kind: 'gate', gate: 'g632238172' } });
+      const gates: string[] = [];
+      for (let t = 0; t < 40 * 15 * 10 && gates.length < 40; t++) {
+        step(sim, 1);
+        drainEvents(sim);
+        for (const r of sim.world.ramp.aircraft.filter((a) => a.callsign.startsWith('CCA'))) {
+          gates.push(r.gate);
+          removeAircraft(sim, r.callsign);
+        }
+      }
+      expect(gates).toHaveLength(40);
+      return gates;
+    };
+    expect(gatesSpawnedAt(false)).toContain('g632238173');
+    expect(gatesSpawnedAt(true)).not.toContain('g632238173');
+  });
 });
 
 /** Steps until `done` matches an event (returning the events so far, drained), or fails after `maxTicks`. */

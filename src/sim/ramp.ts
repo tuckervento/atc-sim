@@ -444,6 +444,9 @@ export function placeAtGate(sim: Sim, callsign: string, gateId: GateId, type: Ai
     const plans = departurePlansFor(sim, gateId, type);
     if ('unable' in plans) throw new Error(`${callsign}: ${plans.unable}`);
     if (choosePlan(sim, gateId, type) === null) {
+      // A plan whose swing stand is free failed only on its way out: say who blocks it.
+      const blocker = plans.map((p, k) => (p.swing === null || gateOccupant(sim, p.swing) === null ? wayOutBlocker(sim, gateId, type, k) : null)).find((r) => r !== null);
+      if (blocker) throw new Error(`${callsign}: gate ${gateId} can't push back now: its way out is blocked by ${blocker.callsign} parked at ${blocker.gate}`);
       const into = plans.map((p) => p.swing).filter((g) => g !== null);
       throw new Error(`${callsign}: gate ${gateId} can't push back now: its pushback swings into ${into.join(' or ')}, taken`);
     }
@@ -497,13 +500,29 @@ export function gateOccupant(sim: Sim, gateId: GateId): string | null {
 
 /**
  * The plan a `type` departing `gateId` would use now: the first (most preferred) whose stand to
- * swing into, if any, is free. Its index, or null: none now (or no plans at all).
+ * swing into, if any, is free, and that no arrival at another gate blocks (wayOutBlocker). Its
+ * index, or null: none now (or no plans at all).
  */
 function choosePlan(sim: Sim, gateId: GateId, type: AircraftTypeCode): number | null {
   const plans = departurePlansFor(sim, gateId, type);
   if ('unable' in plans) return null;
-  const i = plans.findIndex((p) => p.swing === null || gateOccupant(sim, p.swing) === null);
+  const i = plans.findIndex((p, k) => (p.swing === null || gateOccupant(sim, p.swing) === null) && wayOutBlocker(sim, gateId, type, k) === null);
   return i < 0 ? null : i;
+}
+
+/**
+ * The arrival at another gate (assigned to it, taxiing in, or parked), whose parked footprint
+ * blocks plan `k` of a `type` departing `gateId`, or null. 1.14 F3 (0.75, seeds 1 and 7): the
+ * departure streams placed departures at gates whose only way out an arrival parked next door
+ * already blocked, and they waited there until it left (one for 88 min). Departures next door
+ * aren't counted: they're leaving (ramp-safety's T2 TD test pushes two side by side).
+ */
+function wayOutBlocker(sim: Sim, gateId: GateId, type: AircraftTypeCode, k: number): RampAircraft | null {
+  for (const r of sim.world.ramp.aircraft) {
+    if (r.gate === gateId || (r.phase !== 'called' && r.phase !== 'taxi-in' && r.phase !== 'parked')) continue;
+    if (planBlockedByParked(sim, gateId, type, k, r.gate, aircraftOf(sim, r.callsign).type)) return r;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -913,30 +932,39 @@ function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { 
  * by gate, type and plan: the geometry never changes.
  */
 function keepsWaysOut(sim: Sim, gateId: GateId, type: AircraftTypeCode): boolean {
-  const parked = parkedAt(sim, `${gateId} parked`, gateId, type);
   for (const r of sim.world.ramp.aircraft) {
     if (r.gate === gateId || !willPushBack(sim, r)) continue;
     const other = aircraftOf(sim, r.callsign);
     const plans = departurePlansFor(sim, r.gate, other.type);
     if ('unable' in plans) continue;
-    const open = plans.some((p, i) => {
-      if (p.swing === gateId) return false;
-      const key = `${r.gate}|${other.type}|${i}|${gateId}|${type}`;
-      let blocked = sim.ramp.waysOutBlocked.get(key);
-      if (blocked === undefined) {
-        const { plan, push, out } = departureTracks(sim, r.gate, other.type, i);
-        const legs: Leg[] = [
-          { nodes: push.nodes, edges: push.edges, from: push.lengthM, to: plan.pushTo, seeAndAvoid: false, lookaheadM: PUSH_LOOKAHEAD_M },
-          { nodes: out.nodes, edges: out.edges, from: plan.pushTo, to: out.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(other.cruiseMps) },
-        ];
-        blocked = parkedBlocksWay(sim, parked, { id: r.callsign, lengthM: other.lengthM, wingspanM: other.wingspanM, legs, stays: false });
-        sim.ramp.waysOutBlocked.set(key, blocked);
-      }
-      return !blocked;
-    });
+    const open = plans.some((p, i) => p.swing !== gateId && !planBlockedByParked(sim, r.gate, other.type, i, gateId, type));
     if (!open) return false;
   }
   return true;
+}
+
+/**
+ * Whether plan `i` of a `type` departing `gate` (its push and taxi-out) is blocked by a
+ * `parkedType` parked at `parkedGate` (reservations' parkedBlocksWay). Both ways round use it:
+ * keepsWaysOut (a gate being given away, against the ways out of the aircraft already there) and
+ * choosePlan (a departure's own ways out, against what's parked). Cached by gate, type, plan,
+ * parked gate and parked type: the geometry never changes. The taxi-out's lookahead is at the ramp's
+ * taxi speed (RAMP_TAXI_KT), not the pilot's: a pilot's is 20 kt ± 10%, always faster, so that's
+ * what the ramp uses anyway; only an aircraft given a taxiSpeedKt under 10 kt would differ.
+ */
+function planBlockedByParked(sim: Sim, gate: GateId, type: AircraftTypeCode, i: number, parkedGate: GateId, parkedType: AircraftTypeCode): boolean {
+  const key = `${gate}|${type}|${i}|${parkedGate}|${parkedType}`;
+  const cached = sim.ramp.waysOutBlocked.get(key);
+  if (cached !== undefined) return cached;
+  const { plan, push, out } = departureTracks(sim, gate, type, i);
+  const legs: Leg[] = [
+    { nodes: push.nodes, edges: push.edges, from: push.lengthM, to: plan.pushTo, seeAndAvoid: false, lookaheadM: PUSH_LOOKAHEAD_M },
+    { nodes: out.nodes, edges: out.edges, from: plan.pushTo, to: out.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(Infinity) },
+  ];
+  const { lengthM, wingspanM } = AIRCRAFT_TYPES[type];
+  const blocked = parkedBlocksWay(sim, parkedAt(sim, `${parkedGate} parked`, parkedGate, parkedType), { id: `${gate} departing`, lengthM, wingspanM, legs, stays: false });
+  sim.ramp.waysOutBlocked.set(key, blocked);
+  return blocked;
 }
 
 /**
