@@ -9,7 +9,7 @@ import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, step, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, removeAircraft, step, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -131,4 +131,59 @@ describe('see-and-avoid at nodes close in the plane but not joined in the graph'
       expect(waiting?.blockedBy).toBe(waiting === dep ? 'ARR2' : 'DEP2');
     });
   }
+});
+
+describe('a junction box kept clear (1.14, C3 seed 2 at J/Z)', () => {
+  // ASA7108 stopped on J 18.4 m short of J/Z behind traffic on Z; that traffic moves up the line
+  // as UAE8244, a B77W, comes down Z. ASA7108, still waiting, gave way to UAE8244, whose wing
+  // couldn't pass ASA7108's nose: it stopped 16 m short, its wings over J/Z, and each waited for
+  // the other until the gridlock rule ended the session.
+  it('the one already at the junction goes, and the mover stops clear of the junction: both get through', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'EIN4349', type: 'A320', at: { kind: 'edge', edge: 'w5938318-n4068921630-n8025529445', from: 'n4068921630', distanceM: 40 } });
+    addAircraft(sim, { callsign: 'ASA7108', type: 'B738', at: { kind: 'edge', edge: 'w5786911-n5324450221-n4068921630', from: 'n5324450221', distanceM: 99.5 - 18.4 } });
+    addAircraft(sim, { callsign: 'UAE8244', type: 'B77W', at: { kind: 'edge', edge: 'w162541291-n4068921630-n10709945044', from: 'n10709945044', distanceM: 150 } });
+    transmit(sim, 'EIN4349 taxi 31L via Z');
+    transmit(sim, 'ASA7108 taxi 31L via J R:Z');
+    transmit(sim, 'UAE8244 taxi 31L via Z');
+    const past = (callsign: string) => {
+      const ac = aircraft(sim, callsign);
+      const j = ac.track.nodes.indexOf('n4068921630');
+      return j >= 0 && ac.s > (ac.track.nodeAt[j] ?? Infinity);
+    };
+    for (let t = 0; t < 3 * 60 * 10 && !(past('ASA7108') && past('UAE8244')); t++) step(sim, 1);
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect([past('ASA7108'), past('UAE8244')]).toEqual([true, true]);
+  });
+});
+
+describe('a stop kept out of the way of the traffic it waits for (1.14, C3 seed 1 at B/Q)', () => {
+  // South of B/Q, B curves back toward Q (they meet again at MB), so the two run 5-34 m apart.
+  // VIR9880 (A333), coming north-west up Q to turn onto B, stopped for ITY5985 (A333) as it went
+  // south through B/Q: 57 m short, with its wing over B's lane just ahead of ITY. ITY, held by
+  // traffic ahead, then couldn't pass that wing, and each waited for the other until the
+  // gridlock rule ended the session.
+  it('the waiter stops where the one it waits for can pass, and both get through', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    // Traffic ahead of ITY on B, until VIR has stopped.
+    addAircraft(sim, { callsign: 'BLK1', type: 'A320', at: { kind: 'edge', edge: 'w5786355-n45349123-n45345623', from: 'n45345623', distanceM: 141 } });
+    // ITY at B/N off N, for B south (N L:B ...); VIR at A/MB/Q off MB, for B south (MB L:Q L:B ...).
+    addAircraft(sim, { callsign: 'ITY5985', type: 'A333', at: { kind: 'node', node: 'n45350009', arrivedVia: 'w162499979-n45350009-n2994352436' } });
+    addAircraft(sim, { callsign: 'VIR9880', type: 'A333', at: { kind: 'node', node: 'n1743999301', arrivedVia: 'w1356437397-n4057465074-n1743999301' } });
+    transmit(sim, 'ITY5985 taxi 31L via L:B R:J R:Z');
+    const pairs: [string, string][] = [['ITY5985', 'VIR9880'], ['ITY5985', 'BLK1']];
+    stepClear(sim, 100, pairs);
+    transmit(sim, 'VIR9880 taxi ramp T4 via L:Q L:B L:G L:A R:A10');
+    for (let t = 0; t < 120 * 10 && !(aircraft(sim, 'VIR9880').v === 0 && aircraft(sim, 'VIR9880').blockedBy !== null); t++) stepClear(sim, 1, pairs);
+    expect(aircraft(sim, 'VIR9880').blockedBy).toBe('ITY5985');
+    removeAircraft(sim, 'BLK1');
+    const past = (callsign: string, node: string) => {
+      const ac = aircraft(sim, callsign);
+      const j = ac.track.nodes.indexOf(node);
+      return j >= 0 && ac.s > (ac.track.nodeAt[j] ?? Infinity);
+    };
+    for (let t = 0; t < 4 * 60 * 10 && !(past('ITY5985', 'n45349123') && past('VIR9880', 'n45345623')); t++) stepClear(sim, 1, [['ITY5985', 'VIR9880']]);
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect([past('ITY5985', 'n45349123'), past('VIR9880', 'n45345623')]).toEqual([true, true]);
+  });
 });

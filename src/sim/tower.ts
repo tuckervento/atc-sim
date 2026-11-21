@@ -6,7 +6,9 @@
 // - Departures: taken at the departure line's front hold once handed off ("monitor tower"),
 //   lined up, launched with spacing, and removed once past the runway's far end.
 // - Crossing requests: answered after a beat, approved if the crossing is clear, else held,
-//   with a callback when it clears. Current approvals are kept for 1.12's checks.
+//   with a callback when it clears. Current approvals are kept for 1.12's checks. A held crossing
+//   and the runway's departures take turns (1.14): one departure may still line up after the
+//   crossing is held; once one has rolled, the next waits until the crossing is done.
 // It decides at the start of each tick and moves its own aircraft after movement.ts has moved
 // the taxiing ones (sim.ts, `advance`; world.ts, "Controllers").
 //
@@ -107,7 +109,7 @@ import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '
 import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayId } from '../airport/types.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
-import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOut } from './exit-guards.ts';
+import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOutEnding } from './exit-guards.ts';
 import { ACCEL_MPS2, DECEL_MPS2, KNOT_MPS, LOOKAHEAD_M, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S, turnSpeedMps } from './movement.ts';
 import { bodySpans } from './occupancy.ts';
 import { nextFloat, nextInRange } from './rng.ts';
@@ -409,15 +411,15 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   const blocked = landingBlocked(sim, ac, end);
   if (blocked !== null) return goAround(sim, ac, arrival, blocked);
   // Clear over its whole way out (exit-guards.ts): someone in the taxiway beyond the exit would meet it head-on.
-  const clear = end.exits.flatMap((x): (ExitPlan & { wayOut: EdgeId[] })[] => {
+  const clear = end.exits.flatMap((x): (ExitPlan & { wayOut: { edges: EdgeId[]; junction: NodeId | null } })[] => {
     const plan = planExit(sim.index, sim.runwayAreas, end, x, ac.lengthM);
     if (plan === null) return [];
-    const out = wayOut(sim.index, plan.nodes, plan.edges);
-    return leadOffClear(sim, ac, out) ? [{ ...plan, wayOut: out }] : [];
+    const out = wayOutEnding(sim.index, plan.nodes, plan.edges);
+    return leadOffClear(sim, ac, out.edges) ? [{ ...plan, wayOut: out }] : [];
   });
   // The exits it can make braking between the limits; failing those, the nearest beyond them.
   const inRange = clear.filter((p) => p.requiredMps2 >= ROLLOUT_DECEL_MIN_MPS2);
-  const nearest = clear.reduce<(ExitPlan & { wayOut: EdgeId[] }) | null>((best, p) => (best === null || p.planned.nodeAt < best.planned.nodeAt ? p : best), null);
+  const nearest = clear.reduce<(ExitPlan & { wayOut: { edges: EdgeId[]; junction: NodeId | null } }) | null>((best, p) => (best === null || p.planned.nodeAt < best.planned.nodeAt ? p : best), null);
   const options = inRange.length > 0 ? inRange : nearest === null ? [] : [nearest];
   if (options.length === 0) return goAround(sim, ac, arrival, 'no exit clear');
   const pick = options[Math.floor(nextFloat(sim.world.rng) * options.length)];
@@ -565,9 +567,12 @@ function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, areas: Ru
     if (close) return `${close.callsign} too close ahead`;
   }
   if (sim.world.tower.approvals.some((a) => a.areas.includes(end.runway))) return 'crossing approved';
-  // A held crossing goes before a departure that hasn't started to line up: crossings are quick,
-  // and would wait out every departure otherwise. One already on the runway goes first.
-  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway))) return 'crossing waiting';
+  // A held crossing and the departures take turns (1.14; Q, 2026-11-17): it goes before a
+  // departure that hasn't started to line up once one has rolled on this runway since it was held,
+  // and not before. Otherwise each could wait out the other: at JFK's peak, 31R's gaps are too few
+  // for crossings that always come first or always come last. One already on the runway goes first.
+  const lastRoll = sim.world.tower.rolls.find((r) => r.runway === end.runway)?.tick ?? -1;
+  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick)) return 'crossing waiting';
   return null;
 }
 

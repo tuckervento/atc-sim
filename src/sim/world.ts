@@ -206,6 +206,8 @@ export interface ExitGuard {
   callsign: string;
   /** The exit's lead-off and the taxiway beyond it up to the first junction. */
   edges: EdgeId[];
+  /** That junction, held clear for the arrival to go through; null if the way out ends otherwise. */
+  junction: NodeId | null;
   /** The arrival's body has been on them: once it's off them again, the guard ends. */
   entered: boolean;
 }

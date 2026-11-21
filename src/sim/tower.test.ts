@@ -345,6 +345,49 @@ describe('crossing requests', () => {
     expect(getAircraft(sim, 'DAL4').status).toBe('holding-short');
   });
 
+  /**
+   * A crossing waiting while departures queue (1.14; Q, 2026-11-17: take turns): DAL4 holds short
+   * at D and asks while BAW175 is 60 s out, so it's held; only then are DAL1 and DAL2 handed to
+   * tower at 27's line. DAL4 crosses as soon as it's approved. Every event until DAL2 rolls.
+   */
+  function takingTurns(): SimEvent[] {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    addAircraft(sim, { callsign: 'DAL1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'DAL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    transmit(sim, 'DAL1 taxi 27 via A');
+    transmit(sim, 'DAL2 taxi 27 via A');
+    const events = runUntil(sim, (e) => e.type === 'holding-short' && e.callsign === 'DAL4', 600);
+    addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: 60 * 69.45 } });
+    transmit(sim, 'DAL4 request-crossing');
+    events.push(...runUntil(sim, (e) => e.type === 'crossing-held', 100));
+    transmit(sim, 'DAL1 monitor tower');
+    transmit(sim, 'DAL2 monitor tower');
+    for (let t = 0; t < 6000 && !events.some((e) => e.type === 'takeoff-roll' && e.callsign === 'DAL2'); t++) {
+      step(sim, 1);
+      for (const e of drainEvents(sim)) {
+        events.push(e);
+        if (e.type === 'crossing-approved' && e.callsign === 'DAL4') transmit(sim, 'DAL4 cross 27');
+      }
+    }
+    return events;
+  }
+  const tickOf = (events: SimEvent[], callsign: string, type: SimEvent['type']) => events.find((e) => e.callsign === callsign && e.type === type)?.tick ?? Infinity;
+
+  it('let one departure line up and roll while a crossing waits, then give the crossing its turn (TEST 27, 1.14)', () => {
+    const events = takingTurns();
+    expect(tickOf(events, 'DAL1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'DAL4', 'crossing-approved'));
+  });
+
+  it('once a departure has rolled, hold the next one until the waiting crossing is done (TEST 27, 1.14)', () => {
+    const events = takingTurns();
+    const across = events.find((e) => e.callsign === 'DAL4' && e.type === 'crossed-runway' && e.runway === '9/27')?.tick ?? Infinity;
+    expect(tickOf(events, 'DAL1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'DAL4', 'crossing-approved'));
+    expect(across).toBeLessThan(Infinity);
+    expect(tickOf(events, 'DAL2', 'lining-up')).toBeGreaterThan(across);
+  });
+
   it('approvals not used within a minute are cancelled; one not yet used is withdrawn for landing traffic (TEST, 27 on D)', () => {
     const holding = () => {
       const sim = createSim(TEST, { seed: 1 });
@@ -597,10 +640,118 @@ describe("a committed arrival's way out (1.14a)", () => {
     // A guard appears while ICE1 is on 31R (tower never commits one then; this stands in for
     // any way that could happen): U1790's way out, held by an aircraft parked at its far end.
     addAircraft(sim, { callsign: 'BAW1', type: 'B77W', at: { kind: 'node', node: 'n2994352435', arrivedVia: 'w1256904562-n2994352435-n2994352438' } });
-    sim.world.tower.exitGuards.push({ callsign: 'BAW1', entered: true, edges: ['w162539732-n45368577-n12782406377', 'w1256904562-n8025529401-n45368577', 'w1256904562-n2994352438-n8025529401', 'w1256904562-n2994352435-n2994352438'] });
+    sim.world.tower.exitGuards.push({ callsign: 'BAW1', entered: true, junction: 'n2994352435', edges: ['w162539732-n45368577-n12782406377', 'w1256904562-n8025529401-n45368577', 'w1256904562-n2994352438-n8025529401', 'w1256904562-n2994352435-n2994352438'] });
     step(sim, 1500);
     expect(getAircraft(sim, 'ICE1')).toMatchObject({ status: 'stopped-for-traffic', blockedBy: 'BAW1' });
     expect(ice()?.runways).toEqual([]);
+  });
+
+  /** KJFK with 31R's arrivals all sent off at `exit`. */
+  function kjfkExiting(exit: string): Sim {
+    const [config] = kjfkOverrides.configurations.add;
+    if (!config) throw new Error('KJFK has no configuration');
+    const [l, r] = config.runways;
+    if (!l || !r) throw new Error('the 31s have two runways');
+    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: [exit] }] }] } };
+    return createSim(indexAirport(loadAirport(kjfkBase, overrides)), { seed: 1 });
+  }
+
+  it("holds traffic short of the junction where a way out ends until the arrival has gone through it (KJFK, 31R exit V at B/V; C3 seed 1's collision)", () => {
+    const sim = kjfkExiting('x31R-V');
+    addAircraft(sim, { callsign: 'JBU1', type: 'A320', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+    for (let t = 0; t < 2000 && sim.world.tower.exitGuards.length === 0; t++) step(sim, 1);
+    expect(sim.world.tower.exitGuards).toMatchObject([{ callsign: 'JBU1' }]);
+    // ICE1 on B, 315 m short of B/V, cleared on through it along B: across JBU1's way out's end.
+    addAircraft(sim, { callsign: 'ICE1', type: 'B738', at: { kind: 'node', node: 'n47017854', arrivedVia: 'w162535324-n45295623-n47017854' } });
+    transmit(sim, 'ICE1 taxi 31R via B YA');
+    const bv = KJFK.nodes.get('n1744034740');
+    if (!bv) throw new Error('no B/V');
+    const toBV = () => {
+      const [x, y] = getAircraft(sim, 'ICE1').nose;
+      return Math.hypot(x - bv.x, y - bv.y);
+    };
+    // Short of B/V by JBU1's half-span and the spacing, until JBU1 is off the runway and stopped.
+    let nearest = Infinity;
+    for (let t = 0; t < 3000 && !drainEvents(sim).some((e) => e.type === 'clear-of-runway'); t++) {
+      step(sim, 1);
+      nearest = Math.min(nearest, toBV());
+    }
+    expect(nearest).toBeGreaterThanOrEqual(35.8 / 2 + 20 - 0.5);
+    expect(getAircraft(sim, 'ICE1')).toMatchObject({ status: 'stopped-for-traffic', blockedBy: 'JBU1' });
+    // JBU1 taxis on through B/V, away from ICE1; then ICE1 goes through.
+    transmit(sim, 'JBU1 taxi ramp T7 via L:B W');
+    let through = false;
+    for (let t = 0; t < 3000 && !through; t++) {
+      step(sim, 1);
+      drainEvents(sim);
+      const ice = sim.world.aircraft.find((a) => a.callsign === 'ICE1');
+      if (!ice) throw new Error('ICE1 is gone');
+      through = ice.track.nodes.indexOf('n1744034740') < placeOf(ice.track, ice.s).i;
+    }
+    expect(through).toBe(true);
+    expect(sim.world.session).toEqual({ state: 'running' });
+  });
+
+  it("makes taxiing traffic give way at a junction to an aircraft tower is moving toward it, even with no guard there (KJFK, 31R exit V at B/V; C3 seed 1's collision)", () => {
+    const sim = kjfkExiting('x31R-V');
+    addAircraft(sim, { callsign: 'JBU1', type: 'A320', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+    const bv = KJFK.nodes.get('n1744034740');
+    if (!bv) throw new Error('no B/V');
+    // No guard (cleared each tick): this stands in for any junction tower's movement reaches
+    // that no guard covers. Started now, ICE1 meets JBU1 at B/V: without giving way, it's
+    // C3 seed 1's collision (tick 1011).
+    let nearest = Infinity;
+    let cleared = false;
+    for (let t = 0; t < 1600 && !cleared; t++) {
+      sim.world.tower.exitGuards = [];
+      if (t === 560) {
+        addAircraft(sim, { callsign: 'ICE1', type: 'B738', at: { kind: 'node', node: 'n47017854', arrivedVia: 'w162535324-n45295623-n47017854' } });
+        transmit(sim, 'ICE1 taxi 31R via B YA');
+      }
+      step(sim, 1);
+      cleared = drainEvents(sim).some((e) => e.type === 'clear-of-runway');
+      if (t >= 560) {
+        const [x, y] = getAircraft(sim, 'ICE1').nose;
+        nearest = Math.min(nearest, Math.hypot(x - bv.x, y - bv.y));
+      }
+    }
+    expect(sim.world.session).toEqual({ state: 'running' });
+    expect(cleared).toBe(true);
+    expect(nearest).toBeGreaterThanOrEqual(35.8 / 2 + 20 - 0.5);
+  });
+});
+
+describe("an exit guard's hold point out of the arrival's path (1.14, C3 seed 2 at B/WW)", () => {
+  // WW meets B at a narrow angle. The guard held EIN2401 (A321, on B toward B/WW) its arrival's
+  // half-span plus SPACING_M short of the junction along B, but there its body was still in the
+  // path SIA6295 (A359) sweeps down WW to its stop: tower stopped SIA for it, and it waited for
+  // SIA. The arrival never cleared, and the 31R crossings and arrivals behind it waited.
+  it('holds the departure where the arrival can reach its stop; the arrival clears, then the departure goes on', () => {
+    const [config] = kjfkOverrides.configurations.add;
+    if (!config) throw new Error('KJFK has no configuration');
+    const [l, r] = config.runways;
+    if (!l || !r) throw new Error('the 31s have two runways');
+    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-WW'] }] }] } };
+    const sim = createSim(indexAirport(loadAirport(kjfkBase, overrides)), { seed: 1 });
+    addAircraft(sim, { callsign: 'SIA6295', type: 'A359', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+    for (let t = 0; t < 600 && !sim.world.tower.arrivals.some((a) => a.committed); t++) step(sim, 1);
+    expect(sim.world.tower.exitGuards).toMatchObject([{ callsign: 'SIA6295' }]);
+    // EIN2401 at B/VA off VA, along B counter-clockwise through B/WW (the bot's T7 VA route).
+    addAircraft(sim, { callsign: 'EIN2401', type: 'A321', at: { kind: 'node', node: 'n1744034739', arrivedVia: 'w162539729-n1744034741-n1744034739' } });
+    transmit(sim, 'EIN2401 taxi 31L via L:B R:J R:Z');
+    const cleared = runUntil(sim, (e) => e.type === 'clear-of-runway' && e.callsign === 'SIA6295', 3000);
+    expect(cleared.map((e) => e.type)).not.toContain('session-ended');
+    // SIA6295 leaves its exit once ground clears it (here: removed, as if taxied in).
+    removeAircraft(sim, 'SIA6295');
+    const ein = () => sim.world.aircraft.find((a) => a.callsign === 'EIN2401');
+    const pastBWW = () => {
+      const a = ein();
+      const j = a?.track.nodes.indexOf('n9328929528') ?? -1;
+      return a !== undefined && j >= 0 && a.s > (a.track.nodeAt[j] ?? Infinity);
+    };
+    for (let t = 0; t < 3000 && !pastBWW(); t++) step(sim, 1);
+    expect(pastBWW()).toBe(true);
+    expect(sim.world.session).toEqual({ state: 'running' });
   });
 });
 
