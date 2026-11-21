@@ -7,7 +7,8 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import type { Taxi } from '../sim/commands.ts';
 import { resolveRoute, type RoutePath, type RouteResult } from '../sim/route.ts';
 import { parseTerse } from '../sim/terse.ts';
-import { edgeLength, edgePolyline, edgesAt, indexAirport } from './graph.ts';
+import { findRoute, goalText } from '../sim/test/routes.ts';
+import { edgeLength, edgePolyline, edgesAt, indexAirport, otherEnd } from './graph.ts';
 import { loadAirport } from './load.ts';
 import type { Point } from './types.ts';
 import { validateAirport } from './validate.ts';
@@ -184,7 +185,7 @@ describe('KJFK', () => {
       ['h5969626554', 'runway', ['13R/31L']],
       ['h5969626556', 'ils', ['13R/31L']],
     ]);
-    expect(path.destination).toEqual({ kind: 'pad', holdingArea: 'kilo', spot: 'xkS3' });
+    expect(path.destination).toEqual({ kind: 'pad', holdingArea: 'kilo', spot: 'x14-kS' });
     // KE only branches off to the right here.
     expect(resolveRoute(INDEX, taxiOf('taxi pad KILO via A L:KE K4 K'), start)).toEqual({ type: 'unable', reason: "taxiway KE doesn't go left from A/KE" });
   });
@@ -192,10 +193,12 @@ describe('KJFK', () => {
   it('resolves a taxi to the South Hardstand to a connected path, by each of its entrances (Q9)', () => {
     // Westbound on Q at the Q/Q6 junction.
     const onQ = { node: 'n4057466119', arrivedVia: 'w5786123-n45348120-n4057466119', terminal: null };
+    // Every spot is a pull-through (1.14: nothing reverses, so a spot must be left forward).
+    // PB's lane crosses the east loop at a junction now, so PB reaches the loop's spot too.
     const cases: [route: string, spot: string][] = [
-      ['taxi hardstand via Q Q5', 'n14158137989'],
-      ['taxi hardstand via Q PB', 'n14158137994'],
-      ['taxi hardstand via Q Q3', 'xsW'],
+      ['taxi hardstand via Q Q5', 'x14-sE'],
+      ['taxi hardstand via Q PB', 'x14-sE'],
+      ['taxi hardstand via Q Q3', 'n4066683435'],
     ];
     for (const [route, spot] of cases) {
       const path = pathOf(resolveRoute(INDEX, taxiOf(route), onQ));
@@ -204,7 +207,7 @@ describe('KJFK', () => {
     }
     // Q's default spoken names reach it too ("South Hardstand", "hardstand").
     const named: Taxi = { type: 'taxi', to: { kind: 'hardstand', name: 'SOUTH HARDSTAND' }, via: [{ taxiway: 'Q', turn: null }, { taxiway: 'Q5', turn: null }], holdShort: [] };
-    expect(pathOf(resolveRoute(INDEX, named, onQ)).destination).toEqual({ kind: 'hardstand', holdingArea: 'south', spot: 'n14158137989' });
+    expect(pathOf(resolveRoute(INDEX, named, onQ)).destination).toEqual({ kind: 'hardstand', holdingArea: 'south', spot: 'x14-sE' });
   });
 
   it("resolves a taxi to the company hangar (no name) by the aircraft's airline to a connected path (Q10)", () => {
@@ -240,18 +243,82 @@ describe('KJFK', () => {
   it('has the Kilo and Zulu pads and the penalty box by their spoken names (Q3–Q5)', () => {
     const answers = (kind: string, names: string[]) =>
       KJFK.holdingAreas.filter((a) => a.kind === kind).map((a) => [a.id, a.spots.length, names.every((n) => [a.name, ...(a.spokenNames ?? [])].map((x) => x.toLowerCase()).includes(n))]);
-    expect(answers('pad', ['kilo pad'])).toEqual([['kilo', 3, true], ['zulu', 3, false]]);
-    expect(answers('pad', ['zulu pad'])).toEqual([['kilo', 3, false], ['zulu', 3, true]]);
-    expect(answers('penaltyBox', ['penalty box', 'quebec box'])).toEqual([['quebec', 6, true]]);
+    expect(answers('pad', ['kilo pad'])).toEqual([['kilo', 1, true], ['zulu', 1, false]]);
+    expect(answers('pad', ['zulu pad'])).toEqual([['kilo', 1, false], ['zulu', 1, true]]);
+    expect(answers('penaltyBox', ['penalty box', 'quebec box'])).toEqual([['quebec', 3, true]]);
     // Down Z from the back of the 31L line, round the 31L end, to the Zulu pad.
     const back = { node: 'n4057398125', arrivedVia: 'w162541297-n4057398125-n46547996', terminal: null };
-    expect(pathOf(resolveRoute(INDEX, taxiOf('taxi pad ZULU via Z'), back)).destination).toEqual({ kind: 'pad', holdingArea: 'zulu', spot: 'xzS2' });
+    expect(pathOf(resolveRoute(INDEX, taxiOf('taxi pad ZULU via Z'), back)).destination).toEqual({ kind: 'pad', holdingArea: 'zulu', spot: 'x14-zT' });
     // Along Q onto Q2, to a de-icing stand of the penalty box.
     const onQ = { node: 'n4057466119', arrivedVia: 'w5786123-n45348120-n4057466119', terminal: null };
     const box = pathOf(resolveRoute(INDEX, taxiOf('taxi penalty via Q Q2'), onQ));
     expectConnected(box);
     expect(box.destination).toEqual({ kind: 'penalty-box', holdingArea: 'quebec', spot: 'n14158137954' });
   });
+});
+
+describe('KJFK holding areas: no way in to a spot that can\'t be left (1.14: nothing reverses)', () => {
+  // Q6 joined South's PB link at its far end, so "via Q Q6" reached the PB spot from the side it
+  // can't be left from (Q, 2026-11-17: that spot dropped). Generally: from every way onto each
+  // named taxiway that meets an area's lanes, a taxi to the area that resolves lands on a spot the
+  // router can leave for every terminal entrance.
+  it('taxi hardstand via Q Q6 lands on a spot it can leave, for every terminal entrance (it reached the PB spot, which it couldn\'t)', () => {
+    const onQ = { node: 'n4057466119', arrivedVia: 'w5786123-n45348120-n4057466119', terminal: null };
+    const path = pathOf(resolveRoute(INDEX, taxiOf('taxi hardstand via Q Q6'), onQ));
+    // Q6 isn't one of South's entrances, but it joins the PB link: through the junction with the
+    // east loop, it now ends at the loop's spot.
+    expect(path.destination).toEqual({ kind: 'hardstand', holdingArea: 'south', spot: 'x14-sE' });
+    const last = path.edges.at(-1) ?? null;
+    const stuck = KJFK.terminals.flatMap((t) =>
+      KJFK.rampHandoffs
+        .filter((h) => h.terminals?.includes(t.id))
+        .filter((h) => !findRoute(INDEX, { node: 'x14-sE', arrivedVia: last, terminal: t.id }, { kind: 'ramp', terminal: t.id, handoff: h.id }, null))
+        .map((h) => `${t.id} ${h.name}`),
+    );
+    expect(stuck).toEqual([]);
+  });
+
+  it('every resolving way in, by each taxiway that meets an area, lands on a spot that can be left for every terminal entrance', () => {
+    const failures: string[] = [];
+    for (const area of KJFK.holdingAreas) {
+      // The area's lanes: its spots and the unnamed taxiway edges joining them.
+      const lanes = new Set<string>(area.spots);
+      for (const queue = [...area.spots]; queue.length > 0; ) {
+        const node = queue.pop() ?? '';
+        for (const e of edgesAt(INDEX, node)) {
+          if (e.kind !== 'taxiway' || e.name !== undefined || e.closed !== undefined) continue;
+          const other = otherEnd(e, node);
+          if (!lanes.has(other)) queue.push(other), lanes.add(other);
+        }
+      }
+      const goal = goalText(INDEX, { kind: 'holding', area: area.id });
+      for (const node of lanes) {
+        for (const e of edgesAt(INDEX, node)) {
+          if (e.kind !== 'taxiway' || e.name === undefined) continue;
+          const outer = otherEnd(e, node);
+          for (const arrived of edgesAt(INDEX, outer)) {
+            if (arrived.id === e.id || arrived.kind === 'runway' || arrived.closed !== undefined) continue;
+            // Not from a dead end (Q1's tip): no route goes through one, so nothing arrives from it.
+            if (edgesAt(INDEX, otherEnd(arrived, outer)).length < 2) continue;
+            const route = `taxi ${goal} via ${e.name}`;
+            const result = resolveRoute(INDEX, taxiOf(route), { node: outer, arrivedVia: arrived.id, terminal: null });
+            if (result.type !== 'path' || result.destination.kind !== area.kind.replace('penaltyBox', 'penalty-box')) continue;
+            const spot = 'spot' in result.destination ? result.destination.spot : null;
+            if (spot === null) continue;
+            const last = result.edges.at(-1) ?? null;
+            for (const t of KJFK.terminals) {
+              for (const h of KJFK.rampHandoffs.filter((r) => r.terminals?.includes(t.id))) {
+                if (!findRoute(INDEX, { node: spot, arrivedVia: last, terminal: t.id }, { kind: 'ramp', terminal: t.id, handoff: h.id }, null)) {
+                  failures.push(`${route} (from ${outer} via ${arrived.id}) → ${spot}: no way out to ${t.id} ${h.name}`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(failures, `${failures.length} failures`).toEqual([]);
+  }, 120_000);
 });
 
 /** The taxi instruction of a terse command written without its callsign. */

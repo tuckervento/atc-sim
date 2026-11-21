@@ -111,8 +111,8 @@ OSM gives the kind (`runway`, `ILS`, `LAHSO`, `intermediate`, `movement`), never
 
 ## What the overrides file sets, and why (stage b)
 
-Generated items keep OSM ids. Hand-made items start with `x`: nodes `xk…` (Kilo pad), `xz…`
-(Zulu pad), `xs…` (hardstand), `xg…` (hangar spots), `xhD13L` (a hold node); their edges
+Generated items keep OSM ids. Hand-made items start with `x`: `x14-…` (the drive-through pads,
+1.14), `xs…` (hardstand, before 1.14), `xg…` (hangar spots), `xhD13L` (a hold node); their edges
 `xk-…`, `xz-…`, `xs-…`, `xg-…`, `xM-…`, `xD13L-…`.
 
 | Item | Value | Source |
@@ -144,13 +144,14 @@ Generated items keep OSM ids. Hand-made items start with `x`: nodes `xk…` (Kil
 |---|---|---|
 | Q1 | 31L line: Z from n4057398125 to h8025529445; could extend back along Y and northern Z; Z closure temporary | `line31L`; closure removed. The longer queue is modelled: Q's extension is one path back from n4057398125 (Z north through n46547996 to n45355700, then Y to n45357551 at F), so the line is that full extent, back to front Y, Z. A queue fills from its front hold, so the Y/northern-Z part is used only when it's long ("mostly" the Z part). |
 | Q2 | Exits H @ n4057398125, J @ n4068921630 | `line31L.exits` = H, J (each takes the branch away from the 31L end: H west toward Y, J west toward JA/JB's junctions) |
-| Q3 | Kilo pad (apron west of K between K1 and K2), Zulu pad (apron by Z at n8025529446), 3–4 each | `kilo`, `zulu`, 3 spots each |
-| Q4, follow-up | Penalty box: the Q loop with Q1 by GA, plus the de-icing spots at n14158137952 and similar | `quebec`: Q1 loop nodes n5969625842, n14158137907; de-icing stands H19-1 n14158137951, H19-3 n14158137952, H19-5 n14158137954, and n5969625810 (the similar stand off Q2) |
+| Q3 | Kilo pad (apron west of K between K1 and K2), Zulu pad (apron by Z at n8025529446), 3–4 each | `kilo`, `zulu`: 1 drive-through spot each since 1.14 (was 3 stubs each, which couldn't be left: nothing reverses) |
+| Q4, follow-up | Penalty box: the Q loop with Q1 by GA, plus the de-icing spots at n14158137952 and similar | `quebec`: since 1.14 the three de-icing stands H19-1 n14158137951, H19-3 n14158137952, H19-5 n14158137954, each drive-through (Q2 to Q1). The Q1 loop spot and tip and n5969625810 are no longer spots (dead ends, or ambiguous together with the stands) |
 | Q5, follow-up | "Kilo pad", "Zulu pad", "Quebec box", "penalty box" | `spokenNames` (also the one-word forms Kilo, Zulu, Quebec, for terse) |
 | Q6 | No names for the curved connectors; they're the turns | no charted names added; route rule changed (src/sim/route.ts) |
 | Q7 | 23 check-in points | `rampHandoffs`, terminals as Q grouped them; ramp boundary moved there (importer) |
 | Q8 | 31L: MB, MC, MD, PA, PC, PD, PE, PF; 31R: D, two unnamed, WW, W, unnamed (2,209/2,309 m), V, C5, U3, C3, U2 | `runwayExits` `x31L-*`, `x31R-*`; the unnamed ones have no `taxiway`. D is two edges (1,368 and 1,417 m); "unnamed at 2,209/2,309 m" is two edges; W is its 90° branch |
-| Q9, follow-up | South Hardstand: aprons w158041999 and w5786176, via Q5/PB and Q3+Q4, 5–6 spots, ground controls; name not settled | `south`, kind hardstand, 5 spots, entrances PB, Q5, Q3; spoken "South Hardstand", "hardstand" (the default) |
+| Q9, follow-up | South Hardstand: aprons w158041999 and w5786176, via Q5/PB and Q3+Q4, 5–6 spots, ground controls; name not settled | `south`, kind hardstand, entrances PB, Q5, Q3; spoken "South Hardstand", "hardstand" (the default). Since 1.14, 2 drive-through spots: `x14-sE` (mid east loop), n4066683435 (west loop tip). `x14-sPB` was dropped as a spot (Q, 2026-11-17): Q6 reached it from the far side of the PB link, where it can't be left; its lane stays, and Q6 now leads on to `x14-sE` |
+| 1.14 (Q, 2026-11-17) | Pads drive-through, PB link and junctions | Every holding spot can be left forward (nothing on the ground reverses). Kilo: one pull-through lane, K split at `x14-kN`. Zulu: a loop off Z, spot at its tip. Quebec: the stands extended west onto Q1 at about 60°. South: PB's lane linked on to Q6's end; junctions `x14-sJ1`, `x14-sJ2` where it crossed the Q5 lane and the east loop with no node (OSM). Q approved each from map images. From PB the resolver now reaches `x14-sE` (the nearest spot). `x14-sPB` was then dropped as a spot (Q): reached from Q6, it couldn't be left. A test checks every way in to every area lands on a spot that can be left |
 | Q10 | Company hangars, each from its nearest taxiway | 9 hangars, below |
 | Q11 | VA closure temporary | removed; VA is a T7 check-in, use both |
 | Q12 | Add runway holds on D and FA | `hxD13L`, `hxFA4R` |
@@ -165,16 +166,18 @@ Computed once by a scratch script from the base geometry, then written into the 
 Every added edge was checked: it crosses no existing edge (except at its ends) and no building,
 and every pad and hardstand spot lies inside its apron polygon.
 
-- **Kilo pad** (apron w632238147): a lane parallel to K, 45 m west of it, joined to K at the K1
-  junction (n45352547) and the K2 junction (n4058549561); three spots 35 m further west, at the
-  lane's ends and middle.
-- **Zulu pad** (apron w5938321): an entry node on the apron's long axis level with
-  n8025529446 (39 m from Z), and three spots spread along the axis (55 m north; 45 and 85 m
-  south, 10 m either side), each on its own lead-in.
-- **South Hardstand**: OSM's lanes are its lead-ins. Spots: the end of the PB lane
-  (n14158137994), the end of the Q5 lane (n14158137989), the tip of the west apron's loop
-  (n4066683435, via Q3 and the unnamed piece Q calls Q4), and one stub into each loop's middle
-  (`xsE` 60 m, `xsW` 55 m). D4 (off Q6) isn't a spot: Q didn't list Q6 as an entrance.
+- **Pads, since 1.14** (replacing the stubs below, which couldn't be left): every spot is on a
+  lane that continues back to a taxiway, so it's left forward. Kilo: one lane 70 m west of K,
+  from the K1 junction to a new junction on K (`x14-kN`), spot `x14-kS`. Zulu: a round-tipped
+  loop off Z at n8025529446, spot `x14-zT`. Quebec: the three de-icing stands extended west
+  across paving to Q1 at about 60° (a 90° join left the resolver no way on). South: PB's lane
+  linked 120 m on to Q6's end (its spot `x14-sPB` later dropped: from Q6 it couldn't be left), a
+  spot mid east loop (`x14-sE`), the west loop's tip, and junctions where PB's lane crossed two
+  lanes with no node. Generator and checks:
+  1.14's scratch `pads/` scripts; every spot left to every terminal entrance (routes.test.ts).
+- Before 1.14: **Kilo pad**, a lane 45 m west of K with three stub spots; **Zulu pad**, three
+  stubs off an entry node; **South Hardstand**, the PB and Q5 lane ends, the west loop's tip and
+  stubs `xsE`, `xsW` into the loops. All but the loop tip were dead ends.
 - **Hangars**: an existing stand within 60 m of the building whose lead-in reaches a named
   taxiway, else a new spot 20 m outside the building toward its nearest taxiway node, with a
   straight unnamed lead-in from that node.

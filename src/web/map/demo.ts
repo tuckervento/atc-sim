@@ -31,7 +31,7 @@ export const DEMO_TRAFFIC: Record<string, DemoAircraft[]> = {
     // Taxiing in on B.
     { spec: { callsign: 'AAL100', type: 'B77W', role: 'arrival', at: { kind: 'edge', edge: 'w5786355-n45298966-n4058789613', from: 'n45298966', distanceM: 200 } }, destination: 'T8', delayed: false },
     // A departure parked on the Kilo pad.
-    { spec: { callsign: 'AFR23', type: 'A359', role: 'departure', at: { kind: 'node', node: 'xkS1', arrivedVia: 'xk-xkL1-xkS1' } }, destination: '31L', delayed: true },
+    { spec: { callsign: 'AFR23', type: 'A359', role: 'departure', at: { kind: 'node', node: 'x14-kS', arrivedVia: 'x14-k-x14-kA-x14-kS' } }, destination: '31L', delayed: true },
     // An arrival waiting for its gate in the penalty box.
     { spec: { callsign: 'KAL82', type: 'B77W', role: 'arrival', at: { kind: 'node', node: 'n14158137951', arrivedVia: 'w1556624934-n14158137945-n14158137951' } }, destination: 'T1', delayed: true },
   ],

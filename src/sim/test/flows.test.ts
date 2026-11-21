@@ -1,0 +1,64 @@
+// The test bot's one-way flows (PLAN 1.14; Q, 2026-11-17): KJFK's A clockwise, B counter-clockwise.
+
+import { describe, expect, it } from 'vitest';
+import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
+import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
+import { edgesAt, indexAirport, otherEnd, type AirportIndex } from '../../airport/graph.ts';
+import { loadAirport } from '../../airport/load.ts';
+import type { NodeId } from '../../airport/types.ts';
+import { configuredExits, flowRules, type FlowRules } from './flows.ts';
+import { KJFK_FLOWS } from './kjfk-flows.ts';
+
+const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+const RULES = flowRules(KJFK, KJFK_FLOWS, configuredExits(KJFK));
+
+/**
+ * Twice the signed area of the loop got by walking ring `name` the way `rules` allows (x east,
+ * y north): negative is clockwise. Throws if the allowed way isn't one way round.
+ */
+function allowedWalkArea(index: AirportIndex, rules: FlowRules, name: string): number {
+  const ring = index.airport.edges.filter((e) => e.kind === 'taxiway' && e.name === name);
+  const first = ring[0];
+  if (!first) throw new Error(`no taxiway ${name}`);
+  const start: NodeId = rules.allowed(first.id, first.from) ? first.from : first.to;
+  let [node, via, area, steps] = [start, first.id, 0, 0];
+  do {
+    const edge = index.edges.get(via);
+    if (!edge) throw new Error(via);
+    if (!rules.allowed(via, node) && via !== first.id) throw new Error(`${name}: ${via} isn't allowed from ${node}`);
+    const to = otherEnd(edge, node);
+    const [a, b] = [index.nodes.get(node), index.nodes.get(to)];
+    if (!a || !b) throw new Error(via);
+    area += a.x * b.y - b.x * a.y;
+    node = to;
+    steps++;
+    const next = edgesAt(index, node).filter((e) => e.kind === 'taxiway' && e.name === name && e.id !== via);
+    const onward = next[0];
+    if (next.length !== 1 || !onward) throw new Error(`${name} isn't a simple loop at ${node}`);
+    via = onward.id;
+  } while (node !== start && steps <= ring.length);
+  if (node !== start) throw new Error(`${name}: the walk didn't close`);
+  return area;
+}
+
+describe('KJFK one-way flows (Q, 2026-11-17)', () => {
+  it('A is taken clockwise and B counter-clockwise', () => {
+    expect(allowedWalkArea(KJFK, RULES, 'A')).toBeLessThan(0);
+    expect(allowedWalkArea(KJFK, RULES, 'B')).toBeGreaterThan(0);
+  });
+
+  it("forbids one direction of each ring edge (A 48, B 57), except A/VA's 21 m for T7's VA, both ways", () => {
+    const ring = (name: string) => RULES.forbidden.filter((f) => f.why === 'ring' && f.taxiway === name).length;
+    expect([ring('A'), ring('B')]).toEqual([47, 57]);
+    const ex = 'w1356437398-n5326590474-n1744034741';
+    expect([RULES.allowed(ex, 'n5326590474'), RULES.allowed(ex, 'n1744034741')]).toEqual([true, true]);
+  });
+
+  it("never goes into an arrival exit's way out toward the runway: 31R's U2, its lead-off and the stretch of U2 beyond", () => {
+    // x31R-U2 leaves 13L/31R at n45294540; its way out runs n45294540 → n8025529413 → n45294530 (U/U2).
+    const [lead, beyond] = ['w5784737-n8025529413-n45294540', 'w5784737-n45294530-n8025529413'];
+    expect([RULES.allowed(lead, 'n8025529413'), RULES.allowed(beyond, 'n45294530')]).toEqual([false, false]);
+    expect([RULES.allowed(lead, 'n45294540'), RULES.allowed(beyond, 'n8025529413')]).toEqual([true, true]);
+    expect(RULES.forbidden.filter((f) => f.why === 'way-out' && (f.edge === lead || f.edge === beyond))).toHaveLength(2);
+  });
+});

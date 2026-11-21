@@ -1,0 +1,109 @@
+// One-way flows for the test bot (PLAN 1.14; Q, 2026-11-17): which directions along which edges
+// the bot's routes may take, so its own traffic never meets head-on on the busy taxiways. Test
+// data only: the airport data has no flows, and the player is free to route any way.
+//
+// - Rings: a taxiway that closes on itself (JFK's A and B round the central terminal area) is
+//   taken one way round. Its direction comes from walking it, edge to edge, and the walk's
+//   shoelace sign (x east, y north: negative is clockwise); a ring that isn't a simple loop is a
+//   spec error.
+// - Way-outs: an arrival exit's lead-off and the taxiway beyond it to the first junction
+//   (exit-guards.ts, `wayOut`) are never taken toward the runway. An arrival waiting in its way
+//   out would otherwise be met head-on by a route going in (1.14's plan, F3a).
+// - Exceptions: a directed edge the rules forbid but some route can't do without (T7's VA onto
+//   A), each with its reason. One that forbids nothing is a spec error.
+
+import { edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
+import type { EdgeId, NodeId, RunwayExit } from '../../airport/types.ts';
+import { wayOut } from '../exit-guards.ts';
+
+export type RingDirection = 'clockwise' | 'counterclockwise';
+
+export interface FlowSpec {
+  rings: { taxiway: string; dir: RingDirection }[];
+  /** Directed edges allowed after all: along `edge` from `from`. */
+  exceptions: { edge: EdgeId; from: NodeId; reason: string }[];
+  /** Whether exit way-outs are forbidden toward the runway. */
+  forbidInwardWayOuts: boolean;
+}
+
+export interface FlowRules {
+  /** Whether a route may go along `edge` from `from`. */
+  allowed(edge: EdgeId, from: NodeId): boolean;
+  /** Every forbidden direction, and why: for tests and reports. */
+  forbidden: readonly { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out'; taxiway: string | null }[];
+}
+
+/** The arrival exits of the airport's default configuration (all of an end's, where it lists none). */
+export function configuredExits(index: AirportIndex): RunwayExit[] {
+  const airport = index.airport;
+  const id = airport.defaultConfiguration ?? airport.configurations[0]?.id;
+  const config = airport.configurations.find((c) => c.id === id);
+  if (!config) throw new Error(`${airport.id} has no configuration`);
+  return config.runways.flatMap((use) =>
+    use.roles.includes('arrivals') ? airport.runwayExits.filter((x) => x.runwayEnd === use.end && (use.arrivalExits === undefined || use.arrivalExits.includes(x.id))) : [],
+  );
+}
+
+export function flowRules(index: AirportIndex, spec: FlowSpec, exits: RunwayExit[]): FlowRules {
+  const forbidden: { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out'; taxiway: string | null }[] = [];
+  for (const ring of spec.rings) {
+    const walk = ringWalk(index, ring.taxiway);
+    const walkDir: RingDirection = signedArea(index, walk.map((s) => s.from)) < 0 ? 'clockwise' : 'counterclockwise';
+    for (const { edge, from, to } of walk) forbidden.push({ edge, from: walkDir === ring.dir ? to : from, why: 'ring', taxiway: ring.taxiway });
+  }
+  if (spec.forbidInwardWayOuts) {
+    for (const x of exits) {
+      const lead = index.edges.get(x.edge);
+      if (!lead) throw new Error(`exit ${x.id}: unknown edge "${x.edge}"`);
+      let node = x.node;
+      for (const id of wayOut(index, [x.node, otherEnd(lead, x.node)], [x.edge])) {
+        const edge = index.edges.get(id);
+        if (!edge) throw new Error(`exit ${x.id}: unknown edge "${id}"`);
+        const out = otherEnd(edge, node);
+        // Inward: from its outer end, back toward the runway.
+        if (!forbidden.some((f) => f.edge === id && f.from === out)) forbidden.push({ edge: id, from: out, why: 'way-out', taxiway: edge.name ?? null });
+        node = out;
+      }
+    }
+  }
+  for (const ex of spec.exceptions) {
+    const i = forbidden.findIndex((f) => f.edge === ex.edge && f.from === ex.from);
+    if (i < 0) throw new Error(`flow exception ${ex.edge} from ${ex.from} (${ex.reason}) forbids nothing`);
+    forbidden.splice(i, 1);
+  }
+  const byEdge = new Map<EdgeId, Set<NodeId>>();
+  for (const f of forbidden) byEdge.set(f.edge, (byEdge.get(f.edge) ?? new Set()).add(f.from));
+  return { allowed: (edge, from) => !(byEdge.get(edge)?.has(from) ?? false), forbidden };
+}
+
+/** Ring `name` walked once round from its first edge in file order. Throws unless it's a simple loop. */
+function ringWalk(index: AirportIndex, name: string): { edge: EdgeId; from: NodeId; to: NodeId }[] {
+  const ringEdges = (node: NodeId) => edgesAt(index, node).filter((e) => e.kind === 'taxiway' && e.name === name);
+  const all = index.airport.edges.filter((e) => e.kind === 'taxiway' && e.name === name);
+  const first = all[0];
+  if (!first) throw new Error(`no taxiway ${name}`);
+  const walk: { edge: EdgeId; from: NodeId; to: NodeId }[] = [];
+  let [node, edge] = [first.from, first];
+  for (;;) {
+    const to = otherEnd(edge, node);
+    walk.push({ edge: edge.id, from: node, to });
+    if (to === first.from) break;
+    const onward = ringEdges(to).filter((e) => e.id !== edge.id);
+    const next = onward[0];
+    if (ringEdges(to).length !== 2 || !next || walk.length > all.length) throw new Error(`taxiway ${name} isn't a simple loop at ${to}`);
+    [node, edge] = [to, next];
+  }
+  if (walk.length !== all.length) throw new Error(`taxiway ${name} isn't one loop: the walk covers ${walk.length} of its ${all.length} edges`);
+  return walk;
+}
+
+/** Twice the signed area of the polygon through `nodes` (x east, y north): negative is clockwise. */
+function signedArea(index: AirportIndex, nodes: NodeId[]): number {
+  let area = 0;
+  nodes.forEach((id, i) => {
+    const [a, b] = [index.nodes.get(id), index.nodes.get(nodes[(i + 1) % nodes.length] ?? '')];
+    if (!a || !b) throw new Error(`unknown node near "${id}"`);
+    area += a.x * b.y - b.x * a.y;
+  });
+  return area;
+}
