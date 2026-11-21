@@ -83,7 +83,7 @@ export type FootprintShape = Point[] & { readonly parts: readonly Point[][] };
  * The footprint (above). Each part's corners go nose left, nose right, tail right, tail left;
  * the list is the fuselage's four, then the wing's, then the tailplane's.
  */
-export function footprintOf(ac: Aircraft): FootprintShape {
+export function footprintOf(ac: Pick<Aircraft, 'track' | 's' | 'lengthM' | 'wingspanM'>): FootprintShape {
   const { lengthM: length, wingspanM: span } = ac;
   const axis = bodyAxisOf(ac.track, ac.s, length);
   const [ux, uy] = axis.u;
@@ -174,4 +174,67 @@ function find(sim: Sim, callsign: string): Aircraft {
   const ac = sim.world.aircraft.find((x) => x.callsign === callsign);
   if (!ac) throw new Error(`no aircraft ${callsign}`);
   return ac;
+}
+
+/**
+ * A swept area's footprints are taken this far apart along the track, meters. Between two, the
+ * body pivots about its main gear, so in a sharp turn its tail corners trace an arc just outside
+ * the hull of the two: at 2 m, 2 cm out in TEST's 90° corner (footprint.test.ts); at 0.5 m, about
+ * 16 times less. Stops keep SPACING_M (20 m) apart, so that sliver doesn't matter.
+ */
+export const SWEPT_SAMPLE_M = 0.5;
+/** And grouped into stretches this long, each one convex hull: close to the path on a curve. */
+export const SWEPT_STRETCH_M = 20;
+
+/**
+ * The ground `body`'s footprint covers going from track distance `from` to `to`, either way (a
+ * pushback runs backward): footprints every SWEPT_SAMPLE_M, in stretches of SWEPT_STRETCH_M, each
+ * stretch the convex hull of its footprints' corners, neighbouring stretches sharing their end
+ * footprint. A shape with `parts`, so `polygonsOverlap` takes it as it takes a footprint (F2,
+ * 1.14: a pushback's remaining push, and a departure's push and taxi-out, for the ramp's checks).
+ */
+export function sweptShape(body: Pick<Aircraft, 'track' | 'lengthM' | 'wingspanM'>, from: number, to: number): FootprintShape {
+  return shapeOf(sweptStretches(body, from, to).map((x) => x.hull));
+}
+
+/** A shape `polygonsOverlap` takes as it takes a footprint, from convex parts. */
+export function shapeOf(parts: Point[][]): FootprintShape {
+  return Object.assign(parts.flat(), { parts });
+}
+
+/**
+ * `sweptShape`'s stretches, each with the track distances it runs between (`near` toward `from`,
+ * `far` toward `to`): for a movement whose path is fixed, built once, then trimmed as it goes.
+ */
+export function sweptStretches(body: Pick<Aircraft, 'track' | 'lengthM' | 'wingspanM'>, from: number, to: number): { near: number; far: number; hull: Point[] }[] {
+  const dir = to >= from ? 1 : -1;
+  const span = Math.abs(to - from);
+  const stretches: { near: number; far: number; hull: Point[] }[] = [];
+  for (let start = 0; ; start += SWEPT_STRETCH_M) {
+    const end = Math.min(start + SWEPT_STRETCH_M, span);
+    const corners: Point[] = [];
+    for (let d = start; ; d = Math.min(d + SWEPT_SAMPLE_M, end)) {
+      corners.push(...footprintOf({ ...body, s: from + dir * d }));
+      if (d >= end) break;
+    }
+    stretches.push({ near: from + dir * start, far: from + dir * end, hull: convexHull(corners) });
+    if (end >= span) break;
+  }
+  return stretches;
+}
+
+/** The convex hull of `points`, counter-clockwise (Andrew's monotone chain). */
+function convexHull(points: readonly Point[]): Point[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: Point, a: Point, b: Point) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: Point[]) => {
+    const out: Point[] = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2]!, out[out.length - 1]!, p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
 }

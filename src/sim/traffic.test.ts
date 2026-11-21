@@ -9,7 +9,7 @@ import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, removeAircraft, step, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getSession, removeAircraft, step, type AircraftTypeCode, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -185,4 +185,80 @@ describe("a waiter beside a narrow wedge is the player's to sequence (Q, 2026-11
     expect(session.cause).toMatchObject({ kind: 'gridlock', origin: 'player' });
     expect(session.cause.aircraft.map((a) => a.callsign).sort()).toEqual(['ITY5985', 'VIR9880']);
   });
+});
+
+describe('a taxiing aircraft gives way to one pushing back across its way (F2; 0.75 seed 5 at A1)', () => {
+  // ANA5193 (B77W) pushes from T7's g1011144698 back along the lane beside A1, and in its last
+  // stretch its body comes out over taxiway A. JBU3243 (A321), at 10.25 m/s along A, planned against
+  // where the B77W was, since bodies ahead never move back, except a pushback; the push leg itself
+  // looks out for nothing (ramp.ts). They met just past A/A1. A pilot sees an aircraft being pushed
+  // (beacon, tug, moving back) and holds off until it's done (Q's test, 2026-11-21).
+  it('the taxiing one stops short of what the push has still to sweep, then goes on once it has: no contact', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'ANA5193', type: 'B77W', at: { kind: 'gate', gate: 'g1011144698' } });
+    let pushedAt = -1;
+    for (let t = 0; t < 3000 && pushedAt < 0; t++) {
+      stepClear(sim, 1, []);
+      if (sim.world.ramp.aircraft.some((r) => r.callsign === 'ANA5193' && r.phase === 'pushback')) pushedAt = sim.world.tick;
+    }
+    expect(pushedAt).toBeGreaterThan(0);
+    // 27 s into the push, JBU3243 at U south of A, already at its taxi speed, cleared along A past
+    // A1 (the soak's timing: with no give-way it reaches ANA5193's swept tail 49 s later).
+    stepClear(sim, 270, []);
+    addAircraft(sim, { callsign: 'JBU3243', type: 'A321', at: { kind: 'node', node: 'n45294131', arrivedVia: 'w5784731-n45294530-n45294131' }, speedMps: 10.25 });
+    transmit(sim, 'JBU3243 taxi ramp T5 via U A F');
+    const pair: [string, string][] = [['ANA5193', 'JBU3243']];
+    let gaveWay = false;
+    const past = () => {
+      const jbu = aircraft(sim, 'JBU3243');
+      const j = jbu.track.nodes.indexOf('n1744034744'); // A/VV, past A/A1
+      return j >= 0 && jbu.s > (jbu.track.nodeAt[j] ?? Infinity);
+    };
+    for (let t = 0; t < 5 * 60 * 10 && !past(); t++) {
+      stepClear(sim, 1, pair);
+      const jbu = aircraft(sim, 'JBU3243');
+      if (jbu.v === 0 && jbu.blockedBy === 'ANA5193') gaveWay = true;
+    }
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(gaveWay).toBe(true);
+    expect(past()).toBe(true);
+  });
+});
+
+describe('an arrival cleared to an entrance a push sweeps (F2; 0.75 seed 2 at S/SA, 0.5 seed 8 at A10)', () => {
+  // A ground arrival, cleared to a ramp entrance with "contact ramp", came up while a departure
+  // was pushing across where it would stop. Before it gave way to the push (above): at S/SA,
+  // either they met, or the arrival stopped in the push's way and neither could move (the push
+  // waited for it, ramp couldn't take it in past the push); at A10 they met.
+  function pushThenArrival(pusher: { callsign: string; type: AircraftTypeCode; gate: string }, arrival: { callsign: string; type: AircraftTypeCode; node: string; arrivedVia: string; clearance: string }, delayS: number): void {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: pusher.callsign, type: pusher.type, at: { kind: 'gate', gate: pusher.gate } });
+    for (let t = 0; t < 3000 && !sim.world.ramp.aircraft.some((r) => r.callsign === pusher.callsign && r.phase === 'pushback'); t++) stepClear(sim, 1, []);
+    stepClear(sim, delayS * 10, []);
+    addAircraft(sim, { callsign: arrival.callsign, type: arrival.type, at: { kind: 'node', node: arrival.node, arrivedVia: arrival.arrivedVia }, speedMps: 10 });
+    transmit(sim, `${arrival.callsign} ${arrival.clearance}`);
+    const pair: [string, string][] = [[pusher.callsign, arrival.callsign]];
+    let [checkedIn, atGate] = [false, false];
+    for (let t = 0; t < 20 * 60 * 10 && !(checkedIn && atGate); t++) {
+      stepClear(sim, 1, pair);
+      for (const e of drainEvents(sim)) {
+        if (e.type === 'check-in' && e.callsign === pusher.callsign) checkedIn = true;
+        if (e.type === 'arrived-at-gate' && e.callsign === arrival.callsign) atGate = true;
+      }
+    }
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect({ checkedIn, atGate }).toEqual({ checkedIn: true, atGate: true });
+  }
+  // FIN4186 pushes from T8's g1011515879 (its plan swings into g1011515875, out by T), through S/SA.
+  const fin = { callsign: 'FIN4186', type: 'A359' as const, gate: 'g1011515879' };
+  // IBE4347 at B/S, along B, cleared down S to T8's entrance S (S/SA).
+  const ibe = { callsign: 'IBE4347', type: 'A321' as const, node: 'n45365547', arrivedVia: 'w162535324-n45366012-n45365547', clearance: 'taxi ramp T8 via S, contact ramp' };
+  it('S/SA, the arrival 60 s into the push (was: each waiting for the other): both finish', () => pushThenArrival(fin, ibe, 60), 60_000);
+  it('S/SA, the arrival 70 s into the push (was: a collision): both finish', () => pushThenArrival(fin, ibe, 70), 60_000);
+  it('A10, the arrival as the push starts (was: a collision): both finish', () =>
+    pushThenArrival(
+      { callsign: 'UAE6605', type: 'B77W', gate: 'g744203532' },
+      { callsign: 'SIA7578', type: 'A359', node: 'n1743805030', arrivedVia: 'w1356437398-n1743805030-n4058789627', clearance: 'taxi ramp T4 via A R:A10, contact ramp' },
+      0,
+    ), 60_000);
 });

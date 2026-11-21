@@ -310,23 +310,17 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests: **this cycle's rule changes done and committed (2026-11-21)**. The cycle:
-  - removed the pilot rules Q dropped (the wedge clearance; the exit guards' hold);
-  - added the exit cue and the bot's alongside pair;
-  - dropped 31L's MB from the 31s.
-
-  Details: Deviations, "1.14: rules 6 and 7 removed, the exit cue, MB dropped". Read `investigations/1.14-rules-and-load.md` first.
+- 1.14 — Scoring-path and soak tests: **F2 done and committed (2026-11-21)**: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
   - **Verified by me:**
-    - Each new or replaced test red before, green after: D north, B/Q, the flows pair (2), the bot's pair, used exits, `committedExits`.
-    - `npm run typecheck` exit 0.
-    - `npm test` 553 of 553. tower-capacity.test.ts's "KJFK 31L" acceptance had a 30 s limit (`:78`). Solo it takes 14.9 s (16.6 s at HEAD), but in the full parallel suite it took 30.4 s and then 37.8 s. Q raised it to 60 s, like its sibling at `:153`.
-  - **The 0.75 sweep after the changes** (10 seeds × 3 h, this morning in brackets):
-    - 2 clean (1); 8 failures (9) in 20.8 sim h, 0.38/h (0.53);
-    - **no B/MB/P gridlock** (2);
-    - 1 collision: seed 5, a ramp pushback (ANA5193, B77W, near A1) and a ground A321 taxiing on A. F2's family; seed 2's collision is gone;
-    - 1 new ground gridlock, on EA (seed 1, 133 min), not diagnosed;
-    - 6 stuck: 4 arrivals `ground/arrived`; AMX1950 idle at 29 min, unchanged; JAL8847 under ramp behind FIN8197.
-  - **Not done this cycle:** Q's look at the cue at whole-airport zoom. There it's only a small dot at each way out's junction (`docs/screenshots/kjfk-exit-cue.png` is zoomed in).
+    - The four push tests (A1; S/SA +60 s and +70 s; A10 +0 s) fail with the rule switched off and pass with it on. The three `sweptShape` tests: red on a stub, then green.
+    - `npm run typecheck` exit 0; `npm test` 560 of 560. That's after a run during the sweep, where two slow tests (the 31L capacity test and the T4 alley) went over their time limits from CPU contention, and passed alone.
+    - T4 alley: all 100 seeds within its 11 min bound. (The test doesn't print its median.)
+  - **The 0.75 sweep with the rule** (10 seeds × 3 h; the last one in brackets):
+    - **0 collisions (1);** no failure involves a pushback;
+    - 2 clean (2); 8 failures (8) in 19.8 sim h, 0.40/h (0.38);
+    - **ground gridlocks 3 (1), all origin player, not diagnosed:** A/U (ICE5068 B738 / JAL5881 B77W, seed 3, 77 min); MC/N/P (LOT662 / DAL9101, seed 6, 95 min); J/Z (two B77Ws, seed 8, 154 min);
+    - stuck 5: arrivals not taken in or stuck behind traffic (seeds 1, 5, 7, 9); AMX1950 idle at 29 min (seed 4, every sweep);
+    - **the count isn't falling:** trajectories shift with each change, and new junction cases appear (see Next Up).
   - **Committed earlier:** a122153 (the bot, the harness, the scoring-path test, the soak setup, the sim fixes and the pads); 34123fb (Q's decisions, the audit, `npm run soak-sweep`).
   - **Not met:** the soak acceptance, now 0 sim faults at 0.75 of the peak (Q).
   - **Set aside (Q):** `investigations/1.14-soak-wip.patch` (the exact footprint sweep, a partly done sequencing rule, bot-flow changes). The file is committed; its changes aren't in the code.
@@ -1173,14 +1167,30 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   - **Two oopses:**
     1. I proposed ending rollouts at the way out on the claim "118 m of room on MB, clear of the runway". That counted only the runway *area*, which ends at M/MB, and ignored MB's hold line, which is further on. Q approved it on the wrong fact. I caught it before coding it and asked again.
     2. Two experiments ran during plan mode, writing instrumentation into a scratchpad copy of `src/`. The repo was untouched, but plan mode forbids changes.
+- 2026-11-21 — **1.14 F2: taxiing traffic gives way to a pushback** (this cycle):
+  - **The rule (a pilot rule, under Q's test):** an aircraft being pushed back counts, besides its body, as the ground it has still to sweep back to where its push stops. Taxiing traffic stops short of it through the existing footprint rule. A pilot sees an aircraft being pushed (beacon, tug, moving back along its lane) and holds off. The ramp's own movements skip it, as they skip every body the reservations hold. Code: traffic.ts (`pushBodyOf`, header "Giving way to a pushback"); footprint.ts (`sweptShape`, `sweptStretches`, `shapeOf`; footprints every 0.5 m, a convex hull per 20 m stretch).
+  - **Why:** traffic planned against where a pushed body was, and the push moved into it. The push leg has no see-and-avoid, and the reservations check ground bodies only at grant time.
+    - **A1** (0.75 seed 5): the fine scan showed nothing ahead of JBU3243 ever touched ANA5193's current body. It's not the sampling hole.
+  - **Reproduced on an empty KJFK, red without the rule, green with it** (traffic.test.ts):
+    - A1: JBU3243 at 10.25 m/s, 27 s into the push;
+    - S/SA at +60 s: at HEAD, each waiting for the other;
+    - S/SA at +70 s: at HEAD, a collision;
+    - A10 at +0 s: at HEAD, a collision.
+    - The isolated scenarios used the soak's own push plans (A1 out by A1; S/SA out by T swinging into g1011515875; A10 out by G).
+  - **A deviation from the approved plan:** its rules 1 (a generalised `arrivalBound`) and 3 (no push started in front of traffic too close to stop) **weren't built**. Every reproduction passes with this rule alone, including taxiers released up to 30 s before the push starts. The sweep decides whether they're needed.
+  - **Performance:** first built every tick, the swept area made ramp.test.ts's T1 spawn run 33 times slower (0.2 s to 7.4 s). It's now built once per push and trimmed as it goes: 0.34 s.
+  - **Found, not fixed (F3 family):** released 24–30 s before FIN4186's push, IBE4347 got in first and was parked at g1011515875, the stand FIN4186's plan swings into, and FIN4186 never pushed in 20 min. Theory, unverified: ramp allowed the gate because FIN4186 has another open plan, but `startPushback` keeps its first plan unless an arrival is bound for its exit.
 
 ## Next Up
 
 - **First, Q:** whether the exit cue reads at whole-airport zoom.
-- **Then the fixes cycle (1.14), each test-first, then re-sweep at 0.75 (the gate: 0 sim faults):**
-  - **F2:** ramp pushbacks against ground traffic. Now two collisions across the sweeps (S/SA, A1) and a stall (A10). Hold a push whose path sweeps an entrance a ground arrival is cleared to; a push stops for a body in its way. See-and-avoid also assumes a body ahead never moves back, which a pushback breaks.
-  - **F3:** a departure placed at a gate a parked neighbour blocks, plus a harness bound on ready-to-push.
-  - **F4:** the bot re-routes on "no gate".
-  - **Diagnose:** the EA gridlock (0.75 seed 1), AMX1950 idle (seed 4), JAL8847 under ramp (seed 9), the stuck `ground/arrived` arrivals.
+- **Then, 1.14:** diagnose before fixing. The failure count at 0.75 has stayed at 8 for two cycles (memory: step back when rounds don't converge). Classify each remaining case as sim (controller), sim (a realistic pilot rule), the player's or bot's, or map and data:
+  - the 3 ground gridlocks (A/U, MC/N/P, J/Z);
+  - the stuck arrivals (seeds 1, 5, 7, 9);
+  - AMX1950 idle (seed 4);
+  - the F3-family pair: departures placed at blocked gates; a departure that keeps a plan whose swing stand an arrival took (the S/SA early-release case);
+  - F4 (the bot doesn't re-route on "no gate").
+
+  Then decide with Q which to fix.
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

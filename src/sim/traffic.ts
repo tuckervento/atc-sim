@@ -60,8 +60,15 @@
 //   (reservations.ts): they keep it apart already, and promise see-and-avoid never stops one
 //   short of what they hold.
 //   - Two movements the reservations hold aren't stopped this way for each other, as above.
+// - Giving way to a pushback (F2, 1.14; Q, 2026-11-21: what a pilot can see): an aircraft being
+//   pushed back counts, besides its body, as the ground it has still to sweep back to where its
+//   push stops (footprint.ts, sweptShape). A pilot sees it moving back (beacon, tug) along its
+//   lane and holds off until it's done. Without it, traffic passing a push planned against where
+//   the pushed body was, and the push moved into it (0.75 seed 5, ANA5193 and JBU3243 at A1).
+//   The ramp's own movements skip it, as they skip every body the reservations hold.
 // It plans to stop there at the planned braking rate. A body ahead never moves back (no
-// reversing), so planning against where it is now is safe.
+// reversing), except a pushback, which the rule above covers, so planning against where it is
+// now is safe.
 //
 // Not handled:
 // - Right of way, give-way, and gridlock resolution (two aircraft each waiting for the other).
@@ -75,7 +82,7 @@
 import { edgesAt, type AirportIndex } from '../airport/graph.ts';
 import type { EdgeId, NodeId, Point } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
-import { footprintOf, polygonsOverlap, type FootprintShape } from './footprint.ts';
+import { footprintOf, polygonsOverlap, shapeOf, sweptStretches, type FootprintShape } from './footprint.ts';
 import { bodySpans } from './occupancy.ts';
 import { nextStop } from './stops.ts';
 import { placeOf, pointOf, type Track } from './track.ts';
@@ -164,6 +171,8 @@ export function occupancyOf(sim: Sim): Occupancy {
     // On final or after takeoff: no one's traffic (world.ts).
     if (ac.airborne) continue;
     bodies.push(bodyOf(ac));
+    const push = pushBodyOf(sim, ac);
+    if (push) bodies.push(push);
     const { nodes, edges, nodeAt } = ac.track;
     const spans = bodySpans(ac);
     if (spans.length === 0) {
@@ -222,6 +231,33 @@ function approachesOf(sim: Sim, ac: Aircraft): [NodeId, Approach][] {
  * never changed in place, so the track object and `s` identify the place.
  */
 const bodyCache = new WeakMap<Aircraft, { track: Track; s: number; body: Body }>();
+
+/**
+ * Each push's swept stretches, built once when it's first seen pushing (its track and where it
+ * stops don't change), then trimmed as it goes: building them every tick made the sim 33 times
+ * slower (ramp.test.ts's T1 spawn run: 0.2 s, then 7.4 s).
+ */
+const pushCache = new WeakMap<Aircraft, { track: Track; pushTo: number; stretches: { near: number; far: number; hull: Point[] }[] }>();
+
+/**
+ * An aircraft pushing back: the ground its body has still to sweep, back to where the push stops
+ * (the header's "Giving way to a pushback"), in stretches of up to SWEPT_STRETCH_M, the first one
+ * whole while the nose is in it. null for anything else.
+ */
+function pushBodyOf(sim: Sim, ac: Aircraft): Body | null {
+  if (ac.status !== 'pushing-back') return null;
+  let cached = pushCache.get(ac);
+  if (!cached || cached.track !== ac.track) {
+    const r = sim.world.ramp.aircraft.find((x) => x.callsign === ac.callsign);
+    if (r?.pushTo === null || r?.pushTo === undefined) throw new Error(`${ac.callsign}: pushing back with nowhere to stop`);
+    cached = { track: ac.track, pushTo: r.pushTo, stretches: sweptStretches(ac, ac.s, r.pushTo) };
+    pushCache.set(ac, cached);
+  }
+  // A push runs back along its track (s falling): a stretch is still ahead while its far end is.
+  const ahead = cached.stretches.filter((x) => Math.min(x.near, x.far) < ac.s || x.far === cached.pushTo);
+  const shape = shapeOf(ahead.map((x) => x.hull));
+  return { callsign: ac.callsign, shape, box: boxOf(shape) };
+}
 
 function bodyOf(ac: Aircraft): Body {
   const cached = bodyCache.get(ac);
