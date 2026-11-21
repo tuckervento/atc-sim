@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-21 (1.14 paused for decisions: handoff)_
+_Last updated: 2026-11-21 (1.14: Q's decisions, the pilot-rule audit and the load sweep)_
 
 ## Snapshot
 
@@ -13,7 +13,7 @@ _Last updated: 2026-11-21 (1.14 paused for decisions: handoff)_
 
 **Live loop:** 2.2 s median end to end. The PRD's v1 target is now ≤ 2.0 s, with 1.0 s long-term.
 
-Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: two T7 stands can't take a B777-300ER until their data is fixed by hand (Deviations, 2026-11-16, "1.13b").
+Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the peak (~61/h), with pilot rules 1–5 and no wedge clearance or exit guards. Keeping an arrival's way out clear is the player's job, with a map cue for its exit (`investigations/1.14-rules-and-load.md`, "Decided"). Open from 1.13b: two T7 stands can't take a B777-300ER until their data is fixed by hand (Deviations, 2026-11-16, "1.13b").
 
 ## Completed
 
@@ -310,7 +310,21 @@ Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: tw
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests: **paused for decisions (Q, 2026-11-21)**. Read `investigations/1.14-soak.md` first: the state, why the soak isn't converging, what it found (real sim bugs, map and data, the bot's own routing), Q's questions and the decisions they lead to.
+- 1.14 — Scoring-path and soak tests: **picks made (Q, 2026-11-21); next, the rule changes** (Next Up). Q decided the approach (Deviations, "2026-11-21, 1.14 decisions") and, after this cycle's sweep, the rules, the load bar (0.75) and the exit cue ("2026-11-21, 1.14 picks"). This cycle measured and diagnosed, and changed no sim behaviour. Read `investigations/1.14-rules-and-load.md`, then `investigations/1.14-soak.md`.
+  - **Done this cycle, verified by me:**
+    - **Pilot-rule audit against Q's test** (part 1). Five rules realistic, the wedge clearance borderline, the exit guards failing. Each claim cites the code.
+    - **`npm run soak-sweep`** (`tools/soak-sweep.ts`). It reproduced the 2026-11-20 soak seed for seed at load 1.
+    - **The sweep, 3 loads × 10 seeds × 3 h.**
+      - Load 0.5 (~40/h, about the app's rate): 6 of 10 clean, 4 failures in 24.5 sim hours.
+      - Load 0.75: 1 of 10 clean, including a collision.
+      - Load 1: 0 of 10.
+      - Runway throughput kept up at every load.
+    - **Five diagnoses** (part 2):
+      - F1, a B/MB/P gridlock: 4 of the 5 ground gridlocks, at every load, and Q's manual seed-123456789 junction.
+      - F2, a ramp pushback sweeping an entrance a ground arrival is cleared to: a stall at 0.5, the collision at 0.75.
+      - F3, a departure placed at a gate a parked neighbour blocks, ready for 88 min, which the harness doesn't see.
+      - F4, the bot not re-routing on "no gate".
+    - `npm run typecheck` exit 0; `npm test` 550/550 after the change.
   - **Committed and green** (a122153, `npm test` 550 of 550): the bot, the harness, the scoring-path test, the soak setup, the sim fixes and the pads.
   - **Not met:** the soak acceptance; at the last full run all 10 seeds failed (lost 0, unauthorized crossings 0).
   - **Not applied:** `investigations/1.14-soak-wip.patch`, against a122153 (the file is committed; its changes aren't in the code): the exact footprint sweep (a real collision fix), a partly done "inside the path goes first" rule, and unreported changes to the bot's flows. Unverified past 548 of 551.
@@ -1114,8 +1128,37 @@ Next: 1.14, the last Phase 1 task, soaking at 1.14a's split. Open from 1.13b: tw
   - **The soak's time target is now about 10 min** (Q), not 5.
   - **Open:** the soak's failures (see In Progress); 31R crossing waits of 5–10 min on every seed, so tower will open gaps (Q); TEST's dead-end holding areas; the Zulu-to-31L path (Next Up).
 
+- 2026-11-21 — **1.14 decisions (Q)**, after the handoff (`investigations/1.14-soak.md`, "Decided"):
+  1. **Pilots handle merges only if it's realistic:** "if this requires the pilots to have advanced knowledge about where everyone else is then it should be 'pilots only obey and stop'". Such a jam is the player's.
+  2. **Load:** measure, then pick.
+  3. **The soak gates on sim faults only**, at the chosen load. **A deviation from PLAN 1.14's acceptance**, which reads "0 lost or stuck aircraft, 0 collisions and 0 gridlocks" at the peak. The load and the rule set are still to be picked.
+  4. **The work-in-progress patch is set aside**, so the exact footprint sweep isn't applied and the B/Q sampling hole stays open. The patch file stays committed.
+  - **Also decided, by me (a [Builder] call):** `tools/soak-sweep.ts`, a new dev tool (`npm run soak-sweep`). It runs the soak's own `runSession` at a scaled PEAK across seeds in child processes. No sim, runner or test file was changed. Its full-peak row reproduces the 2026-11-20 soak seed for seed.
+  - **A correction during the audit:** the converging rule counts tower's movers only within 300 m of the junction (`traffic.ts:317`), not from tower's decision point as my plan first said. And F1's stop came from rules 4 and 5, not the exit guards, as I had guessed from the identical stop points.
+- 2026-11-21 — **1.14 picks (Q), after the sweep** (`investigations/1.14-rules-and-load.md`, "Decided"):
+  - **Pilot rules 1–5 stay** (in line, occupied node, footprints, box kept clear, converging). **Rule 6 goes** (the wedge clearance, `outOfTheirWay`). **Rule 7 goes** (the exit guards, `exit-guards.ts`).
+  - **Keeping an arrival's way out clear becomes the player's job**, with a visual cue on the map of the exit an incoming arrival will use. It lands in the same change that drops the guards (Q). **A deviation: a UI item added to 1.14's scope.**
+  - **1.14 gates at 0.75 of the peak** (~61/h): 0 sim faults there. A deviation from PLAN 1.14's "0 … at the peak".
+  - **Controllers (tower, ramp) may know everything**: confirmed.
+  - **The bot reads the sim's state** ("so that we can make it an effective player"), with no natural mistakes. It may read tower's committed exit.
+  - **Effects to handle next cycle:**
+    - The tests that encode rules 6 and 7 get replaced by tests of the new behaviour: `traffic.test.ts:160` (B/Q) and the guard tests in `tower.test.ts` (from line 570).
+    - `roomBeforeGuards` (tower's crossing approval) goes with the guards.
+    - Tower's own `leadOffClear` check at commit stays (a controller's).
+    - F1's fix becomes tower's rollout: it ends with the arrival's body clear of the taxiway it crosses.
+
 ## Next Up
 
-- Decide, before more 1.14 work (`investigations/1.14-soak.md`, "The questions to settle first"): how much pilots resolve on their own against the player; what load v1 must be reliable at; then the approach (a sturdier ground-traffic model, keep patching, or change 1.14's bar); and what to do with the work-in-progress patch.
+- **1.14, next cycles** (Q's picks are in; Deviations, "2026-11-21, 1.14 picks"). Probably more than one cycle. Suggested order: the rule changes first, since they change every failure downstream.
+  1. **Drop rules 6 and 7**, and do the rest of this change together:
+     - the bot keeps a committed arrival's way out clear, reading tower's exit;
+     - the map cue showing each incoming arrival's exit, checked in Chrome;
+     - the guard and wedge tests replaced.
+  2. **The fixes, each test-first:**
+     - F2: ramp holds a push that sweeps an entrance a ground arrival is cleared to, and a push stops for a body in its way. It includes the collision at 0.75.
+     - F1: tower's rollout ends clear of the taxiway it crosses.
+     - F3: a departure goes only to a gate it can leave, plus a harness bound on ready-to-push time.
+     - F4: the bot re-routes on "no gate".
+  3. **Re-sweep at 0.5 and 0.75** (`npm run soak-sweep`), diagnose what's left at 0.75 (the gate), and repeat until 0 sim faults there. Then turn the soak's own pass/fail into "0 sim faults at 0.75", with the failure sorting.
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

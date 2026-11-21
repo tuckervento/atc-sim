@@ -1,0 +1,179 @@
+// The soak at several loads (PLAN 1.14; Q, 2026-11-21: "measure, then pick" the load v1 must be
+// reliable at): `npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10`.
+//
+// Each run is src/web/soak/run.ts's `runSession`, as `npm run test:soak` runs it: KJFK with the
+// bot's flows (KJFK_FLOWS), at the soak's PEAK (src/web/soak/traffic.ts) times the load, for
+// `--minutes` of sim time (default the soak's 180), stopping at its first failure. One child
+// process per run (this file with `--one`), `--jobs` at a time. Prints a line per run as it ends,
+// then a table; `--out <file>` also writes every run as a JSON line.
+//
+// Each failure is sorted by what its cause alone settles (`sortOf`): a collision or a gridlock
+// with tower's or ramp's aircraft in it is the sim's; a ground-only gridlock, a stuck or lost
+// aircraft needs a look; the bot throwing is the bot's (or, for "no gate and no free holding
+// area", capacity). It's a first pass, not a diagnosis.
+//
+// Exit codes: 0 = every run ran (its failures are results), 1 = a run crashed, 2 = usage.
+
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { loadAirport } from '../src/airport/load.ts';
+import type { SessionEndCause } from '../src/sim/world.ts';
+import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
+import { runSession } from '../src/web/soak/run.ts';
+import { PEAK, type SoakRates } from '../src/web/soak/traffic.ts';
+
+const SELF = fileURLToPath(import.meta.url);
+const DATA_DIR = new URL('../data/airports/', import.meta.url);
+const SOAK_MINUTES = 180;
+/** As soak.ts's FILL_MIN: departures take about 16 min to fill the way from gate to runway. */
+const FILL_MIN = 20;
+
+/** One run's record (the child's JSON line). */
+interface Run {
+  load: number;
+  seed: number;
+  minutesAsked: number;
+  minutes: number;
+  failure: string | null;
+  cause: SessionEndCause | null;
+  sort: string;
+  counts: Record<string, number>;
+  stuck: { callsign: string; bound: string; since: number; tick: number; state: string }[];
+  jammed: number;
+  tookOffBy: Record<string, number>;
+  landedBy: Record<string, number>;
+  goArounds: number;
+  /** Takeoffs an hour after the first FILL_MIN; null if the run was no longer than that. */
+  steadyTakeoffsPerHour: number | null;
+  maxCrossingWaitS: Record<string, number>;
+  bot: { opposingHolds: number; reroutes: number; holdingUses: number };
+  wallS: number;
+}
+
+function scaled(rates: SoakRates, load: number): SoakRates {
+  const arrivalsPerHour = Object.fromEntries(Object.entries(rates.arrivalsPerHour).map(([end, n]) => [end, n * load]));
+  return { arrivalsPerHour, departuresPerHour: rates.departuresPerHour * load };
+}
+
+/** A first pass at whose a failure is, from its cause alone (the header). */
+function sortOf(failure: string | null, cause: SessionEndCause | null): string {
+  if (failure === null) return 'none';
+  if (cause?.kind === 'collision') return 'sim: collision';
+  if (cause?.kind === 'gridlock') return cause.aircraft.some((a) => a.controller !== 'ground') ? 'sim: gridlock with tower or ramp' : 'look: ground gridlock';
+  if (failure.startsWith('bot:')) return failure.includes('no gate and no free holding area') ? 'bot or capacity: no gate, no holding area' : 'bot';
+  if (failure.startsWith('unauthorized crossing')) return 'bot: unauthorized crossing';
+  if (failure.startsWith('lost:')) return 'look: lost';
+  const stuck = /^stuck: [^,]+, ([^,]+), /.exec(failure);
+  if (stuck) return `look: stuck (${stuck[1]})`;
+  return 'look';
+}
+
+function runOne(load: number, seed: number, minutes: number): Run {
+  const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
+  const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
+  const r = runSession({ airport, seed, minutes, rates: scaled(PEAK, load), flows: KJFK_FLOWS });
+  const cause = r.session.state === 'ended' ? r.session.cause : null;
+  const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
+  const steady = r.minutes <= FILL_MIN ? null : (takeoffTicks.filter((t) => t >= FILL_MIN * 600).length / (r.minutes - FILL_MIN)) * 60;
+  return {
+    load,
+    seed,
+    minutesAsked: minutes,
+    minutes: r.minutes,
+    failure: r.failure,
+    cause,
+    sort: sortOf(r.failure, cause),
+    counts: r.report.counts,
+    stuck: r.report.stuck,
+    jammed: r.report.jammed.length,
+    tookOffBy: r.tookOffBy,
+    landedBy: r.landedBy,
+    goArounds: r.goArounds,
+    steadyTakeoffsPerHour: steady,
+    maxCrossingWaitS: Object.fromEntries(Object.entries(r.crossingWaitsS).map(([d, xs]) => [d, Math.max(...xs)])),
+    bot: { opposingHolds: r.bot.opposingHolds, reroutes: r.bot.reroutes, holdingUses: r.bot.holdingUses },
+    wallS: r.wallS,
+  };
+}
+
+function line(r: Run): string {
+  const took = `took off 31L ${r.tookOffBy['31L'] ?? 0} / 31R ${r.tookOffBy['31R'] ?? 0}`;
+  const steady = r.steadyTakeoffsPerHour === null ? '' : ` (${r.steadyTakeoffsPerHour.toFixed(1)}/h after ${FILL_MIN} min)`;
+  return `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}; [${r.sort}] ${r.failure ?? 'no failure'}; wall ${r.wallS.toFixed(0)} s`;
+}
+
+function child(load: number, seed: number, minutes: number): Promise<Run> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [SELF, '--one', String(load), String(seed), String(minutes)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d: Buffer) => (out += d.toString()));
+    p.stderr.on('data', (d: Buffer) => (err += d.toString()));
+    p.on('close', (code) => {
+      const last = out.trim().split('\n').at(-1);
+      if (code !== 0 || last === undefined || last === '') return reject(new Error(`load ${load} seed ${seed}: exit ${code}\n${err.trim()}`));
+      resolve(JSON.parse(last) as Run);
+    });
+  });
+}
+
+function parseSeeds(s: string): number[] {
+  const range = /^(\d+)-(\d+)$/.exec(s);
+  if (range) {
+    const [a, b] = [Number(range[1]), Number(range[2])];
+    if (!(a <= b)) throw new Error(`--seeds: expected a range low-high, got '${s}'`);
+    return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  }
+  const seeds = s.split(',').map(Number);
+  if (seeds.some((n) => !Number.isInteger(n))) throw new Error(`--seeds: expected integers (e.g. 1-10 or 1,4,7), got '${s}'`);
+  return seeds;
+}
+
+async function main(args: string[]): Promise<number> {
+  if (args[0] === '--one') {
+    const [load, seed, minutes] = args.slice(1).map(Number);
+    if (load === undefined || seed === undefined || minutes === undefined) throw new Error('--one: expected <load> <seed> <minutes>');
+    process.stdout.write(`${JSON.stringify(runOne(load, seed, minutes))}\n`);
+    return 0;
+  }
+  const opts = new Map<string, string>();
+  for (let i = 0; i < args.length; i += 2) {
+    const [k, v] = [args[i], args[i + 1]];
+    if (k === undefined || !k.startsWith('--') || v === undefined) {
+      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl]');
+      return 2;
+    }
+    opts.set(k.slice(2), v);
+  }
+  const loads = (opts.get('loads') ?? '1').split(',').map(Number);
+  if (loads.some((x) => !(x > 0))) throw new Error(`--loads: expected positive numbers, got '${opts.get('loads')}'`);
+  const seeds = parseSeeds(opts.get('seeds') ?? '1-10');
+  const minutes = Number(opts.get('minutes') ?? SOAK_MINUTES);
+  const jobs = Number(opts.get('jobs') ?? Math.max(1, cpus().length - 1));
+  const queue = loads.flatMap((load) => seeds.map((seed) => ({ load, seed })));
+  const runs: Run[] = [];
+  let crashed = 0;
+  const worker = async () => {
+    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+      try {
+        const r = await child(next.load, next.seed, minutes);
+        runs.push(r);
+        console.info(line(r));
+      } catch (e) {
+        crashed += 1;
+        console.error(e instanceof Error ? e.message : String(e));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, worker));
+  runs.sort((a, b) => a.load - b.load || a.seed - b.seed);
+  const out = opts.get('out');
+  if (out !== undefined) writeFileSync(out, runs.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  console.info('\nload | seed | minutes | sort | failure');
+  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.failure ?? ''}`);
+  return crashed === 0 ? 0 : 1;
+}
+
+process.exitCode = await main(process.argv.slice(2));
