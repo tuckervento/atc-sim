@@ -485,9 +485,68 @@ describe("gates an arrival can be given (gatesFor, the ramp's own test)", () => 
   it("leaves out a gate whose way in can't get past an aircraft parked for good: an A388 at g632238191 (KJFK)", () => {
     expect(gatesFor(arrival('A388'), 'EVA1')).not.toContain('g632238190');
   });
+
+  it("leaves out a gate where the arrival, parked, would block an occupied gate's every way out: a B77W at g974788090 across TA's way out for the B77Ws at g1011515857 and g1011515859 (1.14, soak seed 1, CPA4523) (KJFK)", () => {
+    const empty = createSim(KJFK, { seed: 1 });
+    addAircraft(empty, { callsign: 'CPA1', type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+    expect(gatesFor(empty, 'CPA1')).toContain('g974788090');
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'AAL1', type: 'B77W', at: { kind: 'gate', gate: 'g1011515857' } });
+    addAircraft(sim, { callsign: 'QTR1', type: 'B77W', at: { kind: 'gate', gate: 'g1011515859' } });
+    addAircraft(sim, { callsign: 'CPA1', type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+    expect(gatesFor(sim, 'CPA1')).not.toContain('g974788090');
+  });
+
+  it("protects only neighbours that will push back: parked arrivals towed, or with no turnaround, don't keep g974788090 from a B77W; ones that will depart do (1.14, Q: only those that will push back) (KJFK)", () => {
+    const withNeighbours = (then: 'depart' | 'tow' | null) => {
+      const sim = createSim(KJFK, { seed: 1 });
+      for (const [callsign, gate] of [['AAL1', 'g1011515857'], ['QTR1', 'g1011515859']] as const) {
+        addAircraft(sim, { callsign, type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'gate', gate } });
+        const r = sim.world.ramp.aircraft.find((x) => x.callsign === callsign);
+        if (!r) throw new Error(`no ramp record for ${callsign}`);
+        r.turnaround = then === null ? null : { tick: sim.world.tick + 36_000, then };
+      }
+      addAircraft(sim, { callsign: 'CPA1', type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+      return gatesFor(sim, 'CPA1');
+    };
+    expect(withNeighbours(null)).toContain('g974788090');
+    expect(withNeighbours('tow')).toContain('g974788090');
+    expect(withNeighbours('depart')).not.toContain('g974788090');
+  });
+
+  it("from one entrance: a B77W for T8 reaches one gate from S (the north pier's north face), and none once that's taken, but some from NC (1.14, C3 seed 3, BAW3934) (KJFK)", () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'BAW1', type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+    expect(gatesFor(sim, 'BAW1', 'rhS')).toEqual(['g1011515879']);
+    addAircraft(sim, { callsign: 'PRK1', type: 'B77W', role: 'arrival', at: { kind: 'gate', gate: 'g1011515879' } });
+    const any = gatesFor(sim, 'BAW1');
+    expect(gatesFor(sim, 'BAW1', 'rhS')).toEqual([]);
+    const nc = gatesFor(sim, 'BAW1', 'rhNC');
+    expect(nc.length).toBeGreaterThan(0);
+    expect(any).toEqual(expect.arrayContaining(nc));
+  });
 });
 
 describe('departures', () => {
+  it("don't push out by an entrance an arrival is cleared to: wait at the gate until it's gone in, and both finish (1.14, C3 seed 1 at T5's F) (KJFK)", () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'JBU1603', type: 'A320', at: { kind: 'gate', gate: 'g1010408643' } });
+    // 723 m up A from A/F, cleared in by F, the one way out for T5's A320s on that lane.
+    addAircraft(sim, { callsign: 'JBU2739', type: 'A320', role: 'arrival', airline: 'JBU', terminal: 'T5', at: { kind: 'node', node: 'n45369035', arrivedVia: 'w1356437398-n45369035-n46582682' } });
+    transmit(sim, 'JBU2739 taxi ramp via A F, monitor ramp');
+    const events: SimEvent[] = [];
+    for (let t = 0; t < 15 * 60 * 10; t++) {
+      step(sim, 1);
+      events.push(...drainEvents(sim));
+      if (events.some((e) => e.type === 'check-in') && events.some((e) => e.type === 'arrived-at-gate')) break;
+    }
+    const tickOf = (type: string, callsign: string) => events.find((e) => e.type === type && e.callsign === callsign)?.tick ?? Infinity;
+    expect(sim.world.session).toEqual({ state: 'running' });
+    expect(tickOf('arrived-at-gate', 'JBU2739')).toBeLessThan(Infinity);
+    expect(tickOf('check-in', 'JBU1603')).toBeLessThan(Infinity);
+    expect(tickOf('pushback', 'JBU1603')).toBeGreaterThan(tickOf('ramp-accepted', 'JBU2739'));
+  });
+
   it("go out an exit marked for arrivals when no other serves them (Q's run: every entrance accessible by all)", () => {
     const arrivalsOnly = indexAirport(
       loadAirport(testAirport, { formatVersion: 1, airport: 'TEST', rampHandoffs: { patch: [{ id: 'rh7', use: 'arrivals' }, { id: 'rhTB', use: 'arrivals' }] } }),

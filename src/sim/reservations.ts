@@ -668,9 +668,19 @@ export function parkedConflict(sim: Sim, spec: ParkedSpec): string | null {
   return tryParked(sim, spec).blocker;
 }
 
-function tryParked(sim: Sim, spec: ParkedSpec): { rec: MovementRecord; blocker: string | null } {
-  const state = sim.world.reservations;
-  const rec: MovementRecord = {
+/**
+ * Whether an aircraft parked as `parked` would be in `spec`'s way anywhere along it (a footprint
+ * conflict or a see-and-avoid stop): a movement that could never get past it while it stays
+ * there. Hypothetical on both sides: neither need be held. It changes nothing (1.14: ramp keeps
+ * other gates' ways out, ramp.ts acceptableGates).
+ */
+export function parkedBlocksWay(sim: Sim, parked: ParkedSpec, spec: MovementSpec): boolean {
+  return pairTable(sim, newRecord(spec), parkedRecord(parked)).conflicts.some((js) => js.length > 0);
+}
+
+/** The record holding `spec`'s parked place, done and staying. */
+function parkedRecord(spec: ParkedSpec): MovementRecord {
+  return {
     id: spec.id,
     lengthM: spec.lengthM,
     wingspanM: spec.wingspanM,
@@ -683,6 +693,11 @@ function tryParked(sim: Sim, spec: ParkedSpec): { rec: MovementRecord; blocker: 
     done: true,
     waitingFor: null,
   };
+}
+
+function tryParked(sim: Sim, spec: ParkedSpec): { rec: MovementRecord; blocker: string | null } {
+  const state = sim.world.reservations;
+  const rec = parkedRecord(spec);
   const others = state.movements.filter((m) => m.id !== spec.id);
   for (const o of others) if ((pairTable(sim, rec, o).conflicts[0] ?? []).some((b) => b >= o.lo && b < o.hi)) return { rec, blocker: o.id };
   if (!isSafe(sim, [...others, rec])) {

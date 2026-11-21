@@ -41,6 +41,12 @@
 // - Not yielded to: arrivals taken in after the departure was ready (so it's held only until a
 //   known few have passed, never starved by a stream of later ones), and arrivals waiting at an
 //   entrance, still ground's.
+// - Nor does a departure push out by an entrance a ground arrival is cleared to, on its way or
+//   waiting there (1.14, C3 seed 1: at T5's F, a "both" entrance, an arrival waiting to be taken
+//   in and a departure taxiing out to it blocked each other, and neither can back out). It takes
+//   another of its plans that leaves by another entrance, if one's stand to swing into is free;
+//   else it waits at its gate until the arrival has gone in. At any entrance, since every one
+//   takes both (Q, 1.13b).
 //
 // Which gates it uses. A gate takes a type if:
 // - its stand fits: the tail, parked, farther from the lane junction than its half-span
@@ -143,7 +149,7 @@ import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '
 import type { Edge, EdgeId, Gate, GateId, NodeId, Point, RampHandoff, RampHandoffId, TerminalId } from '../airport/types.ts';
 import { AIRCRAFT_TYPES, isAircraftType, type AircraftTypeCode } from './aircraft-types.ts';
 import { DECEL_MPS2, KNOT_MPS, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S } from './movement.ts';
-import { admit, dropMovement, finishMovement, holdsEnd, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type ParkedSpec } from './reservations.ts';
+import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type ParkedSpec } from './reservations.ts';
 import { createRng, nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
@@ -274,6 +280,8 @@ export interface RampSetup {
   readonly waysIn: WeakMap<RampAircraft, { track: Track; s: number }>;
   /** canDepartFrom's answers, by `<terminal>|<type>`. */
   readonly canDepart: Map<string, boolean>;
+  /** Whether a plan's way out is blocked by an aircraft parked at another gate, by `<gate>|<type>|<plan>|<parked gate>|<parked type>` (keepsWaysOut). */
+  readonly waysOutBlocked: Map<string, boolean>;
   /** How parked arrivals turn around. null: they don't (RampOptions.turnaround false). */
   readonly turnaround: Turnaround | null;
 }
@@ -295,7 +303,7 @@ export function rampSetup(index: AirportIndex, options: RampOptions): RampSetup 
   }
   const handoffNodes = new Set(index.airport.rampHandoffs.map((h) => h.node));
   const turnaround = turnaroundOf(options.turnaround);
-  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans: new Map(), arrivalWays: new Map(), streams, departureTracks: new Map(), waysIn: new WeakMap(), canDepart: new Map(), turnaround };
+  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans: new Map(), arrivalWays: new Map(), streams, departureTracks: new Map(), waysIn: new WeakMap(), canDepart: new Map(), waysOutBlocked: new Map(), turnaround };
 }
 
 /** The turnaround settings, defaults filled in, or null for off. Throws for a span or share that makes no sense. */
@@ -880,7 +888,8 @@ function trailOf(ac: Aircraft, i: number): { nodes: NodeId[]; edges: EdgeId[] } 
  * The gates `ac` could be given at `terminal`, coming in with its body along `trail` (which ends
  * at the entrance, arrived along `arrived`): free, it fits and can leave again, reachable over ramp
  * lanes, its way in clear of everything parked for good (it could never get past that; seed 666,
- * EVA1126), and its parked footprint clear. The ramp's own test, for assignGate and gatesFor.
+ * EVA1126), its parked footprint clear, and, parked there, it leaves every occupied gate a way out
+ * (keepsWaysOut). The ramp's own test, for assignGate and gatesFor.
  */
 function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge): Gate[] {
   return sim.index.airport.gates.filter((g) => {
@@ -889,17 +898,76 @@ function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { 
     if (wayIn === null) return false;
     const leg: Leg = { nodes: wayIn.track.nodes, edges: wayIn.track.edges, from: wayIn.s, to: wayIn.track.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(ac.cruiseMps) };
     if (parkedInTheWay(sim, { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs: [leg], stays: true }, [gateHoldId(ac.callsign)]) !== null) return false;
-    return parkedConflict(sim, parkedAt(sim, gateHoldId(ac.callsign), g.id, ac.type)) === null;
+    if (parkedConflict(sim, parkedAt(sim, gateHoldId(ac.callsign), g.id, ac.type)) !== null) return false;
+    return keepsWaysOut(sim, g.id, ac.type);
   });
 }
 
 /**
- * The gates the ramp could give arrival `callsign` now, from any ramp entrance serving its
- * terminal (Q, 2026-11-16: "any entrance serving the terminal is fine"), by the ramp's own test
- * (acceptableGates); or, once it has one, that gate. Sorted. Empty for a departure, or with no
- * terminal.
+ * Whether a `type` parked at `gateId` leaves every gate whose aircraft will push back under power
+ * (willPushBack) at least one way out: a pushback plan, not swinging into `gateId`, whose push and
+ * taxi-out it isn't in the way of (reservations' parkedBlocksWay). Others aren't protected: an
+ * empty gate (an arrival later assigned to one whose way in this blocks is refused by the way-in
+ * test above), or one whose aircraft will be towed (Q, 2026-11-20: only those that will push back). Q, 2026-11-19 (1.14 soak seed 1: a B77W parked at g974788090 held
+ * T8's TA way out shut for the B77Ws at g1011515857 and g1011515859 until it was towed). Cached
+ * by gate, type and plan: the geometry never changes.
  */
-export function gatesFor(sim: Sim, callsign: string): GateId[] {
+function keepsWaysOut(sim: Sim, gateId: GateId, type: AircraftTypeCode): boolean {
+  const parked = parkedAt(sim, `${gateId} parked`, gateId, type);
+  for (const r of sim.world.ramp.aircraft) {
+    if (r.gate === gateId || !willPushBack(sim, r)) continue;
+    const other = aircraftOf(sim, r.callsign);
+    const plans = departurePlansFor(sim, r.gate, other.type);
+    if ('unable' in plans) continue;
+    const open = plans.some((p, i) => {
+      if (p.swing === gateId) return false;
+      const key = `${r.gate}|${other.type}|${i}|${gateId}|${type}`;
+      let blocked = sim.ramp.waysOutBlocked.get(key);
+      if (blocked === undefined) {
+        const { plan, push, out } = departureTracks(sim, r.gate, other.type, i);
+        const legs: Leg[] = [
+          { nodes: push.nodes, edges: push.edges, from: push.lengthM, to: plan.pushTo, seeAndAvoid: false, lookaheadM: PUSH_LOOKAHEAD_M },
+          { nodes: out.nodes, edges: out.edges, from: plan.pushTo, to: out.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(other.cruiseMps) },
+        ];
+        blocked = parkedBlocksWay(sim, parked, { id: r.callsign, lengthM: other.lengthM, wingspanM: other.wingspanM, legs, stays: false });
+        sim.ramp.waysOutBlocked.set(key, blocked);
+      }
+      return !blocked;
+    });
+    if (!open) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether the aircraft holding `r`'s gate will leave it under power, so needs a way out: a
+ * departure at its gate (boarding or ready), a parked arrival whose turnaround is to depart, or an
+ * arrival on its way to the gate while turnarounds can depart (it hasn't drawn one yet). Not a
+ * towed arrival, nor one parked for good (added parked, or with turnarounds off).
+ */
+function willPushBack(sim: Sim, r: RampAircraft): boolean {
+  switch (r.phase) {
+    case 'at-gate':
+    case 'ready':
+      return true;
+    case 'parked':
+      return r.turnaround?.then === 'depart';
+    case 'called':
+    case 'taxi-in':
+      return sim.ramp.turnaround !== null && sim.ramp.turnaround.departShare > 0;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The gates the ramp could give arrival `callsign` now, from any ramp entrance serving its
+ * terminal (Q, 2026-11-16: "any entrance serving the terminal is fine"), or only from
+ * `rampHandoff` if given (1.14: T8's S reaches no B77W stand, though NC does), by the ramp's own
+ * test (acceptableGates); or, once it has one, that gate. Sorted. Empty for a departure, or with
+ * no terminal.
+ */
+export function gatesFor(sim: Sim, callsign: string, rampHandoff?: RampHandoffId): GateId[] {
   const ac = aircraftOf(sim, callsign);
   if (ac.role !== 'arrival') return [];
   const own = sim.world.ramp.aircraft.find((r) => r.callsign === callsign);
@@ -909,6 +977,7 @@ export function gatesFor(sim: Sim, callsign: string): GateId[] {
   const found = new Set<GateId>();
   for (const h of sim.index.airport.rampHandoffs) {
     if (h.terminals !== undefined && !h.terminals.includes(terminal.id)) continue;
+    if (rampHandoff !== undefined && h.id !== rampHandoff) continue;
     // Arriving from the taxiway side, along the entrance's stub.
     for (const stub of edgesAt(sim.index, h.node)) {
       if (stub.kind !== 'taxiway') continue;
@@ -1008,9 +1077,21 @@ function startTaxiIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   emit(sim, { type: 'ramp-accepted', tick: sim.world.tick, callsign: ac.callsign, rampHandoff, gate: r.gate });
 }
 
-/** A departure asking to push starts if the reservations admit its pushback and taxi-out. */
+/**
+ * A departure asking to push starts if the reservations admit its pushback and taxi-out, and it
+ * isn't leaving by an entrance a ground arrival is cleared to (`arrivalBound`): then it takes
+ * another of its plans that doesn't, if one's stand to swing into is free, or waits at the gate.
+ */
 function startPushback(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   if (r.plan === null) throw new Error(`${ac.callsign}: asking to push with no plan`);
+  const plans = departurePlansFor(sim, r.gate, ac.type);
+  if ('unable' in plans) throw new Error(`${ac.callsign}: asking to push from ${r.gate}: ${plans.unable}`);
+  if (arrivalBound(sim, plans[r.plan]?.rampHandoff ?? null)) {
+    const other = plans.findIndex((p) => !arrivalBound(sim, p.rampHandoff) && (p.swing === null || p.swing === r.swingInto || gateOccupant(sim, p.swing) === null));
+    if (other < 0) return;
+    Object.assign(r, { plan: other, swingInto: plans[other]?.swing ?? null });
+  }
+  if (r.plan === null) throw new Error(`${ac.callsign}: no plan`);
   const { plan, push, out } = departureTracks(sim, r.gate, ac.type, r.plan);
   const legs: Leg[] = [
     { nodes: push.nodes, edges: push.edges, from: push.lengthM, to: plan.pushTo, seeAndAvoid: false, lookaheadM: PUSH_LOOKAHEAD_M },
@@ -1022,6 +1103,20 @@ function startPushback(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   Object.assign(r, { phase: 'pushback', since: sim.world.tick, pushTo: plan.pushTo, rampHandoff: plan.rampHandoff });
   Object.assign(ac, { track: copyTrack(push), s: push.lengthM, v: 0, status: 'pushing-back' });
   emit(sim, { type: 'pushback', tick: sim.world.tick, callsign: ac.callsign, gate: r.gate });
+}
+
+/**
+ * Whether a ground arrival is cleared to ramp entrance `handoff` (its clearance ends there): on
+ * its way, or waiting there to be taken in. A departure leaving by it would meet that arrival
+ * on the entrance's stub, and neither can back out (1.14, C3 seed 1 at T5's F, a "both"
+ * entrance; any entrance, since every one takes both: Q, 1.13b).
+ */
+function arrivalBound(sim: Sim, handoff: RampHandoffId | null): boolean {
+  if (handoff === null) return false;
+  return sim.world.aircraft.some((a) => {
+    const d = a.controller === 'ground' ? a.clearance?.path.destination : undefined;
+    return d?.kind === 'ramp' && d.rampHandoff === handoff;
+  });
 }
 
 /** A departure plan's tracks. Cached; don't change them. */
