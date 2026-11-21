@@ -310,24 +310,26 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests: **picks made (Q, 2026-11-21); next, the rule changes** (Next Up). Q decided the approach (Deviations, "2026-11-21, 1.14 decisions") and, after this cycle's sweep, the rules, the load bar (0.75) and the exit cue ("2026-11-21, 1.14 picks"). This cycle measured and diagnosed, and changed no sim behaviour. Read `investigations/1.14-rules-and-load.md`, then `investigations/1.14-soak.md`.
-  - **Done this cycle, verified by me:**
-    - **Pilot-rule audit against Q's test** (part 1). Five rules realistic, the wedge clearance borderline, the exit guards failing. Each claim cites the code.
-    - **`npm run soak-sweep`** (`tools/soak-sweep.ts`). It reproduced the 2026-11-20 soak seed for seed at load 1.
-    - **The sweep, 3 loads × 10 seeds × 3 h.**
-      - Load 0.5 (~40/h, about the app's rate): 6 of 10 clean, 4 failures in 24.5 sim hours.
-      - Load 0.75: 1 of 10 clean, including a collision.
-      - Load 1: 0 of 10.
-      - Runway throughput kept up at every load.
-    - **Five diagnoses** (part 2):
-      - F1, a B/MB/P gridlock: 4 of the 5 ground gridlocks, at every load, and Q's manual seed-123456789 junction.
-      - F2, a ramp pushback sweeping an entrance a ground arrival is cleared to: a stall at 0.5, the collision at 0.75.
-      - F3, a departure placed at a gate a parked neighbour blocks, ready for 88 min, which the harness doesn't see.
-      - F4, the bot not re-routing on "no gate".
-    - `npm run typecheck` exit 0; `npm test` 550/550 after the change.
-  - **Committed and green** (a122153, `npm test` 550 of 550): the bot, the harness, the scoring-path test, the soak setup, the sim fixes and the pads.
-  - **Not met:** the soak acceptance; at the last full run all 10 seeds failed (lost 0, unauthorized crossings 0).
-  - **Not applied:** `investigations/1.14-soak-wip.patch`, against a122153 (the file is committed; its changes aren't in the code): the exact footprint sweep (a real collision fix), a partly done "inside the path goes first" rule, and unreported changes to the bot's flows. Unverified past 548 of 551.
+- 1.14 — Scoring-path and soak tests: **this cycle's rule changes done and committed (2026-11-21)**. The cycle:
+  - removed the pilot rules Q dropped (the wedge clearance; the exit guards' hold);
+  - added the exit cue and the bot's alongside pair;
+  - dropped 31L's MB from the 31s.
+
+  Details: Deviations, "1.14: rules 6 and 7 removed, the exit cue, MB dropped". Read `investigations/1.14-rules-and-load.md` first.
+  - **Verified by me:**
+    - Each new or replaced test red before, green after: D north, B/Q, the flows pair (2), the bot's pair, used exits, `committedExits`.
+    - `npm run typecheck` exit 0.
+    - `npm test` 553 of 553. tower-capacity.test.ts's "KJFK 31L" acceptance had a 30 s limit (`:78`). Solo it takes 14.9 s (16.6 s at HEAD), but in the full parallel suite it took 30.4 s and then 37.8 s. Q raised it to 60 s, like its sibling at `:153`.
+  - **The 0.75 sweep after the changes** (10 seeds × 3 h, this morning in brackets):
+    - 2 clean (1); 8 failures (9) in 20.8 sim h, 0.38/h (0.53);
+    - **no B/MB/P gridlock** (2);
+    - 1 collision: seed 5, a ramp pushback (ANA5193, B77W, near A1) and a ground A321 taxiing on A. F2's family; seed 2's collision is gone;
+    - 1 new ground gridlock, on EA (seed 1, 133 min), not diagnosed;
+    - 6 stuck: 4 arrivals `ground/arrived`; AMX1950 idle at 29 min, unchanged; JAL8847 under ramp behind FIN8197.
+  - **Not done this cycle:** Q's look at the cue at whole-airport zoom. There it's only a small dot at each way out's junction (`docs/screenshots/kjfk-exit-cue.png` is zoomed in).
+  - **Committed earlier:** a122153 (the bot, the harness, the scoring-path test, the soak setup, the sim fixes and the pads); 34123fb (Q's decisions, the audit, `npm run soak-sweep`).
+  - **Not met:** the soak acceptance, now 0 sim faults at 0.75 of the peak (Q).
+  - **Set aside (Q):** `investigations/1.14-soak-wip.patch` (the exact footprint sweep, a partly done sequencing rule, bot-flow changes). The file is committed; its changes aren't in the code.
 
 ## Blocked
 
@@ -1145,20 +1147,40 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
     - The tests that encode rules 6 and 7 get replaced by tests of the new behaviour: `traffic.test.ts:160` (B/Q) and the guard tests in `tower.test.ts` (from line 570).
     - `roomBeforeGuards` (tower's crossing approval) goes with the guards.
     - Tower's own `leadOffClear` check at commit stays (a controller's).
-    - F1's fix becomes tower's rollout: it ends with the arrival's body clear of the taxiway it crosses.
+    - F1's fix becomes tower's rollout: it ends with the arrival's body clear of the taxiway it crosses. **Superseded the same day** (next entry): no general tower rule is possible at KJFK, so 31L's MB was dropped instead.
+- 2026-11-21 — **1.14: rules 6 and 7 removed, the exit cue, MB dropped** (this cycle; Q's picks above, and two more during it):
+  - **Rule 7, split in two.** The pilot hold (`exitGuardStop`) is deleted. Tower's record of each committed way out (`world.tower.exitGuards`, exit-guards.ts) is kept. Tower's crossing approval reads it (`roomBeforeGuards`), and so do the bot (`usesBy`), the flows, the tower-safety test's placement and the new cue. Names are kept to limit churn; comments say what they are now. The record gained `runwayEnd` and `exit`, for the cue.
+  - **Rule 6** (`outOfTheirWay` and its helpers, `Occupancy.aircraft`/`.runwayAreas`) is deleted. The traffic.ts header's "Not handled" now lists the narrow wedge as the player's.
+  - **Tests:**
+    - **replaced** (red before, green after): tower.test.ts's D-north test, now "doesn't hold a ground aircraft for a committed arrival's way out", and traffic.test.ts's B/Q test, now "a waiter beside a narrow wedge is the player's" (they gridlock, origin player, never touching);
+    - **deleted:** tower.test.ts "holds traffic short of the junction where a way out ends …" (B/V). Its neighbour, "makes taxiing traffic give way … even with no guard there", keeps covering B/V through rule 5;
+    - **kept:** the B/WW describe, which still passes through rules 4 and 5, against the plan's guess that it would go;
+    - **updated:** "are sent only to exits reached braking …" now expects MC, MD, PA.
+  - **The bot: an alongside pair (KJFK's Q with B south of B/Q).** In test data (`flows.ts` `alongside`, `kjfk-flows.ts`), a use of one counts as a use of the other the same way, so `opposed` holds the second clearance.
+    - **A deviation from the plan's step 5(b),** which described lanes found by geometry: a declared pair is smaller and explicit.
+    - **Tried first and reverted:** Q one-way. It cut MB → T7 VA and T8 S routes (the route-table test).
+    - Tests: flows.test.ts (the pair; a bad pair fails loudly) and bot.test.ts (way up Q opposed only with the pair).
+  - **F1 (Q, mid-cycle):** **31L's MB is no longer a 31s arrival exit** (`KJFK.overrides.json`). Its runway hold line is 41.6 m short of B, so an arrival counted clear of 31L lay across B, and its way on ran into the B/Q wedge.
+    - **Tried first and reverted: a general tower rule** offering an exit only if the stopped arrival's body is clear of every taxiway junction. Two variants were measured:
+      - within its half-span: 31R's widebodies lose every exit;
+      - straddling a junction: they keep only WW.
+    - At KJFK an arrival stopped past the hold line usually lies over the next taxiway, and the player moves it on. Arrivals stopped across a taxiway at other exits are the player's.
+  - **The exit cue** (Q's "something visual on the map"):
+    - `committedExits(sim)` in sim.ts, tested on TEST: present from commit until the arrival leaves its way out, the stop matching where the nose stops.
+    - Drawn in draw.ts: dashed in the arrival colour, a dot at the junction, a ring at tower's planned stop while tower moves it.
+    - Checked in Chrome (KJFK, seed 1), zoomed in on VIR1441 at MD: `docs/screenshots/kjfk-exit-cue.png`. At whole-airport zoom it's only a small dot at each junction. Q to judge.
+    - The commit-phase ring was seen only in the unit test, not in Chrome (no arrival committed during the look).
+  - **Two oopses:**
+    1. I proposed ending rollouts at the way out on the claim "118 m of room on MB, clear of the runway". That counted only the runway *area*, which ends at M/MB, and ignored MB's hold line, which is further on. Q approved it on the wrong fact. I caught it before coding it and asked again.
+    2. Two experiments ran during plan mode, writing instrumentation into a scratchpad copy of `src/`. The repo was untouched, but plan mode forbids changes.
 
 ## Next Up
 
-- **1.14, next cycles** (Q's picks are in; Deviations, "2026-11-21, 1.14 picks"). Probably more than one cycle. Suggested order: the rule changes first, since they change every failure downstream.
-  1. **Drop rules 6 and 7**, and do the rest of this change together:
-     - the bot keeps a committed arrival's way out clear, reading tower's exit;
-     - the map cue showing each incoming arrival's exit, checked in Chrome;
-     - the guard and wedge tests replaced.
-  2. **The fixes, each test-first:**
-     - F2: ramp holds a push that sweeps an entrance a ground arrival is cleared to, and a push stops for a body in its way. It includes the collision at 0.75.
-     - F1: tower's rollout ends clear of the taxiway it crosses.
-     - F3: a departure goes only to a gate it can leave, plus a harness bound on ready-to-push time.
-     - F4: the bot re-routes on "no gate".
-  3. **Re-sweep at 0.5 and 0.75** (`npm run soak-sweep`), diagnose what's left at 0.75 (the gate), and repeat until 0 sim faults there. Then turn the soak's own pass/fail into "0 sim faults at 0.75", with the failure sorting.
+- **First, Q:** whether the exit cue reads at whole-airport zoom.
+- **Then the fixes cycle (1.14), each test-first, then re-sweep at 0.75 (the gate: 0 sim faults):**
+  - **F2:** ramp pushbacks against ground traffic. Now two collisions across the sweeps (S/SA, A1) and a stall (A10). Hold a push whose path sweeps an entrance a ground arrival is cleared to; a push stops for a body in its way. See-and-avoid also assumes a body ahead never moves back, which a pushback breaks.
+  - **F3:** a departure placed at a gate a parked neighbour blocks, plus a harness bound on ready-to-push.
+  - **F4:** the bot re-routes on "no gate".
+  - **Diagnose:** the EA gridlock (0.75 seed 1), AMX1950 idle (seed 4), JAL8847 under ramp (seed 9), the stuck `ground/arrived` arrivals.
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.

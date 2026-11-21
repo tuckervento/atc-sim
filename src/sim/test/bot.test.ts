@@ -329,4 +329,18 @@ describe("the bot's opposing-use check (Q's decision 3)", () => {
     expect(opposedBy(sim, 'ME', { nodes: ['n45357551', 'n45355700', 'n46547996'], edges: [before.id, edge.id] })).toBe(true);
     expect(opposedBy(sim, 'ME', { nodes: ['n4057398125', 'n46547996', 'n45355700'], edges: ['w162541297-n4057398125-n46547996', edge.id] })).toBe(true);
   });
+
+  it("holds a way up Q while B beside it is taken south past B/Q: the flows' alongside pair (1.14, C3 seed 1 at B/Q)", () => {
+    // ITY5985 at B/N off N, cleared south on B through B/Q (n45345623). A way up Q from A/MB/Q
+    // (n1743999301) to B/Q shares no edge with it, but B and Q run 5-34 m apart there: waiting on
+    // Q for ITY, a wing is over B's lane (traffic.test.ts, "a waiter beside a narrow wedge").
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'ITY5985', type: 'A333', at: { kind: 'node', node: 'n45350009', arrivedVia: 'w162499979-n45350009-n2994352436' } });
+    const parsed = parseTerse('ITY5985 taxi 31L via L:B R:J R:Z');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    const upQ = { nodes: ['n4057465074', 'n1743999301', 'n45345623'], edges: ['w1356437397-n4057465074-n1743999301', 'w5786123-n1743999301-n45345623'] };
+    expect(opposedBy(sim, 'ME', upQ)).toBe(false);
+    expect(opposedBy(sim, 'ME', upQ, RULES)).toBe(true);
+  });
 });

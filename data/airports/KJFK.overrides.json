@@ -253,7 +253,7 @@
   },
   "configurations": {
     "add": [
-      {"id": "31s", "name": "Land 31L and 31R, depart 31L and 31R", "runways": [{"end": "31L", "roles": ["arrivals", "departures"], "arrivalExits": ["x31L-MB", "x31L-MC", "x31L-MD", "x31L-PA", "x31L-PC", "x31L-PD", "x31L-PE", "x31L-PF"]}, {"end": "31R", "roles": ["arrivals", "departures"], "arrivalPriority": true, "arrivalExits": ["x31R-D1", "x31R-D2", "x31R-U1787", "x31R-U1790", "x31R-WW", "x31R-W", "x31R-U2212", "x31R-U2311", "x31R-V", "x31R-C5", "x31R-U3", "x31R-C3", "x31R-U2"]}]}
+      {"id": "31s", "name": "Land 31L and 31R, depart 31L and 31R", "runways": [{"end": "31L", "roles": ["arrivals", "departures"], "arrivalExits": ["x31L-MC", "x31L-MD", "x31L-PA", "x31L-PC", "x31L-PD", "x31L-PE", "x31L-PF"]}, {"end": "31R", "roles": ["arrivals", "departures"], "arrivalPriority": true, "arrivalExits": ["x31R-D1", "x31R-D2", "x31R-U1787", "x31R-U1790", "x31R-WW", "x31R-W", "x31R-U2212", "x31R-U2311", "x31R-V", "x31R-C5", "x31R-U3", "x31R-C3", "x31R-U2"]}]}
     ]
   },
   "towerPositions": {

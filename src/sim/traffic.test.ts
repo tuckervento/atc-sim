@@ -157,13 +157,15 @@ describe('a junction box kept clear (1.14, C3 seed 2 at J/Z)', () => {
   });
 });
 
-describe('a stop kept out of the way of the traffic it waits for (1.14, C3 seed 1 at B/Q)', () => {
+describe("a waiter beside a narrow wedge is the player's to sequence (Q, 2026-11-21; C3 seed 1 at B/Q)", () => {
   // South of B/Q, B curves back toward Q (they meet again at MB), so the two run 5-34 m apart.
-  // VIR9880 (A333), coming north-west up Q to turn onto B, stopped for ITY5985 (A333) as it went
-  // south through B/Q: 57 m short, with its wing over B's lane just ahead of ITY. ITY, held by
-  // traffic ahead, then couldn't pass that wing, and each waited for the other until the
-  // gridlock rule ended the session.
-  it('the waiter stops where the one it waits for can pass, and both get through', () => {
+  // VIR9880 (A333), coming north-west up Q to turn onto B, stops for ITY5985 (A333) as it goes
+  // south through B/Q: 57 m short, by the junction rules, with its wing over B's lane just ahead
+  // of ITY. ITY, held by traffic ahead, then can't pass that wing. From 1.14 to 2026-11-21 the sim
+  // pulled such a stop back out of the other's path ("out of the way"). Q dropped that: it needs
+  // the other's route ahead, which a pilot can't know (investigations/1.14-rules-and-load.md,
+  // rule 6). A controller sequences the two; here no one does, so they gridlock, never touching.
+  it("the waiter stops where the junction rules put it, not out of the other's path, and the two gridlock: the player's", () => {
     const sim = createSim(KJFK, { seed: 1 });
     // Traffic ahead of ITY on B, until VIR has stopped.
     addAircraft(sim, { callsign: 'BLK1', type: 'A320', at: { kind: 'edge', edge: 'w5786355-n45349123-n45345623', from: 'n45345623', distanceM: 141 } });
@@ -177,13 +179,10 @@ describe('a stop kept out of the way of the traffic it waits for (1.14, C3 seed 
     for (let t = 0; t < 120 * 10 && !(aircraft(sim, 'VIR9880').v === 0 && aircraft(sim, 'VIR9880').blockedBy !== null); t++) stepClear(sim, 1, pairs);
     expect(aircraft(sim, 'VIR9880').blockedBy).toBe('ITY5985');
     removeAircraft(sim, 'BLK1');
-    const past = (callsign: string, node: string) => {
-      const ac = aircraft(sim, callsign);
-      const j = ac.track.nodes.indexOf(node);
-      return j >= 0 && ac.s > (ac.track.nodeAt[j] ?? Infinity);
-    };
-    for (let t = 0; t < 4 * 60 * 10 && !(past('ITY5985', 'n45349123') && past('VIR9880', 'n45345623')); t++) stepClear(sim, 1, [['ITY5985', 'VIR9880']]);
-    expect(getSession(sim)).toEqual({ state: 'running' });
-    expect([past('ITY5985', 'n45349123'), past('VIR9880', 'n45345623')]).toEqual([true, true]);
+    for (let t = 0; t < 4 * 60 * 10 && getSession(sim).state === 'running'; t++) stepClear(sim, 1, [['ITY5985', 'VIR9880']]);
+    const session = getSession(sim);
+    if (session.state !== 'ended') throw new Error('no gridlock in 4 min: something resolved it for the player');
+    expect(session.cause).toMatchObject({ kind: 'gridlock', origin: 'player' });
+    expect(session.cause.aircraft.map((a) => a.callsign).sort()).toEqual(['ITY5985', 'VIR9880']);
   });
 });

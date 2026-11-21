@@ -428,7 +428,7 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   ac.track = buildTrack(sim.index, [...end.nodes.slice(0, i + 1), ...pick.nodes.slice(1)], [...end.edges.slice(0, i), ...pick.edges]);
   arrival.committed = true;
   arrival.exit = pick.planned;
-  guardWayOut(sim, ac.callsign, pick.wayOut);
+  guardWayOut(sim, ac.callsign, arrival.runwayEnd, pick.planned.taxiway, pick.wayOut);
   // Approvals it would land over, not yet used: withdrawn.
   sim.world.tower.approvals = sim.world.tower.approvals.filter((a) => {
     if (a.entered || !a.areas.includes(end.runway)) return true;
@@ -769,7 +769,7 @@ function crossingBlocked(sim: Sim, target: CrossingTarget, callsign: string): st
 /**
  * Whether the crossing aircraft has somewhere to stop once across (1.10's question 5): on its
  * route past the runways' protected areas, for its length plus SPACING_M, no other aircraft's
- * body, and no guarded way out it would have to hold short of with its body still on the runway
+ * body, and no committed arrival's way out it would meet with its body still on the runway
  * (exit-guards.ts, 1.14a). Otherwise it could cross and stop on the runway, which jams it (safe,
  * but stuck). With no route there's nothing to look along, so it's true.
  */
@@ -787,7 +787,7 @@ function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean
     else if (inside) break;
   }
   if (!inside) return true;
-  // Nor run into a committed arrival's way out so soon that it would hold on the runway (exit-guards.ts).
+  // Nor meet a committed arrival's way out so soon that it would stop on the runway (exit-guards.ts).
   if (!roomBeforeGuards(sim, ac, path, hold.index, j)) return false;
   const occupancy = occupancyOf(sim);
   let need = ac.lengthM + SPACING_M;

@@ -297,7 +297,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
         waiting.delete(w.callsign);
         continue;
       }
-      uses = usesBy(sim, w.callsign);
+      uses = usesBy(sim, w.callsign, options.flows);
       const cleared = w.role === 'departure' ? clearDeparture(ac, uses) : clearArrival(ac, uses);
       if (cleared) {
         if (w.heldSince !== null) stats.maxOpposingWaitS = Math.max(stats.maxOpposingWaitS, (sim.world.tick - w.heldSince) / 10);
@@ -334,7 +334,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       if (!ac || !handoff) throw new Error(`bot: arrival ${callsign} to ${handoffId}: gone or no such entrance`);
       if (ac.controller !== 'ground' || ac.track.lengthM - ac.s < REROUTE_MIN_M) continue;
       if (busy(handoff, callsign) === 'free' && !(recheck && gatesFor(sim, callsign, handoffId).length === 0)) continue;
-      if (clearArrival(ac, usesBy(sim, callsign), handoffId)) stats.reroutes += 1;
+      if (clearArrival(ac, usesBy(sim, callsign, options.flows), handoffId)) stats.reroutes += 1;
     }
   }
 
@@ -438,15 +438,26 @@ const MEET_FACTOR = 2;
 const MEET_MARGIN_M = 300;
 
 /** Whether `way`, for `self`, meets traffic using it the other way (`usesBy`), ignoring the edge it starts on: it's already there. */
-export function opposedBy(sim: Sim, self: string, way: Way): boolean {
-  return opposed(sim.index, way, usesBy(sim, self));
+export function opposedBy(sim: Sim, self: string, way: Way, flows: FlowRules | null = null): boolean {
+  return opposed(sim.index, way, usesBy(sim, self, flows));
 }
 
-/** Every directed use of an edge by others but `self` (`Uses`): a body with no clearance uses its edges both ways. */
-function usesBy(sim: Sim, self: string): Uses {
+/**
+ * Every directed use of an edge by others but `self` (`Uses`): a body with no clearance uses its
+ * edges both ways. With `flows`, a use of an edge is also a use of its alongside partners the same
+ * way (flows.ts, "Alongside pairs"): two lanes too close to pass on count as one.
+ */
+function usesBy(sim: Sim, self: string, flows: FlowRules | null): Uses {
   const index = sim.index;
   const uses: Uses = new Map();
-  const add = (key: string, distanceM: number) => uses.set(key, Math.min(distanceM, uses.get(key) ?? Infinity));
+  const put = (key: string, distanceM: number) => uses.set(key, Math.min(distanceM, uses.get(key) ?? Infinity));
+  const add = (key: string, distanceM: number) => {
+    put(key, distanceM);
+    if (flows === null) return;
+    const [from, edge] = key.split('>');
+    if (from === undefined || edge === undefined) throw new Error(`bot: bad use key ${key}`);
+    for (const p of flows.alongside(edge, from)) put(`${p.from}>${p.edge}`, distanceM);
+  };
   for (const other of sim.world.aircraft) {
     if (other.callsign === self || other.airborne || other.controller === 'tower') continue;
     if (other.clearance === null) {

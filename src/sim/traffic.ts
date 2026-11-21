@@ -60,29 +60,23 @@
 //   (reservations.ts): they keep it apart already, and promise see-and-avoid never stops one
 //   short of what they hold.
 //   - Two movements the reservations hold aren't stopped this way for each other, as above.
-// - Out of the way of the one it waits for (C3 seed 1, B/Q): near a junction, a stop for traffic
-//   never leaves the aircraft's footprint over the path the aircraft it stops for has still to
-//   take: that one's footprint swept along its track to its next stop or the lookahead. Where
-//   two taxiways leave a junction at a narrow angle and run close (B and Q south of B/Q, 5-34 m
-//   apart), the box isn't enough: an arrival coming up Q stopped 57 m short for a departure going
-//   south on B, its wing over B's lane ahead of it, and neither could move again. The stop is
-//   pulled back to the nearest point clear of that path, a step inside it so braking can't carry
-//   the aircraft back out; never onto a runway. Where no point ahead of the nose is clear but
-//   where it stands is, it stops there rather than go into that path; where it stands isn't clear
-//   either, the stop is left as it was. Not when the other's path runs back along this one's
-//   route (head-on: no stop can let it pass), nor when it's holding position (it isn't going
-//   anywhere yet). Not for a movement the reservations hold, as above.
 // It plans to stop there at the planned braking rate. A body ahead never moves back (no
 // reversing), so planning against where it is now is safe.
 //
 // Not handled:
 // - Right of way, give-way, and gridlock resolution (two aircraft each waiting for the other).
+// - A waiter beside a narrow wedge, where two taxiways leave a junction at a narrow angle and run
+//   close (B and Q south of B/Q, 5-34 m apart): its stop can leave its wing over the other's lane
+//   ahead, and neither can move again. From 1.14 to 2026-11-21 a stop was pulled back out of the
+//   path the other had still to take; Q dropped that, since it needs the other's route ahead, which
+//   a pilot can't know (investigations/1.14-rules-and-load.md, rule 6). It's the player's to
+//   sequence (traffic.test.ts, "a waiter beside a narrow wedge").
 
 import { edgesAt, type AirportIndex } from '../airport/graph.ts';
-import type { EdgeId, NodeId, Point, RunwayId } from '../airport/types.ts';
+import type { EdgeId, NodeId, Point } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { footprintOf, polygonsOverlap, type FootprintShape } from './footprint.ts';
-import { bodySpans, runwaysOccupied } from './occupancy.ts';
+import { bodySpans } from './occupancy.ts';
 import { nextStop } from './stops.ts';
 import { placeOf, pointOf, type Track } from './track.ts';
 import type { Aircraft, Sim } from './world.ts';
@@ -154,10 +148,6 @@ export interface Occupancy {
   reservedMoving: ReadonlySet<string>;
   /** For each junction, the aircraft coming up to it that will go through it, nearest first. */
   approaches: Map<NodeId, Approach[]>;
-  /** Every aircraft on the ground, by callsign: the one a stop waits for, and its path ahead. */
-  aircraft: Map<string, Aircraft>;
-  /** The runway areas (sim.ts), so a stop is never pulled back onto a runway. */
-  runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>;
 }
 
 export function occupancyOf(sim: Sim): Occupancy {
@@ -165,7 +155,6 @@ export function occupancyOf(sim: Sim): Occupancy {
   const byNode = new Map<NodeId, Occupant[]>();
   const bodies: Body[] = [];
   const approaches = new Map<NodeId, Approach[]>();
-  const aircraft = new Map<string, Aircraft>();
   const add = <K>(map: Map<K, Occupant[]>, key: K, o: Occupant) => {
     const list = map.get(key);
     if (list) list.push(o);
@@ -174,7 +163,6 @@ export function occupancyOf(sim: Sim): Occupancy {
   for (const ac of sim.world.aircraft) {
     // On final or after takeoff: no one's traffic (world.ts).
     if (ac.airborne) continue;
-    aircraft.set(ac.callsign, ac);
     bodies.push(bodyOf(ac));
     const { nodes, edges, nodeAt } = ac.track;
     const spans = bodySpans(ac);
@@ -202,7 +190,7 @@ export function occupancyOf(sim: Sim): Occupancy {
   const movements = sim.world.reservations.movements;
   const reserved = new Set(movements.map((m) => m.id));
   const reservedMoving = new Set(movements.filter((m) => !m.done).map((m) => m.id));
-  return { byEdge, byNode, bodies, reserved, reservedMoving, approaches, aircraft, runwayAreas: sim.runwayAreas };
+  return { byEdge, byNode, bodies, reserved, reservedMoving, approaches };
 }
 
 /**
@@ -327,105 +315,7 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
   const limit = nearest === null ? horizon : Math.min(horizon, nearest.at + SPACING_M);
   for (const { at, behind } of footprintStops(occupancy, ac, limit, graphStops)) consider(at, behind);
   if (occupancy.reservedMoving.has(ac.callsign)) return best;
-  return outOfTheirWay(index, occupancy, ac, clearOfJunctions(index, ac, best), lookaheadM);
-}
-
-/** How far back a stop is moved at a time, looking for a point out of the way (the header's "Out of the way"). */
-const PULL_BACK_STEP_M = 2;
-
-/**
- * Out of the way of the one it waits for (header): near a junction, pulls `stop` back to the
- * nearest point where `ac`'s footprint is clear of the path its `behind` has still to take, a
- * step inside where that's clear too. Where no point ahead of the nose is clear, the nose if it's
- * clear there. Unchanged when already clear, when the nose isn't either, or when the way back runs
- * onto a runway.
- */
-function outOfTheirWay(index: AirportIndex, occupancy: Occupancy, ac: Aircraft, stop: TrafficStop | null, lookaheadM: number): TrafficStop | null {
-  if (stop === null || ac.runways.length > 0 || stop.at <= ac.s) return stop;
-  const other = occupancy.aircraft.get(stop.behind);
-  if (!other || other.holdPosition || !nearJunction(index, ac, stop.at) || headOn(ac, other, lookaheadM)) return stop;
-  return { at: clearOfPath(index, occupancy.runwayAreas, ac, stop.at, other, lookaheadM), behind: stop.behind };
-}
-
-/**
- * Where `ac`, to stop at `at`, should stop instead to keep its footprint off the path `other` has
- * still to take (its footprint swept along its track to its next stop or the lookahead): `at` if
- * that's clear; else the nearest clear point back from it, a step inside where that's clear too;
- * where no point ahead of the nose is, the nose if that's clear, else `at`. Never onto a runway:
- * `at` if the way back runs onto one. (The header's "Out of the way"; exit-guards.ts's hold.)
- */
-export function clearOfPath(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>, ac: Aircraft, at: number, other: Aircraft, lookaheadM: number): number {
-  if (at <= ac.s) return at;
-  const path = sweptPath(index, other, lookaheadM);
-  if (path === null) return at;
-  const inTheirWay = (s: number) => path.overlaps(footprintOf({ ...ac, s }));
-  if (!inTheirWay(at)) return at;
-  const onRunway = (s: number) => runwaysOccupied(runwayAreas, { ...ac, s }).length > 0;
-  for (let s = at - PULL_BACK_STEP_M; s > ac.s; s -= PULL_BACK_STEP_M) {
-    if (onRunway(s)) return at;
-    if (inTheirWay(s)) continue;
-    const inside = s - PULL_BACK_STEP_M;
-    return inside > ac.s && !onRunway(inside) && !inTheirWay(inside) ? inside : s;
-  }
-  return inTheirWay(ac.s) ? at : ac.s;
-}
-
-/** Whether `other`'s track ahead (within the lookahead) runs along any of `ac`'s track ahead the other way. */
-function headOn(ac: Aircraft, other: Aircraft, lookaheadM: number): boolean {
-  const ours = new Map<EdgeId, NodeId>();
-  const { nodes, edges } = ac.track;
-  for (let i = placeOf(ac.track, ac.s).i; i < edges.length; i++) {
-    const [edge, from] = [edges[i], nodes[i]];
-    if (edge !== undefined && from !== undefined) ours.set(edge, from);
-  }
-  const t = other.track;
-  for (let i = placeOf(t, other.s).i; i < t.edges.length; i++) {
-    const [edge, from, start] = [t.edges[i], t.nodes[i], t.nodeAt[i]];
-    if (edge === undefined || from === undefined || start === undefined) throw new Error(`${other.callsign}: track edge ${i} is missing`);
-    if (start > other.s + lookaheadM) break;
-    const ourFrom = ours.get(edge);
-    if (ourFrom !== undefined && ourFrom !== from) return true;
-  }
-  return false;
-}
-
-/** Whether a junction (a node of 3 or more edges) on `ac`'s track lies ahead of `at`, within its length and span. */
-function nearJunction(index: AirportIndex, ac: Aircraft, at: number): boolean {
-  const { nodes, nodeAt } = ac.track;
-  const window = ac.lengthM + ac.wingspanM;
-  for (let j = 0; j < nodes.length; j++) {
-    const [node, nodeS] = [nodes[j], nodeAt[j]];
-    if (node === undefined || nodeS === undefined) throw new Error(`${ac.callsign}: track node ${j} is missing`);
-    if (nodeS < at || nodeS <= ac.s) continue;
-    if (nodeS - at > window) return false;
-    if (edgesAt(index, node).length >= 3) return true;
-  }
-  return false;
-}
-
-/**
- * `ac`'s footprint swept along its track, from where it is to its next stop (or the lookahead),
- * as a test for whether a shape overlaps it; null if it has nowhere to go.
- */
-function sweptPath(index: AirportIndex, ac: Aircraft, lookaheadM: number): { overlaps: (shape: FootprintShape) => boolean } | null {
-  const end = Math.min(ac.s + lookaheadM, ac.track.lengthM, nextStop(index, ac).at);
-  if (end <= ac.s) return null;
-  const nose = pointOf(ac.track, ac.s).point;
-  // Rigid about the nose, as in footprintStops: every part is always within this of it.
-  const reach = Math.max(...bodyOf(ac).shape.map(([x, y]) => Math.hypot(x - nose[0], y - nose[1])));
-  const samples: number[] = [];
-  for (let s = ac.s; s < end; s += PULL_BACK_STEP_M) samples.push(s);
-  samples.push(end);
-  return {
-    overlaps(shape) {
-      const box = boxOf(shape);
-      return samples.some((s) => {
-        if (distanceToBox(pointOf(ac.track, s).point, box) > reach) return false;
-        const theirs = footprintOf({ ...ac, s });
-        return boxesOverlap(boxOf(theirs), box) && polygonsOverlap(theirs, shape);
-      });
-    },
-  };
+  return clearOfJunctions(index, ac, best);
 }
 
 /**

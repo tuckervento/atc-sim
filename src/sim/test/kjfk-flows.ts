@@ -20,4 +20,16 @@ export const KJFK_FLOWS: FlowSpec = {
     },
   ],
   forbidInwardWayOuts: true,
+  alongside: [
+    {
+      // Q from B/Q to A/MB/Q (103 m) and B from B/Q to B/MB/P, both south-east from B/Q. South of
+      // B/Q, B curves back toward Q (they meet again at MB), 5-34 m apart: one waiting on Q,
+      // coming up it, has its wing over B's lane as B's flow goes south past it, and neither can
+      // move again (C3 seed 1, tick 11,313; traffic.test.ts, "a waiter beside a narrow wedge").
+      // Since 2026-11-21 that's the player's to prevent (Q), so the bot takes them as one lane.
+      a: { edge: 'w5786123-n1743999301-n45345623', from: 'n45345623' },
+      b: { edge: 'w5786355-n45349123-n45345623', from: 'n45345623' },
+      reason: 'Q beside B, south of B/Q (1.14)',
+    },
+  ],
 };

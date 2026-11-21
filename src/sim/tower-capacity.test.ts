@@ -75,7 +75,7 @@ describe('a mixed runway’s capacity (Q, 2026-11-15)', () => {
         expect(got.landings, `${name} seed ${seed}`).toBeGreaterThanOrEqual(14);
         expect(got.takeoffs, `${name} seed ${seed}`).toBeGreaterThanOrEqual(28);
       }
-    }, 30_000);
+    }, 60_000);
   }
 });
 

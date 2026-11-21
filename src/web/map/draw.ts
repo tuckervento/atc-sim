@@ -30,6 +30,13 @@ export function labelMeasurer(ctx: CanvasRenderingContext2D): MeasureLabel {
   };
 }
 
+/** A committed arrival's way out, as drawn: sim.ts's CommittedExitView. */
+export interface MapExit {
+  lines: Point[][];
+  junction: Point | null;
+  stop: Point | null;
+}
+
 export function drawMap(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -41,6 +48,8 @@ export function drawMap(
   selected: string | null = null,
   /** Gates to highlight: those the selected arrival can be given (sim.ts gatesFor). */
   highlightGates: ReadonlySet<string> = new Set(),
+  /** Committed arrivals' ways out (sim.ts committedExits): keeping them clear is the player's job. */
+  exits: readonly MapExit[] = [],
 ): void {
   ctx.fillStyle = PALETTE.background;
   ctx.fillRect(0, 0, view.widthPx, view.heightPx);
@@ -108,6 +117,39 @@ export function drawMap(
       ctx.arc(x, y, 7, 0, 2 * Math.PI);
       ctx.stroke();
     }
+  }
+
+  // Each committed arrival's way out (Q, 2026-11-21): from tower's commit, about 20 s before
+  // touchdown, until it has left it. Dashed in the arrival color at any zoom, a dot where it meets
+  // the next junction, a ring where tower will stop the arrival's nose.
+  if (exits.length > 0) {
+    ctx.save();
+    ctx.strokeStyle = roleColor('arrival');
+    ctx.fillStyle = roleColor('arrival');
+    ctx.globalAlpha = 0.85;
+    for (const exit of exits) {
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      for (const line of exit.lines) {
+        path(ctx, line.map(px), false);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      if (exit.junction) {
+        const [x, y] = px(exit.junction);
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      if (exit.stop) {
+        const [x, y] = px(exit.stop);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   // The map's labels are laid out against the map alone, once per view (labels.ts); an aircraft

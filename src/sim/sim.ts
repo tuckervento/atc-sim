@@ -31,7 +31,7 @@
 //   getScore(sim).combined.peakPerHour;    // the best 15 minutes, per hour
 //   getUnauthorizedCrossings(sim);         // [{ tick, callsign, holdShort, runways }]
 
-import { otherEnd, type AirportIndex } from '../airport/graph.ts';
+import { edgePolyline, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type { EdgeId, GateId, NodeId, Point, RunwayEndDesignator, TerminalId } from '../airport/types.ts';
 import { AIRCRAFT_TYPES, isAircraftType } from './aircraft-types.ts';
 import type { Taxi } from './commands.ts';
@@ -398,6 +398,51 @@ export function getAircraft(sim: Sim, callsign: string): AircraftView {
   const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
   if (!ac) throw new Error(`no aircraft ${callsign}`);
   return view(sim, ac);
+}
+
+/** A committed arrival's way out, for the map (`committedExits`). */
+export interface CommittedExitView {
+  callsign: string;
+  runwayEnd: string;
+  /** The exit's spoken name; null for an unnamed exit. */
+  exitName: string | null;
+  /** The recorded way out (exit-guards.ts), each edge as a polyline. */
+  lines: Point[][];
+  /** The junction it ends at; null at a dead end. */
+  junction: Point | null;
+  /** Where tower will stop its nose, while tower still moves it; null after. */
+  stop: Point | null;
+}
+
+/**
+ * Every committed arrival's way out (Q, 2026-11-21: "a way for the player to see which exits are
+ * going to be used by an incoming arrival"): from tower's commit, about 20 s before touchdown,
+ * until the arrival has left it. Keeping it clear is the player's job; nothing holds traffic for
+ * it (exit-guards.ts). In commit order.
+ */
+export function committedExits(sim: Sim): CommittedExitView[] {
+  return sim.world.tower.exitGuards.map((guard) => {
+    // Tower's own entry for it, while tower still moves it (it's dropped on the call to ground).
+    const arrival = sim.world.tower.arrivals.find((a) => a.callsign === guard.callsign);
+    const ac = sim.world.aircraft.find((a) => a.callsign === guard.callsign);
+    if (!ac) throw new Error(`committed exit for ${guard.callsign}, which is gone`);
+    const lines = guard.edges.map((id) => {
+      const edge = sim.index.edges.get(id);
+      if (!edge) throw new Error(`${guard.callsign}'s way out: unknown edge "${id}"`);
+      return edgePolyline(sim.index, edge);
+    });
+    const node = guard.junction === null ? undefined : sim.index.nodes.get(guard.junction);
+    if (guard.junction !== null && !node) throw new Error(`${guard.callsign}'s way out: unknown junction "${guard.junction}"`);
+    const exit = arrival?.exit ?? null;
+    return {
+      callsign: guard.callsign,
+      runwayEnd: guard.runwayEnd,
+      exitName: guard.exit,
+      lines,
+      junction: node ? [node.x, node.y] : null,
+      stop: exit ? pointOf(ac.track, exit.stopAt).point : null,
+    };
+  });
 }
 
 /** Every aircraft, in the order added. */

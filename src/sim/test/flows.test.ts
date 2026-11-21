@@ -61,4 +61,21 @@ describe('KJFK one-way flows (Q, 2026-11-17)', () => {
     expect([RULES.allowed(lead, 'n45294540'), RULES.allowed(beyond, 'n8025529413')]).toEqual([true, true]);
     expect(RULES.forbidden.filter((f) => f.why === 'way-out' && (f.edge === lead || f.edge === beyond))).toHaveLength(2);
   });
+
+  it('pairs Q with B beside it south of B/Q: a use of either is a use of the other the same way (1.14, C3 seed 1 at B/Q)', () => {
+    // B/Q is n45345623, A/MB/Q n1743999301, B/MB/P n45349123. Both edges leave B/Q south-east.
+    const [q, b] = ['w5786123-n1743999301-n45345623', 'w5786355-n45349123-n45345623'];
+    expect(RULES.alongside(q, 'n45345623')).toEqual([{ edge: b, from: 'n45345623' }]);
+    expect(RULES.alongside(q, 'n1743999301')).toEqual([{ edge: b, from: 'n45349123' }]);
+    expect(RULES.alongside(b, 'n45345623')).toEqual([{ edge: q, from: 'n45345623' }]);
+    expect(RULES.alongside(b, 'n45349123')).toEqual([{ edge: q, from: 'n1743999301' }]);
+    // Both ways along Q stay allowed: the pair sequences, it doesn't forbid.
+    expect([RULES.allowed(q, 'n45345623'), RULES.allowed(q, 'n1743999301')]).toEqual([true, true]);
+  });
+
+  it('fails loudly for an alongside pair naming a node off its edge', () => {
+    const [q, b] = ['w5786123-n1743999301-n45345623', 'w5786355-n45349123-n45345623'];
+    const off = { ...KJFK_FLOWS, alongside: [{ a: { edge: q, from: 'n45345623' }, b: { edge: b, from: 'n0' }, reason: 'off' }] };
+    expect(() => flowRules(KJFK, off, configuredExits(KJFK))).toThrow(`alongside pair (off): n0 isn't an end of ${b}`);
+  });
 });

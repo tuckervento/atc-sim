@@ -204,6 +204,9 @@ export interface TowerState {
 
 export interface ExitGuard {
   callsign: string;
+  /** The runway end it landed on, and its exit's spoken name (null: unnamed), for the map's cue. */
+  runwayEnd: RunwayEndDesignator;
+  exit: string | null;
   /** The exit's lead-off and the taxiway beyond it up to the first junction. */
   edges: EdgeId[];
   /** That junction, held clear for the arrival to go through; null if the way out ends otherwise. */
