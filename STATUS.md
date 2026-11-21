@@ -310,7 +310,7 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests: **F2 done and committed (2026-11-21)**: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
+- 1.14 — Scoring-path and soak tests: **the 0.75 failures diagnosed (2026-11-21, `investigations/1.14-remaining-0.75.md`; no code changed); before that, F2 done and committed**: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
   - **Verified by me:**
     - The four push tests (A1; S/SA +60 s and +70 s; A10 +0 s) fail with the rule switched off and pass with it on. The three `sweptShape` tests: red on a stub, then green.
     - `npm run typecheck` exit 0; `npm test` 560 of 560. That's after a run during the sweep, where two slow tests (the 31L capacity test and the T4 alley) went over their time limits from CPU contention, and passed alone.
@@ -1180,17 +1180,14 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   - **A deviation from the approved plan:** its rules 1 (a generalised `arrivalBound`) and 3 (no push started in front of traffic too close to stop) **weren't built**. Every reproduction passes with this rule alone, including taxiers released up to 30 s before the push starts. The sweep decides whether they're needed.
   - **Performance:** first built every tick, the swept area made ramp.test.ts's T1 spawn run 33 times slower (0.2 s to 7.4 s). It's now built once per push and trimmed as it goes: 0.34 s.
   - **Found, not fixed (F3 family):** released 24–30 s before FIN4186's push, IBE4347 got in first and was parked at g1011515875, the stand FIN4186's plan swings into, and FIN4186 never pushed in 20 min. Theory, unverified: ramp allowed the gate because FIN4186 has another open plan, but `startPushback` keeps its first plan unless an arrival is bound for its exit.
+- 2026-11-21 — **1.14: the remaining 0.75 failures diagnosed, not fixed** (the count had stayed at 8 for two cycles). All 8 cases traced: 6 are the bot's, 1–2 F3 (ramp) and capacity, and MC is probably MB's shape. Details, evidence and the recommended order are in `investigations/1.14-remaining-0.75.md`. Also noted: an untracked `2026-11-21_DRIFT_REPORT.md` (PRD against code) appeared. It isn't mine and is left as is; its soak-gate point is in Next Up.
 
 ## Next Up
 
-- **First, Q:** whether the exit cue reads at whole-airport zoom.
-- **Then, 1.14:** diagnose before fixing. The failure count at 0.75 has stayed at 8 for two cycles (memory: step back when rounds don't converge). Classify each remaining case as sim (controller), sim (a realistic pilot rule), the player's or bot's, or map and data:
-  - the 3 ground gridlocks (A/U, MC/N/P, J/Z);
-  - the stuck arrivals (seeds 1, 5, 7, 9);
-  - AMX1950 idle (seed 4);
-  - the F3-family pair: departures placed at blocked gates; a departure that keeps a plan whose swing stand an arrival took (the S/SA early-release case);
-  - F4 (the bot doesn't re-route on "no gate").
-
-  Then decide with Q which to fix.
+- **Q's picks, from `investigations/1.14-remaining-0.75.md`** (diagnosis, 2026-11-21). Of the 8 failures at 0.75, 6 are the test bot's, 1–2 are F3 (ramp) and capacity, and 1 is MC, MB's shape. Recommended order:
+  1. **F3 and MC** (sim faults).
+  2. **The bot's cheap fixes:** "no gate"; a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
+  3. **The soak sorts its failures** and gates on sim faults at 0.75, as Q decided. The soak test still gates at the full peak on any failure.
+- Also open for Q: whether the exit cue reads at whole-airport zoom.
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
 - Open for Q, none blocking: two T7 stands that can't take a B777-300ER (data work by hand; Deviations, 2026-11-16, "1.13b"); C3/U3's crossing points (Deviations, 2026-11-17, "1.13c"); 1.6's questions 4–6 and 8; 1.10's 3–7 (5 matters for 1.14); the follow-ups' 2–6; 1.11's 5–9; 1.7's 2–5; 1.9's three; 1.5's five. All are in their Deviations entries.
