@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.3 done; 2.4 next)_
+_Last updated: 2026-11-22 (2.4 done; 2.5 next)_
 
 ## Snapshot
 
-3 of 11 tasks done.
+4 of 11 tasks done.
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -14,14 +14,48 @@ _Last updated: 2026-11-22 (2.3 done; 2.4 next)_
   and airline data, the live context from the sim, the strict schema and Nova-3's hints, and
   reads gpt-6-luna's answer into a `Transmission` or "not understood". Not wired into the app
   yet (2.5, 2.6). Paid check: 5 of 5 exact.
+- **The radio keeps order** (2.4): `src/voice/radio.ts` plays one line at a time with readbacks
+  first and back-to-back replies in order, and pause cuts it; `voice-assign.ts` gives each flight
+  a lasting voice unlike its neighbours' (tower is Daniel); `src/web/game/radio-audio.ts` plays
+  clips on Web Audio. Not wired to the sim or the server yet (2.5).
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
-stay at the root. Next: 2.4, the radio's scheduler. Open for Q: 16 airline radio names not yet
+stay at the root. Next: 2.5, the sim speaks. Open for Q: 16 airline radio names not yet
 confirmed (Deviations, "2.2: radio names"); 2.2's readbacks spell word-named lanes letter by
 letter (Deviations, "2.3: found in 2.2").
 
 ## Completed
+
+- [x] 2.4 — The radio: one speaker at a time — done 2026-11-22 (me, inline, in the main
+  checkout; nothing paid). Verified by me:
+  - `npm run typecheck` exit 0 (`radio.ts` and `voice-assign.ts` under `tsconfig.sim.json`, no
+    DOM). `npm test` **689 of 689** (86 files, 65.2 s): 675 before and 14 new in 3 files; no
+    soak sweep running.
+  - **The rules, on a fake clock and sink** (`radio.test.ts`, 7): one line at a time, the next
+    exactly 500 ms after the last ends; a readback ahead of a call queued before the
+    transmission and one queued while it was pending, with nothing played while the answer was
+    pending; back-to-back transmissions keyed 0.3 s apart, the second's answer arriving first,
+    played in the order given and not before the last key-up plus 700 ms; a line plays through
+    a key-down, and the next waits for key-up plus 700 ms; pause stops the clip at once, nothing
+    starts in a 60 s pause, and the cut line replays from its start 500 ms after resume
+    (pinned); a reply with no answer frees the frequency, and a second answer throws; every
+    line loads when queued and is released after playing through. Killed: letting calls past a
+    pending reply (2 tests failed); not stopping the sink on pause (the pause test failed).
+  - **Voices** (`voice-assign.test.ts`, 3): **209 of 300 flights on Cartesia (69.7%)**, seed 1,
+    each flight with up to 4 random neighbours. Over 20 seeds (scratch run, not a test) the
+    share was 60.0-72.0%, median 66.0%: the plan's band is about ±2.5σ of the binomial, so
+    another seed can sit at its edge. A flight's voice never changed when asked again under
+    random neighbours; tower's voice (Daniel) went to no pilot; a new flight never shared a
+    neighbour's voice while one was free, and with Sebastian, Derrick, Gary and Rob all nearby it
+    got Russell on 20 of 20 seeds. Killed: ignoring neighbours' voices (the test failed).
+  - **Web Audio sink** (`radio-audio.test.ts`, 4, fake context): chunks scheduled back to back,
+    including ones arriving after play; `ended` once, after the last node finishes; stop
+    silences every node with no `ended`, and the kept audio replays from its start; a failed
+    source is reported and still ends the line; a released clip's late audio is ignored. A
+    real `AudioContext` fits the sink's interface (typecheck).
+  - **Scans** of the 6 new files: no key value, no personal info (positive controls detected).
+  - **Not verified:** real playback; an agent can't listen (2.5's trace, Q's run in 2.11).
 
 - [x] 2.3 — The interpreter: game context in, a command out — done 2026-11-22 (me, inline, in the
   main checkout). Verified by me:
@@ -276,7 +310,27 @@ letter (Deviations, "2.3: found in 2.2").
   fresh process; 2.1's connection count may need the server's setup. Unverified; 2.6 measures
   latency in play.
 
+- 2026-11-22 — **2.4: tower's voice is Daniel (Q).** An ElevenLabs voice, so pilots keep all
+  three Cartesia voices for the two thirds of flights on Cartesia; pilots get Sebastian,
+  Derrick, Gary, Rob and Russell.
+- 2026-11-22 — **2.4: the radio's choices the plan left open.**
+  - Gaps ([Builder], PRD §4.7): 500 ms between lines, 700 ms after the player unkeys.
+  - Pause replays the cut line from its start on resume (the plan's "replay or drop", pinned).
+  - A reply slot has no timeout: whoever opens one (2.5, 2.6) must answer it or call `none()`.
+    A forgotten slot holds the frequency, loudly, rather than letting readbacks go out of order.
+  - The sink splits `load` (when queued, so audio streams in while the line waits) from `play`;
+    the radio calls `release` after a line plays through, so a line cut by pause keeps its audio.
+  - Voices: when a flight's drawn provider has no voice free nearby, it takes the other
+    provider's free one (sounding different over the split); with all five in use nearby, the
+    drawn provider's least-used. What counts as nearby is the caller's (2.5).
+  - `onEvent` (start, end, cut, with clock times) is what 2.5's dev trace reads.
+- 2026-11-22 — **2.4: process slips, for the record.** I wrote two radio tests, then four sink
+  tests, before running them, against the one-at-a-time rule; and I ran vitest without the
+  typecheck, which missed a parameter property `erasableSyntaxOnly` forbids (fixed, Q's OK). The
+  sink test's exact float comparison failed once (50.105000000000004); it now compares to 9
+  places (Q's OK).
+
 ## Next Up
 
-- 2.4 — The radio: one speaker at a time (no dependencies). 2.5 needs it with 2.1 and 2.2; 2.9
-  (after 2.3) can also start now.
+- 2.5 — The sim speaks (needs 2.1, 2.2 and 2.4, all done). Its Chrome check needs the dev build
+  and `npm run voice-server`, so it spends a little on voices. 2.9 can also start.

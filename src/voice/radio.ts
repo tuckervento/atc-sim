@@ -1,0 +1,224 @@
+// The radio: one shared frequency, one speaker at a time (PRD §4.7), stopped by pause (§4.1).
+// Phase 2 PLAN, 2.4. It decides when each line plays; lines.ts decides what it says, and
+// voice-assign.ts in which voice. Audio goes through an injected sink, and time through an
+// injected clock, so the rules are tested without a browser or real time.
+//
+// The rules:
+// - One speaker at a time. A line starts only when nothing is playing, the player's mic is up,
+//   the last line ended LINE_GAP_MS ago and the mic was released MIC_GAP_MS ago.
+// - The addressed pilot's readback goes ahead of new calls. Each transmission opens a reply slot
+//   (expectReply); while the oldest slot is still waiting for its answer, nothing else plays.
+// - Back-to-back transmissions: the mic is never refused (keyDown always works), each
+//   transmission has its own slot, and replies play in slot order, whatever order their answers
+//   arrive in, once the mic has been up for MIC_GAP_MS.
+// - A pilot mid-line plays through when the player keys up: keyDown never stops a line.
+// - Pause stops the playing line at once and starts nothing until resume. The cut line plays
+//   again from its start on resume (a cut readback carries a clearance the player needs), after
+//   LINE_GAP_MS.
+//
+// A reply slot has no timeout. Whoever opens one must answer it, or say there's no answer
+// (none()), every time: the server's interpreter call fails after 15 s, and a failure is a
+// say-again line. A slot left open holds the frequency, on purpose: a stuck radio is loud, and
+// readbacks out of order would be quiet and wrong.
+
+import type { RadioLine } from './lines.ts';
+import type { VoiceSpec } from './voices.ts';
+
+/** Between the end of one line and the start of the next ([Builder], PRD §4.7). */
+export const LINE_GAP_MS = 500;
+/**
+ * After the player unkeys, before anyone answers ([Builder], PRD §4.7): long enough to rekey for a
+ * back-to-back transmission, and hidden behind the interpreter's ~1.6 s when there's a readback.
+ */
+export const MIC_GAP_MS = 700;
+
+export type TimerId = unknown;
+
+export interface Clock {
+  /** Milliseconds, on any steady clock. */
+  now(): number;
+  setTimer(fn: () => void, ms: number): TimerId;
+  clearTimer(id: TimerId): void;
+}
+
+export interface Clip {
+  id: number;
+  line: RadioLine;
+  voice: VoiceSpec;
+}
+
+/** Where the audio comes from and goes (src/web/game/radio-audio.ts in the browser). */
+export interface AudioSink {
+  /** A line was queued: start getting its audio now, so it's ready by its turn. */
+  load(clip: Clip): void;
+  /** Play the clip from its start. `ended` is called once, when it has finished (or failed). */
+  play(clipId: number, ended: () => void): void;
+  /** Stop the playing clip at once; its `ended` isn't called. Its audio is kept, to play again. */
+  stop(clipId: number): void;
+  /** The radio is done with the clip (played through, or won't play): drop its audio. */
+  release(clipId: number): void;
+}
+
+export interface RadioEvent {
+  /** start: the line went on the air. end: it played through. cut: pause stopped it. */
+  type: 'start' | 'end' | 'cut';
+  clip: Clip;
+  /** Clock time. */
+  at: number;
+}
+
+/** A transmission's answer, given once. */
+export interface Reply {
+  /** The pilot's readback (or unable, or say-again). */
+  answer(line: RadioLine, voice: VoiceSpec): void;
+  /** Nothing goes on the air (a callsign not on frequency). */
+  none(): void;
+}
+
+type Slot = { state: 'pending' } | { state: 'answered'; clip: Clip } | { state: 'none' };
+
+export class Radio {
+  private readonly sink: AudioSink;
+  private readonly clock: Clock;
+  private readonly listeners: Array<(e: RadioEvent) => void> = [];
+  private nextId = 1;
+  private readonly calls: Clip[] = [];
+  private readonly slots: Slot[] = [];
+  private playing: Clip | null = null;
+  /** Cut by pause; plays first on resume. */
+  private cut: Clip | null = null;
+  private paused = false;
+  private micDown = false;
+  private lastLineEnd = Number.NEGATIVE_INFINITY;
+  private lastMicUp = Number.NEGATIVE_INFINITY;
+  private timer: TimerId | null = null;
+
+  constructor(sink: AudioSink, clock: Clock) {
+    this.sink = sink;
+    this.clock = clock;
+  }
+
+  onEvent(listener: (e: RadioEvent) => void): void {
+    this.listeners.push(listener);
+  }
+
+  /** A pilot's or tower's own call: first in, first out, behind any reply. */
+  say(line: RadioLine, voice: VoiceSpec): void {
+    this.calls.push(this.clip(line, voice));
+    this.pump();
+  }
+
+  /** The player keys the mic. Never refused; a line already playing plays through. */
+  keyDown(): void {
+    this.micDown = true;
+    this.clearTimer();
+  }
+
+  keyUp(): void {
+    if (!this.micDown) throw new Error('radio: keyUp without keyDown');
+    this.micDown = false;
+    this.lastMicUp = this.clock.now();
+    this.pump();
+  }
+
+  /** A transmission was made: its answer plays in this order, ahead of new calls. */
+  expectReply(): Reply {
+    const slot: { s: Slot } = { s: { state: 'pending' } };
+    this.slots.push(slot.s);
+    const index = () => this.slots.indexOf(slot.s);
+    const settle = (next: Slot) => {
+      const i = index();
+      if (i < 0 || slot.s.state !== 'pending') throw new Error('radio: a reply was given twice');
+      slot.s = next;
+      this.slots[i] = next;
+      this.pump();
+    };
+    return {
+      answer: (line, voice) => settle({ state: 'answered', clip: this.clip(line, voice) }),
+      none: () => settle({ state: 'none' }),
+    };
+  }
+
+  /** Stops the playing line at once; nothing starts until resume. */
+  pause(): void {
+    if (this.paused) return;
+    this.paused = true;
+    this.clearTimer();
+    const clip = this.playing;
+    if (clip !== null) {
+      this.playing = null;
+      this.sink.stop(clip.id);
+      this.cut = clip;
+      this.emit('cut', clip);
+    }
+  }
+
+  /** The frequency comes back after LINE_GAP_MS; a line cut by pause plays first, from its start. */
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.lastLineEnd = Math.max(this.lastLineEnd, this.clock.now());
+    this.pump();
+  }
+
+  private clip(line: RadioLine, voice: VoiceSpec): Clip {
+    const clip = { id: this.nextId++, line, voice };
+    this.sink.load(clip);
+    return clip;
+  }
+
+  private emit(type: RadioEvent['type'], clip: Clip): void {
+    const e = { type, clip, at: this.clock.now() };
+    for (const l of this.listeners) l(e);
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== null) this.clock.clearTimer(this.timer);
+    this.timer = null;
+  }
+
+  /** The line that would play next, without taking it; null when nothing may. */
+  private next(): Clip | null {
+    if (this.cut !== null) return this.cut;
+    while (this.slots[0]?.state === 'none') this.slots.shift();
+    const head = this.slots[0];
+    if (head !== undefined) return head.state === 'answered' ? head.clip : null;
+    return this.calls[0] ?? null;
+  }
+
+  private take(clip: Clip): void {
+    if (this.cut === clip) this.cut = null;
+    else if (this.slots[0]?.state === 'answered' && this.slots[0].clip === clip) this.slots.shift();
+    else if (this.calls[0] === clip) this.calls.shift();
+    else throw new Error(`radio: clip ${clip.id} isn't next`);
+  }
+
+  private pump(): void {
+    if (this.paused || this.micDown || this.playing !== null) return;
+    const clip = this.next();
+    if (clip === null) return;
+    const now = this.clock.now();
+    const readyAt = Math.max(this.lastLineEnd + LINE_GAP_MS, this.lastMicUp + MIC_GAP_MS);
+    this.clearTimer();
+    if (now < readyAt) {
+      this.timer = this.clock.setTimer(() => {
+        this.timer = null;
+        this.pump();
+      }, readyAt - now);
+      return;
+    }
+    this.take(clip);
+    this.playing = clip;
+    this.emit('start', clip);
+    this.sink.play(clip.id, () => this.ended(clip));
+  }
+
+  private ended(clip: Clip): void {
+    if (this.playing !== clip) return; // stopped by pause: it plays again on resume
+    this.playing = null;
+    this.lastLineEnd = this.clock.now();
+    this.emit('end', clip);
+    this.sink.release(clip.id);
+    this.pump();
+  }
+}
