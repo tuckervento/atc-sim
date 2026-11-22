@@ -1,15 +1,60 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.1 done; 2.2 next)_
+_Last updated: 2026-11-22 (2.2 done; 2.3 next)_
 
 ## Snapshot
 
-1 of 11 tasks done. **The voice server runs** (2.1): `npm run voice-server` holds the four keys
-and relays Deepgram Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on
-127.0.0.1:8742 only. Phase 2 lives on the `phase2` branch in its own worktree (`atc-sim-phase2`,
-beside the main checkout) until Phase 1's 1.14 closes. Next: 2.2, the radio's lines.
+2 of 11 tasks done.
+- **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
+  Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
+- **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
+  every sim event that goes on the air into a pilot's or tower's line. Callsigns come from
+  `data/airlines.json`, in group form with heavy or super.
+
+Phase 2 lives on the `phase2` branch in its own worktree (`atc-sim-phase2`, beside the main
+checkout) until Phase 1's 1.14 closes. Next: 2.3, the interpreter. Open for Q: 16 airline radio
+names not yet confirmed (Deviations, "2.2: radio names").
 
 ## Completed
+
+- [x] 2.2 — Spoken callsigns and every line the radio says — done 2026-11-22 (me, inline, in the
+  `phase2` worktree; nothing paid). Verified by me:
+  - `npm run typecheck` exit 0. `src/voice/` and `src/server/`: **58 of 58** (14 files), 24 of
+    them new in 2.2. `npm test` **628 of 628** (77 files, 67.0 s) in the worktree, run once the
+    1.14 agent's soak test had finished.
+  - **Readbacks** (`lines.test.ts`):
+    - Every `Instruction` type, in both styles, with the callsign last. The fixtures are a
+      `Record<Instruction['type'], string>` of terse lines parsed by `parseTerse`, so a new type
+      fails the typecheck.
+    - Every destination kind, said by the airport's own name: "Terminal four ramp", "Kilo pad",
+      "Penalty box", "South Hardstand", "company hangar", "Delta hangar". Killed by ignoring a
+      named ramp's name, and by dropping display names.
+    - A say-again repeats the last call after any other readback, or "go ahead" with none.
+  - **Events:** the plan's table, 15 cases on KJFK ids, each gives its line and speaker over 8
+    seeds (e.g. hold line h45352539 → "holding short three one left at Kilo"). Killed by giving
+    tower's lines to the pilot, and by dropping the callback ("Ground, Tower, …").
+    `not-on-frequency`, `say-again-callsign`, `took-off`, a pad arrival and `ramp-waiting` give
+    null. An unknown callsign gets "Station calling Ground, say again." A tower reason that isn't
+    plain words throws.
+  - **No digit in any line:** 25 readbacks, 15 event lines and say-again, × 5 callsigns (an
+    N-number and an A388 among them) × both styles × 20 seeds. Killed by saying runway designators
+    raw ("Crossing 31R at Kilo Echo").
+  - The same seed gives the same lines, and 20 seeds give more than 2 chatty taxi readbacks.
+  - **Callsigns** (`callsigns.test.ts`, `spoken.test.ts`):
+    - all 34 `FLEETS` airlines have a radio name, and all 11 `AIRCRAFT_TYPES` a weight class
+    - 15 group-form flight numbers, as agreed with Q
+    - "Speedbird one seventy-five heavy", "Emirates two oh two super", "November one two three
+      Alpha Bravo"
+  - **Names on KJFK** (`names.test.ts`):
+    - hold lines as tower says them: "31L", the end in use; "4L" where no end is
+    - entrances, terminals, and named destinations, matched by `holdingAreaNames` as the sim
+      matches them
+    - unknown ids throw
+  - **No airport named** in `src/voice/` or `src/server/` code (`airport-agnostic.test.ts`; a
+    "KJFK" planted in `rng.ts` was caught).
+  - **Scans** of the 11 changed and new files: no personal info, no key value (positive controls
+    caught).
+  - **Not verified:** 16 of the 34 radio names (Deviations).
 
 - [x] 2.1 — The voice server and the three service interfaces — done 2026-11-22 (me, inline, in
   the `phase2` worktree). Verified by me:
@@ -93,7 +138,45 @@ beside the main checkout) until Phase 1's 1.14 closes. Next: 2.2, the radio's li
   working out the per-character voice price: six 49-character lines cost $0.0154. The meter's
   $0.0183 matches the arithmetic.
 
+- 2026-11-22 — **2.2: flight numbers in group form, for every airline (Q).** "JetBlue eleven
+  twenty-three", "Delta twelve oh four", "Speedbird one seventy-five heavy". The FAA page
+  (7110.65 2-4-20) refused a fetch (HTTP 403), so Q chose by ear between that and Phase 0's mix.
+- 2026-11-22 — **2.2: heavy and super from the FAA weight class**, as
+  `docs/research/wake-turbulence.md` lists it (7360.1K Appendix A, Verified there): A388 super;
+  B77W, A359, A333, B789 and B763 heavy. The plan's Context guessed wake categories B–D, which is
+  wrong for the B763 (category C, and heavy). The suffix rule itself (7110.65 2-4-20) is as I
+  understand it; the FAA page couldn't be read.
+- 2026-11-22 — **2.2: radio names, 18 of 34 confirmed.** Checked against Wikipedia's "List of
+  airline codes" (its telephony column; read 2026-11-22). They match for AAL, AFR (AIRFRANS,
+  said "Air France"), AIC (AIRINDIA, said "Air India"), AMX, ANA, ASA, AUA, BAW, CAL, CCA, CPA,
+  DAL, EIN, ETD, EVA, FIN and UAE. DLH has only a historic row there ("DEUTSCHE LUFT HANSA",
+  "became Lufthansa"), so it's "Lufthansa". **Unconfirmed, for Q:** KAL Korean Air, THY Turkish,
+  SWR Swiss, LOT Pollot, TAP Air Portugal, SAS Scandinavian, ITY Itarrow, KLM, VIR Virgin, SIA
+  Singapore, WJA WestJet, JBU JetBlue, ICE Ice Air, IBE Iberia, JAL Japan Air, QTR Qatari. The
+  page was cut off before them; its per-letter sub-pages could settle them.
+- 2026-11-22 — **2.2: what the pilots and tower say, where the plan left it open.**
+  - **Unable reasons aren't spoken.** The sim writes them for the event log, with names like
+    "31R", so the pilot says a plain unable for the instruction ("Unable, verify the route") and
+    the log says why.
+  - **Tower's hold and cancel reasons are said as given**, since they're plain words today
+    ("traffic on final", "landing traffic"); one that isn't throws rather than being read out
+    wrong. Tower's "unable a crossing" doesn't give its reason.
+  - **`say-again-callsign` gets no line.** It's the player asking whoever called to say again, so
+    2.5 answers it with the last caller's repeat. The plan put it beside the unknown callsign;
+    that was my misreading. An unknown callsign gets "Station calling Ground, say again." (PRD
+    §6.1).
+  - Lines say "Ground", never an airport's name.
+- 2026-11-22 — **2.2: small departures from the plan's file list.**
+  - `radioNames(airport)` reads the default configuration itself, where the plan had it take the
+    ends in use. That's the same rule as `session.ts`'s private `runwayNamer`, written a second
+    time (not abstracted).
+  - The seeded generator is its own file, `src/voice/rng.ts`.
+  - The no-airport-names test is `src/server/airport-agnostic.test.ts`, because it needs
+    `node:fs` and `src/voice/` has no Node types. It covers both folders, so 2.3's planned check
+    exists already.
+  - A release time reads in either form, "1452" (terse) or "14:52" (`commands.ts`).
+
 ## Next Up
 
-- 2.2 — Spoken callsigns and every line the radio says (no dependencies; off `src/sim/`, so it
-  can run before 1.14 closes). 2.4 can also start.
+- 2.3 — The interpreter: game context in, a command out (needs 2.1 and 2.2, both done; off
+  `src/sim/`). Its Acceptance has one paid check (5 transcripts). 2.4 can also start.
