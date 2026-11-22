@@ -149,7 +149,7 @@ import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '
 import type { Edge, EdgeId, Gate, GateId, NodeId, Point, RampHandoff, RampHandoffId, TerminalId } from '../airport/types.ts';
 import { AIRCRAFT_TYPES, isAircraftType, type AircraftTypeCode } from './aircraft-types.ts';
 import { DECEL_MPS2, KNOT_MPS, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S } from './movement.ts';
-import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type ParkedSpec } from './reservations.ts';
+import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type MovementSpec, type ParkedSpec } from './reservations.ts';
 import { createRng, nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
@@ -907,8 +907,12 @@ function trailOf(ac: Aircraft, i: number): { nodes: NodeId[]; edges: EdgeId[] } 
  * The gates `ac` could be given at `terminal`, coming in with its body along `trail` (which ends
  * at the entrance, arrived along `arrived`): free, it fits and can leave again, reachable over ramp
  * lanes, its way in clear of everything parked for good (it could never get past that; seed 666,
- * EVA1126), its parked footprint clear, and, parked there, it leaves every occupied gate a way out
- * (keepsWaysOut). The ramp's own test, for assignGate and gatesFor.
+ * EVA1126) and of everything that will be: an arrival still taxiing in has no gate hold and isn't
+ * parked yet, but its parked footprint (parkedBlocksWay) would shut the way in once it is (1.14,
+ * soak seed 9: CPA6089 was given a gate, then CPA5278 parked at the next one and ramp took it
+ * back, leaving it stuck at the entrance); its parked footprint clear, and, parked there, it
+ * leaves every occupied gate a way out (keepsWaysOut). The ramp's own test, for assignGate and
+ * gatesFor. (`called` arrivals count through their gate hold.)
  */
 function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge): Gate[] {
   return sim.index.airport.gates.filter((g) => {
@@ -916,8 +920,13 @@ function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { 
     const wayIn = wayInTrack(sim, trail, arrived, g.id);
     if (wayIn === null) return false;
     const leg: Leg = { nodes: wayIn.track.nodes, edges: wayIn.track.edges, from: wayIn.s, to: wayIn.track.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(ac.cruiseMps) };
-    if (parkedInTheWay(sim, { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs: [leg], stays: true }, [gateHoldId(ac.callsign)]) !== null) return false;
+    const spec: MovementSpec = { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs: [leg], stays: true };
+    if (parkedInTheWay(sim, spec, [gateHoldId(ac.callsign)]) !== null) return false;
     if (parkedConflict(sim, parkedAt(sim, gateHoldId(ac.callsign), g.id, ac.type)) !== null) return false;
+    for (const r of sim.world.ramp.aircraft) {
+      if (r.phase !== 'taxi-in' || r.callsign === ac.callsign) continue;
+      if (parkedBlocksWay(sim, parkedAt(sim, `${r.callsign} parked`, r.gate, aircraftOf(sim, r.callsign).type), spec)) return false;
+    }
     return keepsWaysOut(sim, g.id, ac.type);
   });
 }

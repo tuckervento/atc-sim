@@ -560,6 +560,37 @@ describe("gates an arrival can be given (gatesFor, the ramp's own test)", () => 
     expect(nc.length).toBeGreaterThan(0);
     expect(any).toEqual(expect.arrayContaining(nc));
   });
+
+  it("leaves out a gate whose way in an arrival taxiing in to its gate will shut once it parks: a B77W stopped at NC isn't given one, then have it taken back (1.14, soak seed 9, CPA6089 behind CPA5278 at g1011515853) (KJFK)", () => {
+    // Seed 2 gives the first B77W g1011515853 (checked below). Real sim throughout: both taxi from
+    // the foot of NC's stub on 'taxi ramp via NC, monitor ramp'; the second waits at NC while the
+    // first is still taxiing in.
+    const sim = createSim(KJFK, { seed: 2 });
+    const toNC = (callsign: string): void => {
+      addAircraft(sim, { callsign, type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n457816316', arrivedVia: null } });
+      transmit(sim, `${callsign} taxi ramp via NC, monitor ramp`);
+    };
+    const rampRecord = (callsign: string) => sim.world.ramp.aircraft.find((r) => r.callsign === callsign);
+    toNC('CPA5278');
+    runUntil(sim, (e) => e.type === 'ramp-accepted', 10 * 60 * 10);
+    expect(rampRecord('CPA5278')).toMatchObject({ phase: 'taxi-in', gate: 'g1011515853' });
+    step(sim, 200); // clear of the stub's foot, where the second starts
+    toNC('CPA6089');
+    runUntil(sim, (e) => e.type === 'arrived' && e.callsign === 'CPA6089', 10 * 60 * 10);
+    expect(rampRecord('CPA5278')).toMatchObject({ phase: 'taxi-in' });
+
+    // Parked at g1011515853 the first shuts the way in to these (g1011515868 and g974788091 are the
+    // ones this sim's geometry would give the second; the other five are seed 9's).
+    const offered = gatesFor(sim, 'CPA6089', 'rhNC');
+    for (const gate of ['g1011515868', 'g974788091', 'g1011515854', 'g1011515855', 'g1011515857', 'g1011515859', 'g1011515860']) expect(offered).not.toContain(gate);
+
+    // Whatever it's given stays its: ramp doesn't take it back when the first parks.
+    step(sim, 1);
+    const given = rampRecord('CPA6089')?.gate;
+    runUntil(sim, (e) => e.type === 'arrived-at-gate' && e.callsign === 'CPA5278', 10 * 60 * 10);
+    step(sim, 5);
+    expect(rampRecord('CPA6089')?.gate).toBe(given);
+  });
 });
 
 describe('departures', () => {
