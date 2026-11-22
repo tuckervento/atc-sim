@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RadioLine } from '../../voice/lines.ts';
 import { decodeAudio, encodeAudio, type ServerMessage } from '../../voice/protocol.ts';
 import type { Clip } from '../../voice/radio.ts';
+import type { LineRow } from '../../voice/session-log.ts';
 import { VOICES, voiceNamed } from '../../voice/voices.ts';
 import { connectVoice, type SocketLike } from './voice-client.ts';
 
@@ -151,5 +152,19 @@ describe('the voice client', () => {
     socket.onclose?.({} as CloseEvent);
     await expect(open).rejects.toThrow('the voice server closed the connection');
   });
+  it("sends a session-log row as a log message, and drops rows once the server is gone (the loss is said once)", async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.hello();
+    const client = await connecting;
+    const problems: string[] = [];
+    client.onProblem((m) => problems.push(m));
+    const row: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Gary', text: 'One.', start: 0, end: 900, cut: null };
+    client.log(row);
+    expect(socket.sent).toEqual([{ type: 'log', row }]);
+    socket.onclose?.({} as CloseEvent);
+    client.log(row);
+    expect(socket.sent).toHaveLength(1);
+    expect(problems).toEqual(['the voice server closed the connection']);
+  });
 });
-

@@ -111,6 +111,8 @@ export async function startVoice(airport: Airport, seed: number): Promise<VoiceS
   radio.onEvent((e) => console.debug(`radio ${e.type} ${Math.round(e.at)} ms ${e.clip.voice.name}: ${e.clip.line.text}`));
   const speaker = createSpeaker({ airport, seed, radio });
   window.atcRadioTrace = speaker.trace;
+  // The session log (2.7): the server writes these with its own rows, one file per connection.
+  speaker.onAired((e) => client.log({ kind: 'line', clip: e.clip, speaker: e.speaker, callsign: e.callsign, voice: e.voice, text: e.text, start: e.start, end: e.end, cut: e.cut }));
 
   return {
     on: true,
@@ -121,7 +123,7 @@ export async function startVoice(airport: Airport, seed: number): Promise<VoiceS
       onProblem: (listener) => problems.push(listener),
       status: audio.state === 'suspended' ? 'Voice on. Click the page or press a key to start the radio.' : 'Voice on.',
       attach(session, log) {
-        const tx = new Transmitter({ session, radio, server: client, now: () => performance.now(), lastLines: () => speaker.lastLines(), log });
+        const tx = new Transmitter({ session, radio, server: client, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });
         transmitter = tx;
         window.atcTransmitSpeech = (text, voice = 'Rob') => transmitSpeech(client, tx, text, voice);
         return microphone(tx, problem);

@@ -326,6 +326,41 @@ they do today.
   - Context: run it after 2.8 and 2.10 if they're done, so the numbers reflect the final loop. A
     preference, not a dependency.
 
+- [ ] **2.12 — Say-again replays the audio already heard**
+  - Scope: `src/web/game/` (added by Q 2026-11-22, from BACKLOG.md "Voice"):
+    - Today a say-again's reply is a new clip, so the sink's `load` (`radio-audio.ts`) asks the
+      voice server for the same text in the same voice again: paid twice, and a fresh first byte
+      (125–211 ms warm, 2.1's smoke).
+    - Keep the finished audio of lines that aired, keyed by voice and text, and serve `load` from
+      it when a new clip matches exactly. The sink already keeps a clip's chunks until `release`,
+      and replays a cut clip from them; this keeps them past `release` for a match.
+    - Only audio that streamed to the end without an error is kept. A partial or failed line is
+      fetched again, as today.
+    - How much is kept (each callsign's last line, or the last N lines) is the implementer's call,
+      recorded. A line is about 150 KB (24 kHz PCM16, ~3 s).
+  - Depends on: 2.5 (and after 2.6, which edited `voice-client.ts` beside it: Q, 2026-11-22)
+  - Acceptance:
+    - Tests with a fake source and a fake AudioContext:
+      - a say-again whose reply is the repeat alone plays the aired audio, sample for sample, and
+        makes no source request
+      - a readback that only ends with the repeat (say-again plus another instruction) fetches as
+        today: its text differs
+      - the same text in another voice fetches
+      - a line that failed or was released before its audio finished isn't reused
+      - a replayed clip still reports its first sample (`onFirstSample`, 2.6's latency), and pause
+        and resume behave as for a fetched clip
+    - The full suite and typecheck pass.
+    - The dev trace (`TraceEntry`, `voice.ts`) says whether each airing was replayed or fetched.
+    - In Chrome, KJFK seed 5, dev build with the server: a typed say-again to a flight that has
+      spoken replays its line, marked replayed in `window.atcRadioTrace`, with no `speak` sent for
+      it (the server logs none, so count it in the browser), and no console errors.
+  - Context:
+    - The radio's rules (`radio.ts`) don't change: a replayed clip is queued and gapped like any
+      other. Only where its audio comes from changes.
+    - If 2.7 is done first, its per-line row should carry the trace's replayed mark, so the
+      report's spend and voice latency don't count it as fetched.
+    - The tower splice (BACKLOG.md, "Voice") is deferred by Q and not part of this task.
+
 ## Parallelizable Tracks
 
 - 2.1, 2.2 and 2.4 have no dependencies and touch separate folders, so they can run at once,
@@ -334,3 +369,4 @@ they do today.
   run before 1.14 closes.
 - 2.9 (after 2.3) can run alongside 2.5–2.7.
 - 2.8 is the only task that waits for 1.14.
+- 2.12 (after 2.5 and 2.6) touches only the browser's radio sink, so it can run beside 2.7–2.10.

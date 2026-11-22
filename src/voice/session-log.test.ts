@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { parseLogRow, type LineRow, type TransmissionRow } from './session-log.ts';
+
+/** A deep copy, so the parser is handed a fresh object, not the fixture. */
+const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+
+const transmission: TransmissionRow = {
+  kind: 'transmission',
+  n: 1,
+  heard: 'delta four hold position',
+  callsign: 'DAL4',
+  command: 'DAL4 hold',
+  notUnderstood: null,
+  answer: [{ event: 'command-applied', text: null }],
+  readback: 'Holding position, Delta four.',
+  voice: 'Rob',
+  releasedAt: 1000,
+  from: 1000,
+  firstSample: 2800,
+  endToEndMs: 1800,
+  stt: { connectMs: 400, readyBeforeRelease: true, finalMs: 120, audioMs: 1500, usd: 0.0002 },
+  interpreter: { ms: 1500, serverMs: 1300, newConnection: false, usd: 0.0001 },
+  error: null,
+};
+
+const line: LineRow = { kind: 'line', clip: 3, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 500, end: 3100, cut: null };
+
+describe('parseLogRow', () => {
+  it('accepts a transmission row and a line row, deep-equal', () => {
+    expect(parseLogRow(copy(transmission))).toEqual(transmission);
+    expect(parseLogRow(copy(line))).toEqual(line);
+    const failed: TransmissionRow = { ...transmission, heard: null, callsign: null, command: null, notUnderstood: 'speech-to-text: socket closed', answer: [], readback: null, voice: null, from: null, firstSample: null, endToEndMs: null, stt: null, interpreter: null, error: 'speech-to-text: socket closed' };
+    expect(parseLogRow(copy(failed))).toEqual(failed);
+  });
+
+  it('refuses an unknown kind, an extra or missing field, and a field of the wrong type', () => {
+    expect(() => parseLogRow({ ...line, kind: 'audio' })).toThrow(/kind/);
+    expect(() => parseLogRow({ ...line, pcm: 'AAAA' })).toThrow(/pcm/);
+    const { text: _text, ...noText } = line;
+    expect(() => parseLogRow(noText)).toThrow(/text/);
+    expect(() => parseLogRow({ ...line, start: '500' })).toThrow(/start/);
+    expect(() => parseLogRow({ ...transmission, stt: { ...transmission.stt, samples: [1, 2] } })).toThrow(/samples/);
+    expect(() => parseLogRow({ ...transmission, answer: [{ event: 'unable', text: 7 }] })).toThrow(/answer/);
+    expect(() => parseLogRow([line])).toThrow(/object/);
+  });
+});

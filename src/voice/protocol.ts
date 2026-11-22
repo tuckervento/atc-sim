@@ -7,6 +7,9 @@
 // and the readback, lives in the browser. Phase 0 measured the localhost hop at under 1 ms.
 //
 // Requests carry an `id` the client picks (a u32); every answer, error and audio frame names it.
+// A `log` row is not a request: it has no id, and only an error (with id null) answers it.
+
+import { parseLogRow, type BrowserRow } from './session-log.ts';
 
 /** Microphone audio, client to server: PCM16LE mono at this rate (Deepgram's linear16). */
 export const MIC_SAMPLE_RATE = 16_000;
@@ -68,7 +71,9 @@ export type ClientMessage =
   /** `prompt` is the static, cacheable part (2.3 owns it); `schema` asks for strict JSON, or null for free text. */
   | { type: 'interpret'; id: number; prompt: string; context: string; transcript: string; schema: JsonSchema | null }
   /** Say `text` in the voice named `voice` (src/voice/voices.ts). */
-  | { type: 'speak'; id: number; voice: string; text: string };
+  | { type: 'speak'; id: number; voice: string; text: string }
+  /** A row for the session log (session-log.ts), written as it comes. Nothing answers it, except an error. */
+  | { type: 'log'; row: BrowserRow };
 
 /**
  * A client's text frame, checked field by field. Throws a message naming the message type and
@@ -115,6 +120,8 @@ export function parseClientMessage(text: string): ClientMessage {
       const i = id();
       return { type, id: i, voice: str('voice'), text: str('text') };
     }
+    case 'log':
+      return { type, row: parseLogRow(m.row) };
     default:
       throw new Error(`unknown message type ${JSON.stringify(type)}`);
   }

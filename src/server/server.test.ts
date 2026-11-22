@@ -4,12 +4,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { decodeAudio, encodeAudio, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
+import type { LineRow } from '../voice/session-log.ts';
 import { VOICES } from '../voice/voices.ts';
 import { startServer, type RunningServer } from './server.ts';
+import { memorySessionLogs, type SessionLogOpener } from './session-log.ts';
 import type { InterpretRequest, Services, SpeechToText, SttTurn, Voice } from './services.ts';
 import { SpendMeter } from './spend.ts';
 
 const KEY = 'sk-test-0123456789abcdefWXYZ';
+
+/** A browser's line row (src/voice/session-log.ts). */
+const LINE: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 100, end: 2100, cut: null };
 
 /** Fake services: speech-to-text reports the bytes it got; voices send `pcm` chunks; the interpreter echoes. */
 function fakes(options: { answer?: (r: InterpretRequest) => string; pcm?: number[][] } = {}) {
@@ -95,8 +100,8 @@ afterEach(async () => {
   server = null;
 });
 
-async function start(services: Services, meter = new SpendMeter(5)) {
-  server = await startServer({ services, meter, keys: [KEY], port: 0 });
+async function start(services: Services, meter = new SpendMeter(5), openLog: SessionLogOpener = memorySessionLogs().open) {
+  server = await startServer({ services, meter, keys: [KEY], port: 0, openLog });
   const c = await client(server.port);
   sockets.push(c.ws);
   return c;
@@ -137,7 +142,7 @@ describe('the voice server', () => {
   it('withholds any message carrying a key, and says so instead', async () => {
     const f = fakes({ answer: () => `{"callsign":"DAL4","note":"${KEY}"}` });
     const logged: string[] = [];
-    server = await startServer({ services: f.services, meter: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l) });
+    server = await startServer({ services: f.services, meter: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l), openLog: memorySessionLogs().open });
     const c = await client(server.port);
     sockets.push(c.ws);
     c.send({ type: 'interpret', id: 3, prompt: 'P', context: 'C', transcript: 'T', schema: null });
@@ -150,7 +155,7 @@ describe('the voice server', () => {
 
   it("listens on 127.0.0.1 only, and refuses another site's page, another Host, or another path", async () => {
     const f = fakes();
-    server = await startServer({ services: f.services, meter: new SpendMeter(5), keys: [KEY], port: 0 });
+    server = await startServer({ services: f.services, meter: new SpendMeter(5), keys: [KEY], port: 0, openLog: memorySessionLogs().open });
     expect(server.address).toBe('127.0.0.1');
     const port = server.port;
     /** The HTTP status the upgrade got: 101 when it opened. */
@@ -197,5 +202,55 @@ describe('the voice server', () => {
     expect(await c.next('error', 6)).toMatchObject({ where: 'stt', message: "audio for turn 6, which isn't open" });
     c.send({ type: 'stt-end', id: 8 });
     expect(await c.next('error', 8)).toMatchObject({ where: 'stt', message: 'no open turn 8' });
+  });
+  it("logs the session: its opening, each request with what it cost, and the browser's rows, each stamped", async () => {
+    const logs = memorySessionLogs();
+    const c = await start(fakes().services, new SpendMeter(5), logs.open);
+    c.send({ type: 'stt-start', id: 1, hints: [] });
+    c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: new Uint8Array(64) }));
+    c.send({ type: 'stt-end', id: 1 });
+    const t = await c.next('transcript', 1);
+    c.send({ type: 'interpret', id: 2, prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    const a = await c.next('answer', 2);
+    c.send({ type: 'speak', id: 3, voice: 'Rob', text: 'Wilco.' });
+    const s = await c.next('speak-end', 3);
+    c.send({ type: 'speak', id: 4, voice: 'Bob', text: 'Wilco.' });
+    await c.next('error', 4);
+    c.send({ type: 'log', row: LINE });
+    // Messages are handled in order, so the row is written before the next request is answered.
+    c.send({ type: 'interpret', id: 5, prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    await c.next('answer', 5);
+
+    expect(logs.sessions).toHaveLength(1);
+    const rows = logs.sessions[0] ?? [];
+    for (const r of rows) expect(r.at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    const strip = rows.map(({ at: _at, ...r }) => r);
+    expect(strip).toEqual([
+      { kind: 'session', maxSpendUsd: 5 },
+      { kind: 'request', service: 'stt', id: 1, timings: t.timings },
+      { kind: 'request', service: 'interpret', id: 2, timings: a.timings },
+      { kind: 'request', service: 'speak', id: 3, voice: 'Rob', chars: 6, timings: s.timings },
+      { kind: 'request', service: 'speak', id: 4, error: 'no voice "Bob"; the voices are Sebastian, Derrick, Gary, Daniel, Rob, Russell' },
+      LINE,
+      { kind: 'request', service: 'interpret', id: 5, timings: a.timings },
+    ]);
+  });
+
+  it('refuses a malformed log row with an error naming the field, and withholds one carrying a key', async () => {
+    const logs = memorySessionLogs();
+    const logged: string[] = [];
+    server = await startServer({ services: fakes().services, meter: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l), openLog: logs.open });
+    const c = await client(server.port);
+    sockets.push(c.ws);
+    c.ws.send(JSON.stringify({ type: 'log', row: { ...LINE, pcm: 'AAAA' } }));
+    expect(await c.next('error')).toEqual({ type: 'error', id: null, where: 'protocol', message: 'log row: row.pcm is not a field' });
+    c.send({ type: 'log', row: { ...LINE, text: `Roger, ${KEY}.` } });
+    c.send({ type: 'interpret', id: 1, prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    await c.next('answer', 1);
+    const rows = (logs.sessions[0] ?? []).map(({ at: _at, ...r }) => r);
+    expect(rows.map((r) => r.kind)).toEqual(['session', 'withheld', 'request']);
+    expect(rows[1]).toEqual({ kind: 'withheld', what: 'line' });
+    expect(JSON.stringify(logs.sessions)).not.toContain(KEY);
+    expect(logged).toEqual(['voice-server: withheld a log row (line) that contained an API key']);
   });
 });

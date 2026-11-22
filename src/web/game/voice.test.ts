@@ -7,7 +7,7 @@ import { parseTerse } from '../../sim/terse.ts';
 import { Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
 import { TOWER_VOICE } from '../../voice/voice-assign.ts';
 import { advance, createSession, type Session } from './session.ts';
-import { createSpeaker, type Speaker } from './voice.ts';
+import { createSpeaker, type TraceEntry, type Speaker } from './voice.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -200,5 +200,22 @@ describe('the sim speaks', () => {
     // Seed 1's wording, pinned (DAL4 is chatty).
     expect(v.speaker.trace[0]?.text).toBe('Holding position, Delta four. Unable that route, say again the route, Delta four.');
   });
+  it('tells onAired of each airing once it ends or is cut: a line cut by pause and replayed is two', () => {
+    const v = scene();
+    const aired: TraceEntry[] = [];
+    v.speaker.onAired((e) => aired.push({ ...e }));
+    v.type('DAL4 hold');
+    v.clock.advanceTo(v.clock.t + 1000);
+    expect(v.speaker.trace).toHaveLength(1);
+    expect(aired).toEqual([]);
+    v.radio.pause();
+    v.clock.advanceTo(v.clock.t + 5000);
+    v.radio.resume();
+    v.clock.advanceTo(v.clock.t + 5000);
+    expect(aired.map((e) => [e.clip, e.text, e.end === null, e.cut === null])).toEqual([
+      [1, v.speaker.trace[0]?.text, true, false],
+      [1, v.speaker.trace[0]?.text, false, true],
+    ]);
+    expect(aired).toEqual(v.speaker.trace);
+  });
 });
-

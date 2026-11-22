@@ -186,9 +186,10 @@ export function submit(session: Session, input: string): SubmitResult {
  * understood command is applied now, as the console's are; its answer, or the say-again for one
  * not understood, goes into `reply`, the slot opened when the player let go of the key. Returns
  * the heard-text line ("“…” → WJA3571 taxi 31L via G", or "→ not understood") and what applying
- * caused. `heard` null: speech-to-text failed. Needs the session's radio: it's the voice path.
+ * caused, with the events it caused (none when not understood) for the session log (2.7).
+ * `heard` null: speech-to-text failed. Needs the session's radio: it's the voice path.
  */
-export function applyHeard(session: Session, heard: string | null, interpretation: Interpretation, reply: Reply): LogLine[] {
+export function applyHeard(session: Session, heard: string | null, interpretation: Interpretation, reply: Reply): { lines: LogLine[]; events: SimEvent[] } {
   const radio = session.radio;
   if (radio === null) throw new Error('a spoken transmission in a session with no radio');
   const tick = session.sim.world.tick;
@@ -196,12 +197,12 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: interpretation.ok ? interpretation.command.callsign : interpretation.callsign, text: said };
   if (!interpretation.ok) {
     radio.notUnderstood(interpretation.callsign, session.sim, reply);
-    return [echo];
+    return { lines: [echo], events: [] };
   }
   applyCommand(session.sim, interpretation.command);
   const { events, lines } = drain(session);
   radio.transmission(events, session.sim, reply);
-  return [echo, ...lines];
+  return { lines: [echo, ...lines], events };
 }
 
 /**

@@ -14,6 +14,9 @@
 //   frequency.
 // - Timing (PRD §6.3): from the last release before the answer starts to the answer's first sample
 //   out of the speakers, with the server's speech-to-text and interpreter times beside it.
+// - The session log (2.7): one row per transmission, written once its answer is known and timed:
+//   at the answer's first sample; at once when there's no reply; or, if the answer's audio never
+//   came out, when its line ends.
 
 import { listAircraft, TICK_HZ } from '../../sim/sim.ts';
 import { readAnswer, type Interpretation } from '../../voice/answer.ts';
@@ -22,11 +25,14 @@ import type { RadioLine } from '../../voice/lines.ts';
 import { staticPrompt } from '../../voice/prompt.ts';
 import type { InterpretTimings, SttTimings } from '../../voice/protocol.ts';
 import type { Clip, Radio, Reply } from '../../voice/radio.ts';
+import type { AnswerEvent, TransmissionRow } from '../../voice/session-log.ts';
+import type { VoiceSpec } from '../../voice/voices.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
 import { sttHints } from '../../voice/vocab.ts';
-import { formatSimTime, type LogLine } from './event-log.ts';
+import { answerText, formatSimTime, type LogLine } from './event-log.ts';
 import { applyHeard, type Session } from './session.ts';
 import type { SttTurn, VoiceClient } from './voice-client.ts';
+import { ANSWER_TYPES } from './voice.ts';
 
 /** A shorter hold is a tap, not a transmission (the spike's MIN_HOLD_MS). */
 export const MIN_HOLD_MS = 300;
@@ -53,13 +59,30 @@ export interface TransmitterOptions {
   lastLines(): ReadonlyMap<string, string>;
   /** Lines for the event log. */
   log(lines: LogLine[]): void;
+  /** The session log's row for each transmission (2.7). */
+  writeRow(row: TransmissionRow): void;
 }
 
 type Outcome = { heard: string | null; interpretation: Interpretation; stt: SttTimings | null; interpreter: InterpretTimings | null; error: string | null };
 
 interface Transmission {
+  /** 1, 2, …, in the order made. */
+  n: number;
+  releasedAt: number;
   reply: Reply;
   outcome: Outcome | null;
+}
+
+/** An applied transmission, until its row is written. */
+interface Logged {
+  tx: Transmission;
+  outcome: Outcome;
+  /** What went on the air in reply; null for none. */
+  said: { line: RadioLine; voice: VoiceSpec } | null;
+  /** The sim's answer: null until applyHeard returns. */
+  answer: AnswerEvent[] | null;
+  /** Undefined until known: null when there's no audio to time (no reply, or it never came out). */
+  timing: TransmissionTiming | null | undefined;
 }
 
 export class Transmitter {
@@ -71,13 +94,22 @@ export class Transmitter {
   private talking: { turn: SttTurn; downAt: number } | null = null;
   private readonly queue: Transmission[] = [];
   private lastRelease = Number.NEGATIVE_INFINITY;
+  private made = 0;
   /** An answer's line, until its first sample: whose it is. */
-  private readonly answering = new Map<RadioLine, Outcome>();
+  private readonly answering = new Map<RadioLine, Logged>();
 
   constructor(options: TransmitterOptions) {
     this.options = options;
     this.prompt = staticPrompt(options.session.airport);
     this.hints = sttHints(options.session.airport);
+    // An answer that ends with no first sample: its audio never came out (the sink reported why).
+    options.radio.onEvent((e) => {
+      if (e.type !== 'end') return;
+      const logged = this.answering.get(e.clip.line);
+      if (logged === undefined) return;
+      this.answering.delete(e.clip.line);
+      this.settle(logged, null);
+    });
   }
 
   get isTalking(): boolean {
@@ -110,7 +142,7 @@ export class Transmitter {
     const views = listAircraft(session.sim);
     const context = liveContext(views, session.airport, this.options.lastLines());
     const heardFrom = onFrequency(views);
-    const tx: Transmission = { reply: this.options.radio.expectReply(), outcome: null };
+    const tx: Transmission = { n: ++this.made, releasedAt, reply: this.options.radio.expectReply(), outcome: null };
     this.queue.push(tx);
     const work = async (): Promise<Outcome> => {
       let stt: SttTimings | null = null;
@@ -143,9 +175,10 @@ export class Transmitter {
 
   /** The sink's onFirstSample: times the answer it belongs to, once. */
   firstSample(clip: Clip, pageMs: number): void {
-    const outcome = this.answering.get(clip.line);
-    if (outcome === undefined) return;
+    const logged = this.answering.get(clip.line);
+    if (logged === undefined) return;
     this.answering.delete(clip.line);
+    const outcome = logged.outcome;
     const timing: TransmissionTiming = {
       callsign: clip.line.callsign,
       heard: outcome.heard,
@@ -156,6 +189,7 @@ export class Transmitter {
       interpreter: outcome.interpreter,
     };
     this.timings.push(timing);
+    this.settle(logged, timing);
     const s = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
     const parts = [timing.stt ? `speech-to-text ${s(timing.stt.finalMs)}` : null, timing.interpreter ? `interpreter ${s(timing.interpreter.ms)}` : null].filter((p) => p !== null);
     this.logInfo(`${timing.callsign ?? 'Station calling'}: ${(timing.endToEndMs / 1000).toFixed(1)} s, release to answer${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`);
@@ -167,15 +201,56 @@ export class Transmitter {
       this.queue.shift();
       const outcome = head.outcome;
       if (outcome.error !== null) this.logInfo(`Voice: the transmission failed: ${outcome.error}`);
+      const logged: Logged = { tx: head, outcome, said: null, answer: null, timing: undefined };
       const reply: Reply = {
         answer: (line, voice) => {
-          this.answering.set(line, outcome);
+          logged.said = { line, voice };
+          this.answering.set(line, logged);
           head.reply.answer(line, voice);
         },
-        none: () => head.reply.none(),
+        none: () => {
+          logged.timing = null;
+          head.reply.none();
+        },
       };
-      this.options.log(applyHeard(this.options.session, outcome.heard, outcome.interpretation, reply));
+      const { session } = this.options;
+      const { lines, events } = applyHeard(session, outcome.heard, outcome.interpretation, reply);
+      if (logged.said === null && logged.timing === undefined) throw new Error(`transmission ${head.n}: the radio was given neither an answer nor none`);
+      logged.answer = events.filter((e) => ANSWER_TYPES.has(e.type)).map((e) => ({ event: e.type, text: answerText(e, session.logContext) }));
+      if (logged.timing !== undefined) this.write(logged);
+      this.options.log(lines);
     }
+  }
+
+  /** The answer is timed, or has no audio to time: writes the row once the sim's answer is known too. */
+  private settle(logged: Logged, timing: TransmissionTiming | null): void {
+    logged.timing = timing;
+    if (logged.answer !== null) this.write(logged);
+  }
+
+  private write(logged: Logged): void {
+    const { tx, outcome, said, answer } = logged;
+    if (answer === null || logged.timing === undefined) throw new Error(`transmission ${tx.n}: its row was written before it was settled`);
+    const i = outcome.interpretation;
+    const t = logged.timing;
+    this.options.writeRow({
+      kind: 'transmission',
+      n: tx.n,
+      heard: outcome.heard,
+      callsign: i.ok ? i.command.callsign : i.callsign,
+      command: i.ok ? i.terse : null,
+      notUnderstood: i.ok ? null : i.reason,
+      answer,
+      readback: said === null ? null : said.line.text,
+      voice: said === null ? null : said.voice.name,
+      releasedAt: tx.releasedAt,
+      from: t === null ? null : t.from,
+      firstSample: t === null ? null : t.firstSample,
+      endToEndMs: t === null ? null : t.endToEndMs,
+      stt: outcome.stt,
+      interpreter: outcome.interpreter,
+      error: outcome.error,
+    });
   }
 
   private logInfo(text: string): void {

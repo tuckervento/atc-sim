@@ -2,6 +2,11 @@
 // every frame it's sent checked by the guard. A failed request answers with an `error` frame for
 // its id; nothing is dropped silently. The spend meter is checked before each paid request and
 // charged after it.
+//
+// Each connection is one session log (2.7, src/voice/session-log.ts): a `session` row when it
+// opens; a `request` row as each paid request finishes or fails (stt-end, interpret, speak), with
+// what the meter charged; and the browser's own rows (`log` messages). A row carrying a key is
+// withheld, as a frame would be.
 
 import type { WebSocket } from 'ws';
 import { decodeAudio, encodeAudio, parseClientMessage, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
@@ -9,6 +14,7 @@ import { VOICES, voiceNamed } from '../voice/voices.ts';
 import { describeError } from './env.ts';
 import { containsKey, WITHHELD_MESSAGE } from './guard.ts';
 import type { Services, SttTurn } from './services.ts';
+import type { SessionLogOpener, UnstampedRow } from './session-log.ts';
 import { CEILING_USD, voiceUsd, type SpendMeter } from './spend.ts';
 
 export interface ConnectionDeps {
@@ -18,11 +24,24 @@ export interface ConnectionDeps {
   keys: readonly string[];
   /** Server-side log lines (stderr by default). */
   log?: (line: string) => void;
+  /** Opens this connection's session log. */
+  openLog: SessionLogOpener;
 }
 
 export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   const log = deps.log ?? ((line: string) => console.error(line));
   const turns = new Map<number, SttTurn>();
+  const sessionLog = deps.openLog();
+  if (sessionLog.path !== null) log(`voice-server: a client connected; logging to ${sessionLog.path}`);
+
+  const record = (row: UnstampedRow): void => {
+    if (containsKey(JSON.stringify(row), deps.keys)) {
+      log(`voice-server: withheld a log row (${row.kind}) that contained an API key`);
+      sessionLog.write({ kind: 'withheld', what: row.kind });
+      return;
+    }
+    sessionLog.write(row);
+  };
 
   const send = (message: ServerMessage): void => {
     if (ws.readyState !== ws.OPEN) return;
@@ -57,12 +76,9 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
         turns.delete(m.id);
         const r = await turn.finish();
         deps.meter.add(r.usd);
-        send({
-          type: 'transcript',
-          id: m.id,
-          text: r.transcript,
-          timings: { connectMs: r.connectMs, readyBeforeRelease: r.readyBeforeRelease, finalMs: r.finalMs, audioMs: r.audioMs, usd: r.usd },
-        });
+        const timings = { connectMs: r.connectMs, readyBeforeRelease: r.readyBeforeRelease, finalMs: r.finalMs, audioMs: r.audioMs, usd: r.usd };
+        record({ kind: 'request', service: 'stt', id: m.id, timings });
+        send({ type: 'transcript', id: m.id, text: r.transcript, timings });
         return;
       }
       case 'stt-cancel': {
@@ -74,7 +90,9 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
         deps.meter.check(CEILING_USD.interpret, 'interpret');
         const r = await deps.services.interpreter.interpret({ prompt: m.prompt, context: m.context, transcript: m.transcript, schema: m.schema });
         deps.meter.add(r.usd);
-        send({ type: 'answer', id: m.id, text: r.text, timings: { ms: r.ms, serverMs: r.serverMs, newConnection: r.newConnection, usd: r.usd } });
+        const timings = { ms: r.ms, serverMs: r.serverMs, newConnection: r.newConnection, usd: r.usd };
+        record({ kind: 'request', service: 'interpret', id: m.id, timings });
+        send({ type: 'answer', id: m.id, text: r.text, timings });
         return;
       }
       case 'speak': {
@@ -85,9 +103,14 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
           if (ws.readyState === ws.OPEN) ws.send(encodeAudio({ kind: 'voice', id: m.id, pcm }));
         });
         deps.meter.add(r.usd);
-        send({ type: 'speak-end', id: m.id, timings: { firstByteMs: r.firstByteMs, ms: r.ms, usd: r.usd } });
+        const timings = { firstByteMs: r.firstByteMs, ms: r.ms, usd: r.usd };
+        record({ kind: 'request', service: 'speak', id: m.id, voice: voice.name, chars: m.text.length, timings });
+        send({ type: 'speak-end', id: m.id, timings });
         return;
       }
+      case 'log':
+        record(m.row);
+        return;
     }
   };
 
@@ -121,7 +144,14 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
       return;
     }
     const where = message.type.startsWith('stt') ? 'stt' : message.type;
-    handle(message).catch((err: unknown) => error(message.id, where, err));
+    const id = 'id' in message ? message.id : null;
+    handle(message).catch((err: unknown) => {
+      error(id, where, err);
+      // A paid request's last step failed: one row for it. (A refused stt-start fails again at its stt-end.)
+      if (message.type === 'stt-end' || message.type === 'interpret' || message.type === 'speak') {
+        record({ kind: 'request', service: message.type === 'stt-end' ? 'stt' : message.type, id: message.id, error: describeError(err, deps.keys) });
+      }
+    });
   });
 
   ws.on('close', () => {
@@ -129,5 +159,6 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
     turns.clear();
   });
 
+  record({ kind: 'session', maxSpendUsd: deps.meter.capUsd });
   send({ type: 'hello', voices: VOICES.map((v) => v.name) });
 }

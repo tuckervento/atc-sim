@@ -4,6 +4,7 @@ import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, drainEvents } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { MIC_GAP_MS, Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
+import type { TransmissionRow } from '../../voice/session-log.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
 import { createSession } from './session.ts';
@@ -106,7 +107,8 @@ function setup() {
   drainEvents(session.sim);
   const server = new StubServer();
   const log: LogLine[] = [];
-  const tx = new Transmitter({ session, radio, server, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines) });
+  const rows: TransmissionRow[] = [];
+  const tx = new Transmitter({ session, radio, server, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines), writeRow: (row) => rows.push(row) });
   /** Holds the key from `down` to `up` (ms), with a frame of audio. */
   const transmit = (down: number, up: number) => {
     clock.advanceTo(down);
@@ -115,7 +117,7 @@ function setup() {
     clock.advanceTo(up);
     tx.keyUp();
   };
-  return { clock, sink, radio, speaker, session, server, log, tx, transmit };
+  return { clock, sink, radio, speaker, session, server, log, rows, tx, transmit };
 }
 
 describe('the player speaks', () => {
@@ -187,6 +189,7 @@ describe('the player speaks', () => {
     v.radio.say({ speaker: 'pilot', callsign: 'DAL4', text: 'Ground, Delta four, test.' }, voiceNamed('Gary'));
     v.clock.advanceTo(1500 + MIC_GAP_MS);
     expect(v.sink.started.map((s) => s.clip.line.text)).toEqual(['Ground, Delta four, test.']);
+    expect(v.rows).toEqual([]);
   });
 
   it('times an answer from the last release before it to its first sample, back to back, and logs it with the server times', async () => {
@@ -207,5 +210,92 @@ describe('the player speaks', () => {
     expect(v.tx.timings.map((t) => [t.callsign, t.heard, t.from, t.endToEndMs])).toEqual([['DAL4', 'delta four hold position', 2300, 750]]);
     expect(v.log.at(-1)?.text).toBe('DAL4: 0.8 s, release to answer (speech-to-text 0.32 s, interpreter 1.50 s)');
   });
-});
+  it("logs one row per transmission at its answer's first sample, in the order made: what was heard, the command, the sim's answer, the readback and the times", async () => {
+    const v = setup();
+    v.transmit(0, 1000);
+    v.transmit(1300, 2300);
+    v.server.turns[0]?.resolve('delta four hold position');
+    v.server.turns[1]?.resolve('jetblue eleven hold position');
+    await settle();
+    v.server.asked[1]?.resolve(answer('JBU11 hold'));
+    v.server.asked[0]?.resolve(answer('DAL4 hold'));
+    await settle();
+    expect(v.rows).toEqual([]);
+    v.clock.advanceTo(2300 + MIC_GAP_MS);
+    const dal = v.sink.started[0]?.clip;
+    if (dal === undefined) throw new Error('nothing played');
+    v.tx.firstSample(dal, 3010);
+    expect(v.rows).toEqual([
+      {
+        kind: 'transmission',
+        n: 1,
+        heard: 'delta four hold position',
+        callsign: 'DAL4',
+        command: 'DAL4 hold',
+        notUnderstood: null,
+        answer: [{ event: 'command-applied', text: null }],
+        readback: dal.line.text,
+        voice: dal.voice.name,
+        releasedAt: 1000,
+        from: 2300,
+        firstSample: 3010,
+        endToEndMs: 710,
+        stt: { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 1000, usd: 0 },
+        interpreter: { ms: 1500, serverMs: 1400, newConnection: false, usd: 0 },
+        error: null,
+      } satisfies TransmissionRow,
+    ]);
+    expect(dal.line.text).toMatch(/Delta four\.$/);
+    v.clock.advanceTo(2300 + MIC_GAP_MS + 2500);
+    const jbu = v.sink.started[1]?.clip;
+    if (jbu === undefined) throw new Error('JBU11 never played');
+    v.tx.firstSample(jbu, 5520);
+    expect(v.rows.map((r) => [r.n, r.callsign, r.releasedAt, r.from, r.endToEndMs, r.readback])).toEqual([
+      [1, 'DAL4', 1000, 2300, 710, dal.line.text],
+      [2, 'JBU11', 2300, 2300, 3220, jbu.line.text],
+    ]);
+  });
 
+  it("logs a transmission with no reply (not on ground's frequency) as soon as it's applied, with the sim's answer and no readback", async () => {
+    const v = setup();
+    addAircraft(v.session.sim, { callsign: 'BAW2', type: 'A320', at: { kind: 'gate', gate: 'T1-1' } });
+    drainEvents(v.session.sim);
+    v.transmit(0, 1000);
+    v.server.turns[0]?.resolve('speedbird two hold position');
+    await settle();
+    v.server.asked[0]?.resolve(answer('BAW2 hold'));
+    await settle();
+    expect(v.rows.map(({ n, callsign, command, answer: a, readback, voice, from, firstSample, endToEndMs }) => ({ n, callsign, command, answer: a, readback, voice, from, firstSample, endToEndMs }))).toEqual([
+      { n: 1, callsign: 'BAW2', command: 'BAW2 hold', answer: [{ event: 'not-on-frequency', text: "BAW2 is on ramp's frequency, not yours: no reply" }], readback: null, voice: null, from: null, firstSample: null, endToEndMs: null },
+    ]);
+  });
+
+  it('logs an answer whose audio never came out when its line ends, untimed; a failed transmission keeps its error', async () => {
+    const v = setup();
+    v.transmit(0, 1000);
+    v.server.turns[0]?.reject(new Error('stt: no final transcript'));
+    await settle();
+    v.clock.advanceTo(1000 + MIC_GAP_MS);
+    expect(v.sink.started.map((s) => s.clip.line.text)).toEqual(['Station calling Ground, say again.']);
+    expect(v.rows).toEqual([]);
+    v.clock.advanceTo(1000 + MIC_GAP_MS + 2000);
+    expect(v.rows).toMatchObject([
+      {
+        n: 1,
+        heard: null,
+        callsign: null,
+        command: null,
+        notUnderstood: 'stt: no final transcript',
+        answer: [],
+        readback: 'Station calling Ground, say again.',
+        from: null,
+        firstSample: null,
+        endToEndMs: null,
+        stt: null,
+        interpreter: null,
+        error: 'stt: no final transcript',
+      },
+    ]);
+    expect(v.tx.timings).toEqual([]);
+  });
+});

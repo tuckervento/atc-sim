@@ -64,6 +64,15 @@ export function logEvents(state: LogState, events: readonly SimEvent[], context:
   return { state: { held: [...held] }, lines };
 }
 
+/**
+ * The log's text for one event of a command's answer (applyCommand's events), or null for one the
+ * log doesn't show (command-applied). For the session log (2.7); those events don't depend on
+ * tower's held crossings, which only tower's answers do.
+ */
+export function answerText(event: SimEvent, context: LogContext): string | null {
+  return describe(event, new Set(), context)?.text ?? null;
+}
+
 /** A line's kind and text; and `callsign` when it's about another aircraft than the event's. */
 function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContext): { kind: LogKind; text: string; callsign?: string } | null {
   switch (event.type) {

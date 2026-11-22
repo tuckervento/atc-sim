@@ -21,6 +21,7 @@ import { decodeAudio, encodeAudio, MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE, type Clie
 import { VOICES } from '../voice/voices.ts';
 import { cloudServices, warmUp } from './cloud.ts';
 import { startServer } from './server.ts';
+import { memorySessionLogs } from './session-log.ts';
 import { SpendMeter } from './spend.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -62,7 +63,8 @@ const meter = new SpendMeter(Number(values['max-spend']));
 const cloud = cloudServices();
 console.log('smoke: warming up (cold first-byte times)');
 await warmUp(cloud.services, meter, (line) => console.log(line));
-const server = await startServer({ services: cloud.services, meter, keys: cloud.keys, port: 0 });
+// The smoke isn't a session: its log is kept in memory and dropped.
+const server = await startServer({ services: cloud.services, meter, keys: cloud.keys, port: 0, openLog: memorySessionLogs().open });
 
 const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
 const received: ServerMessage[] = [];

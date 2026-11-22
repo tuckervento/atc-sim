@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.6 done; 2.7 next)_
+_Last updated: 2026-11-22 (2.7 done; 2.8 next)_
 
 ## Snapshot
 
-6 of 11 tasks done.
+7 of 12 tasks done.
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -27,14 +27,78 @@ _Last updated: 2026-11-22 (2.6 done; 2.7 next)_
   and a release-to-answer time in the log. A synthesized "taxi runway three one left via Golf"
   taxied WJA3571 at KJFK seed 5 in Chrome, answered in 2.2 s ($0.04). The real microphone is
   untested (Q, 2.11).
+- **Each session is logged** (2.7): the voice server writes one text-only JSONL file per
+  connection to `voice-logs/` (gitignored): the browser's rows for each transmission and each
+  airing, and the server's for each paid request with its cost. `npm run voice-report -- <file>`
+  prints median and p95 per stage and end to end against §6.3, the counts, the spend and its $/hr.
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
-stay at the root. Next: 2.7, session logs and the run report (2.8 and 2.9 can also start). Open for Q: 16 airline radio names not yet
+stay at the root. Next: 2.8, "still holding short" (2.9 and 2.12 can also start; 2.11 can run now, best after 2.8 and 2.10). Open for Q: 16 airline radio names not yet
 confirmed (Deviations, "2.2: radio names"); 2.2's readbacks spell word-named lanes letter by
 letter (Deviations, "2.3: found in 2.2").
 
 ## Completed
+
+- [x] 2.7 — Session logs and the run report — done 2026-11-22 (me, inline, in the main checkout).
+  Verified by me:
+  - `npm run typecheck` exit 0. `npm test` **720 of 720** (93 files, 70.5 s): 707 before and 13
+    new in 3 new files and 4 existing ones; no soak sweep running. Existing tests changed only
+    where a new required option needs it: `server.test.ts`'s three `startServer` calls and its
+    `start` helper gain `openLog`; `transmit.test.ts`'s setup gains `writeRow`, and its tap test
+    one line (`rows` stays empty).
+  - **Each test red first, and killed after green** (each kill made its test fail; restored):
+    - the row parser (`src/voice/session-log.test.ts`, 2): a transmission and a line row come
+      back deep-equal; an unknown kind, an extra field (`pcm`), a missing one, a wrong type and a
+      nested extra field are refused, naming the field. Killed by not refusing extra fields.
+    - the server (`server.test.ts`, 2 new): a session row first, then a request row for each
+      stt, interpret and speak with the meter's timings, a failed speak's error, and a browser
+      row, each stamped with ISO `at`; a malformed row gets an id-null error naming the field;
+      one carrying a key is written as `withheld`, and nothing logged holds the key. Killed by
+      dropping the stt row, and by skipping the key guard.
+    - **no audio** (`src/server/session-log.test.ts`, 2): a whole session through the real file
+      log in a temp dir, with 1 s of mic audio up and 0.5 s of voice per line down: every line
+      parses, with no control characters, no run of 32+ base64 characters and no array of
+      numbers. The check itself finds base64, raw bytes and sample arrays. Killed by putting a
+      line's PCM as base64 in the speak row (`row 4.KILL: a run of base64`).
+    - the transmitter (`transmit.test.ts`, 3 new): two back-to-back transmissions give rows
+      n 1 and 2, in order, at each answer's first sample (DAL4 710 ms and JBU11 3220 ms, both from
+      the 2300 ms release), with heard, command, `command-applied`, readback and voice; BAW2 (ramp's)
+      gives a row at once with its not-on-frequency line and no readback; an answer whose line
+      ends with no first sample gives an untimed row, and a failed speech-to-text keeps its error.
+      Killed by not writing at the line's end.
+    - the speaker (`voice.test.ts`, 1): `onAired` once per airing, after it ends or is cut; a line
+      cut by pause and replayed is two entries, equal to the trace. The client (1): `log` sends
+      `{type:'log', row}`, and drops rows once the server is lost (said once).
+    - **the report** (`voice-report.test.ts`, 2): a hand-built fixture
+      (`src/server/fixtures/voice-session.jsonl`) prints exactly the numbers worked out by hand:
+      medians 0.20, 1.50, 0.18 and 1.80 s, p95 end to end 3.20 s "over", 4 transmissions, 6
+      airings with 1 cut, $0.0065 over 12 requests with 1 failed, $0.065/hr. Killed by shifting
+      the rank by one. A line that isn't JSON, or has no kind, is refused naming its line.
+  - **Chrome, KJFK seed 5** (dev build, `npm run voice-server -- --max-spend 1`): one connection,
+    one file. After WJA3571's check-in at 6:17, `atcTransmitSpeech('WestJet thirty five seventy
+    one, taxi runway three one left via Golf', 'Rob')` logged `→ WJA3571 taxi 31L via G` and
+    "WJA3571: 2.4 s, release to answer (speech-to-text 0.09 s, interpreter 1.96 s)"; then a typed
+    `SAS812 hold`; then the game ran on to 17:25 and was paused. The file:
+    - 1 session, 1 transmission, 12 line and 15 request rows; nothing withheld, nothing failed
+    - the 12 line rows equal `atcRadioTrace` field for field, in order
+    - the transmission row: heard, command, `command-applied`, the readback that aired (clip 8,
+      Russell), endToEndMs 2377 (the log's 2.4 s)
+    - 13 speak requests: the 12 airings and the synthesized transmission
+    - **Console: no errors, warnings or issues.**
+  - **`npm run voice-report`** on that file: speech-to-text 0.09 s, interpreter 1.96 s (over 1.5),
+    voice first byte median 0.16 s and p95 1.01 s (13 speaks), end to end 2.38 s (over 2.0; one
+    sample, not a measure); $0.0463 over 15 requests, $0.241/hr over 11.5 min of wall time.
+  - **Spend: $0.0482** (the server's total: warm-up $0.0019 plus the session's $0.0463, the same
+    as the log's rows).
+  - **Build:** `dist/` has the same six files, and none holds `8742`, `127.0.0.1`, `"speak"`,
+    `voice-server`, `atcRadioTrace`, `AudioContext`, `startVoice`, `/ws`, `capture-worklet`,
+    `atcTransmitSpeech`, `getUserMedia`, `stt-start`, `voice-logs`, `onAired` or `writeRow`.
+  - `voice-logs/` is gitignored (`git check-ignore`). **Scans** of the 25 changed and new files
+    (STATUS included): no key value (positive control 6 of 6), no personal info (positive
+    control caught).
+  - **Not verified:** which speak was the 1.01 s first byte (one of 13; not looked into); the
+    real microphone's transmissions in the log (Q, 2.11).
 
 - [x] 2.6 — The player speaks — done 2026-11-22 (me, inline, in the main checkout). Verified by me:
   - `npm run typecheck` exit 0. `npm test` **707 of 707** (90 files, 71.7 s): 699 before and 8
@@ -269,6 +333,13 @@ letter (Deviations, "2.3: found in 2.2").
 
 ## Deviations & Decisions
 
+- 2026-11-22 — **2.12 added (Q): say-again replays the audio already heard.** From BACKLOG.md
+  "Voice". Q: "say again definitely makes sense"; its own task after 2.6, not folded into it.
+  Numbered 2.12, not inserted, so 2.7–2.11 keep their numbers. Billing is per character at both
+  voice providers, so batching lines saves nothing; reusing an exact repeat saves its characters
+  and its first byte. Q deferred splicing tower's crossing approvals (cached tail plus a fresh
+  callsign) until there's real user traffic; it stays in BACKLOG.md.
+
 - 2026-11-22 — **Phase 2 on its own branch (Q).** A long-lived `phase2` branch in its own
   worktree (`atc-sim-phase2`, beside the main checkout) holds this plan, this STATUS (first
   commit 18830c4) and every Phase 2 commit. It merges into main once 1.14 closes, or when Q says;
@@ -486,9 +557,53 @@ letter (Deviations, "2.3: found in 2.2").
   - Two drafts I'd written badly were discarded before they ran: a muddled assertion, and a
     pointless conditional import.
 
+- 2026-11-22 — **2.7: the browser builds the rows, the server writes them (Q approved the plan).**
+  The plan put the log in `src/server/`, but only the browser has what was heard, the command, the
+  sim's answer, the readback, the first sample and the radio's lines. So the browser sends
+  `transmission` and `line` rows as `log` messages on the voice socket, and the server checks each
+  field by field (`parseLogRow`, `src/voice/session-log.ts`), stamps it and appends it. Nothing
+  answers a row but an id-null error.
+- 2026-11-22 — **2.7: three row kinds beyond the plan's two.** `session` (the connection opened,
+  with its cap), `request` (each paid request's timings and what the meter charged, or its
+  error) and `withheld` (a row that carried a key). The spend is the meter's own, and the voices'
+  first byte is only known on the server. This covers 2.12's concern about spend: a replayed line
+  sends no speak, so it's never charged. A replayed mark on line rows is still 2.12's to add.
+- 2026-11-22 — **2.7: choices the plan left open.**
+  - One file per connection, `voice-logs/session-<ISO time>.jsonl` at the repo root (gitignored),
+    or `--log-dir`. Rows are appended as written. `openLog` is required, so no server runs
+    unlogged; the smoke keeps its rows in memory and drops them.
+  - A transmission's row is written once: at its answer's first sample; at once when there's no
+    reply; or untimed, when the answer's line ends with no first sample (its audio failed). A tap
+    or a cancel writes none, and typed commands aren't transmissions (their readbacks are line
+    rows).
+  - Line rows are one per airing, written when it ends or is cut; a line on the air when the page
+    closes is lost.
+  - The report's stages come from the server's request rows (every speak, so pilots' own calls
+    count in the voices' first byte); end to end from the transmission rows. Medians and p95s
+    are nearest rank, as Phase 0's. $/hr is over the log's wall time, pause included; the
+    server's warm-up isn't in any session.
+  - The report's logic is `src/server/voice-report.ts`, since vitest only runs `src/`;
+    `tools/voice-report.ts` reads the file and prints.
+- 2026-11-22 — **2.7: small departures from the plan's file list.**
+  - `applyHeard` returns `{ lines, events }`, and `transmit.ts` keeps the answer's events with
+    `ANSWER_TYPES` (now exported from `voice.ts`). The plan had `session.ts` filter them, but
+    `session.ts` is in the Pages build, and that import would have pulled voice code into `dist/`.
+  - `event-log.ts` exports `answerText`, the log's text for an answer event (the private
+    `describe` with no held crossings, which answer events don't read).
+- 2026-11-22 — **2.7: process slips, for the record** (each stopped and brought to Q):
+  - `structuredClone` in a `src/voice/` test: it isn't in the ES2023 lib, so the typecheck
+    failed; it's a JSON copy now (Q's OK).
+  - A kill check's backup went to `$TMPDIR` (my `cp a || cp b` took the first branch), and the
+    restore read the scratchpad, failed, and I had sent its error to `/dev/null`: the file kept
+    the kill for one step. Restored from `$TMPDIR` (Q's OK). Later kills used Edit, with nothing
+    to restore from.
+  - My edit script's end-of-file check expected one newline, and `transmit.test.ts` ends with
+    two; nothing was written, and the rerun stripped the trailing whitespace (Q's OK).
+  - The chrome-devtools MCP can't write a file outside its workspace roots, so a script saving
+    the trace to the scratchpad was refused before it ran (Q's OK to return it inline).
+
 ## Next Up
 
-- 2.7 — Session logs and the run report (needs 2.6, done). Its check is a dev session in Chrome
-  writing a log, so it spends a little. The transmitter keeps each transmission's timings
-  (`Transmitter.timings`) and the speaker its trace, for the log. 2.8 (needs 2.5) and 2.9 (needs
-  2.3) can also start.
+- 2.8 — "Still holding short" (needs 2.5, done; 1.14 closed, so it may change `src/sim/`). 2.9
+  (needs 2.3), 2.12 (needs 2.5 and 2.6; its line rows should gain the replayed mark) and 2.11
+  (needs 2.6 and 2.7, both done; best run after 2.8 and 2.10) can also start.

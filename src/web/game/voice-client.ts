@@ -5,12 +5,16 @@
 // - a speech-to-text turn (2.6): `stt-start` at key-down, the mic's PCM frames under its id,
 //   `stt-end` at release, answered by a `transcript`; or `stt-cancel`, answered by nothing.
 // - `interpret` (2.6): the prompt, live context and transcript, answered by the model's text.
+// - `log` (2.7): a row for the server's session log, answered by nothing (an error has no id, so
+//   it's a problem). Rows after the server is lost are dropped: the loss was said once, and only
+//   the server writes the log.
 //
 // The socket is injected (a browser WebSocket in voice-setup.ts, a fake in tests). An `error`
 // for an id fails that request; a lost server fails every open request and every later one,
 // each with the reason.
 
 import { decodeAudio, encodeAudio, type InterpretTimings, type JsonSchema, type ServerMessage, type SttTimings } from '../../voice/protocol.ts';
+import type { BrowserRow } from '../../voice/session-log.ts';
 import { VOICES } from '../../voice/voices.ts';
 import type { PcmSource } from './radio-audio.ts';
 
@@ -56,6 +60,8 @@ export interface VoiceClient {
   /** Push-to-talk down: a speech-to-text turn listening for `hints`. */
   sttStart(hints: readonly string[]): SttTurn;
   interpret(request: InterpretRequest): Promise<Answer>;
+  /** A row for the session log. */
+  log(row: BrowserRow): void;
   /** Something went wrong that isn't one request's: a server error with no id, a frame for no request, the connection lost. */
   onProblem(listener: (message: string) => void): void;
 }
@@ -174,6 +180,9 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
           (i) => ({ type: 'interpret', id: i, ...req }),
         );
       });
+    },
+    log(row) {
+      if (lost === null) socket.send(JSON.stringify({ type: 'log', row }));
     },
     onProblem(listener) {
       problems.push(listener);

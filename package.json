@@ -16,7 +16,8 @@
     "soak-sweep": "node tools/soak-sweep.ts",
     "voice-server": "node src/server/main.ts",
     "voice-smoke": "node src/server/smoke.ts",
-    "interp-check": "node tools/interp-check.ts"
+    "interp-check": "node tools/interp-check.ts",
+    "voice-report": "node tools/voice-report.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

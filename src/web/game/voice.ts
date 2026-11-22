@@ -16,7 +16,8 @@
 //   couldn't work out gets the pilot's "say again", or "station calling Ground" with no callsign.
 // - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest
 //   neighbours on ground's frequency.
-// - The trace: every airing of a line, with its clock times, for the dev page to show.
+// - The trace: every airing of a line, with its clock times, for the dev page to show; and, as
+//   each airing ends or is cut, for the session log (2.7).
 
 import type { Airport } from '../../airport/types.ts';
 import { isAircraftType, type AircraftTypeCode } from '../../sim/aircraft-types.ts';
@@ -51,10 +52,12 @@ export interface Speaker extends SessionRadio {
   readonly trace: readonly TraceEntry[];
   /** Each pilot's last line on the air, by callsign: the interpreter's context (2.6). */
   lastLines(): ReadonlyMap<string, string>;
+  /** Called with each trace entry once its airing has ended or been cut (the session log's line rows). */
+  onAired(listener: (entry: TraceEntry) => void): void;
 }
 
 /** The events applyCommand emits: a command's answer. Everything else comes from the sim's ticks. */
-const ANSWER_TYPES: ReadonlySet<SimEvent['type']> = new Set(['command-applied', 'unable', 'ambiguous', 'not-on-frequency', 'unknown-callsign', 'say-again-callsign']);
+export const ANSWER_TYPES: ReadonlySet<SimEvent['type']> = new Set(['command-applied', 'unable', 'ambiguous', 'not-on-frequency', 'unknown-callsign', 'say-again-callsign']);
 
 export function createSpeaker(options: { airport: Airport; seed: number; radio: Radio }): Speaker {
   const { airport, seed, radio } = options;
@@ -81,6 +84,7 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
   const lastLine = new Map<string, { line: RadioLine; voice: VoiceSpec }>();
   let lastCall: { line: RadioLine; voice: VoiceSpec } | null = null;
   const trace: TraceEntry[] = [];
+  const airedListeners: Array<(entry: TraceEntry) => void> = [];
 
   radio.onEvent((e) => {
     const { line, voice } = e.clip;
@@ -96,6 +100,7 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
     if (entry === undefined || entry.end !== null || entry.cut !== null) throw new Error(`radio: ${e.type} for clip ${e.clip.id}, which isn't on the air`);
     if (e.type === 'end') entry.end = e.at;
     else entry.cut = e.at;
+    for (const listener of airedListeners) listener(entry);
   });
 
   const look = (sim: Sim) => {
@@ -171,6 +176,7 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
   return {
     trace,
     lastLines: () => new Map([...lastLine].map(([cs, { line }]) => [cs, line.text])),
+    onAired: (listener) => void airedListeners.push(listener),
     events(events, sim) {
       look(sim);
       speakCalls(events);
