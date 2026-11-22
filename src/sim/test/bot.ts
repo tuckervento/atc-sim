@@ -76,6 +76,11 @@ export interface Bot {
   readonly stats: BotStats;
   /** Every transmission, in order. */
   readonly said: readonly string[];
+  /**
+   * Drops everything the bot keeps about `callsign`, which a test has just removed from the sim
+   * (removeAircraft; the soak's zap, 1.14). Without it the bot would look for it and throw.
+   */
+  forget(callsign: string): void;
 }
 
 export const TAXI_MPS = 8;
@@ -404,6 +409,10 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
   return {
     stats,
     said,
+    forget(callsign) {
+      for (const m of [waiting, departures, arrivalsTo, requests, holdingAt, holdingTo]) m.delete(callsign);
+      stopped.delete(callsign);
+    },
     step(events) {
       for (const e of events) onEvent(e);
       sweepHolds();

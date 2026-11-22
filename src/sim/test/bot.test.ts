@@ -276,6 +276,21 @@ describe('the bot at KJFK, one flight at a time', () => {
   });
 });
 
+describe('the bot forgets an aircraft removed from the sim (1.14 zap, Q 2026-11-21)', () => {
+  it('an arrival it has sent to an entrance, removed on the way: the bot plays on', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL3', type: 'A320', role: 'arrival', airline: 'DAL', terminal: 'T4', at: { kind: 'final', runwayEnd: '31L', distanceM: 3000 } });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', role: 'arrival', airline: 'DAL', terminal: 'T4', at: { kind: 'final', runwayEnd: '31L', distanceM: 9000 } });
+    const bot = createBot(sim, { flows: RULES });
+    play(sim, bot, (e) => e.type === 'command-applied' && e.callsign === 'DAL3' && e.instruction.type === 'taxi', 10);
+    removeAircraft(sim, 'DAL3');
+    bot.forget('DAL3');
+    const events = play(sim, bot, (e) => e.type === 'arrived-at-gate' && e.callsign === 'DAL4', 20);
+    expect(typesOf(events, 'DAL3')).toEqual([]);
+    expect(sim.world.session).toEqual({ state: 'running' });
+  });
+});
+
 describe("the bot's opposing-use check (Q's decision 3)", () => {
   /** OPP1 at G/Z, cleared along Z toward 31L's front hold; its track from there. */
   function withTraffic(): { sim: Sim; nodes: string[]; edges: string[] } {

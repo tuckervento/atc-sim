@@ -12,6 +12,10 @@
 // aircraft needs a look; the bot throwing is the bot's (or, for "no gate and no free holding
 // area", capacity). It's a first pass, not a diagnosis.
 //
+// Stuck aircraft are zapped by default (1.14, Q 2026-11-21; run.ts's header): removed and listed,
+// and the run goes on, so one run lists every stuck case in its seed. `--no-zap`: stop at the
+// first, as `npm run test:soak` does. A zap is a failure to read, not a pass.
+//
 // Exit codes: 0 = every run ran (its failures are results), 1 = a run crashed, 2 = usage.
 
 import { spawn } from 'node:child_process';
@@ -21,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { loadAirport } from '../src/airport/load.ts';
 import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
+import type { Zap } from '../src/sim/test/harness.ts';
 import { runSession } from '../src/web/soak/run.ts';
 import { PEAK, type SoakRates } from '../src/web/soak/traffic.ts';
 
@@ -41,6 +46,9 @@ interface Run {
   sort: string;
   counts: Record<string, number>;
   stuck: { callsign: string; bound: string; since: number; tick: number; state: string }[];
+  /** Stuck aircraft removed so the run could go on (zapping on), in order. */
+  zaps: Zap[];
+  zapped: boolean;
   jammed: number;
   tookOffBy: Record<string, number>;
   landedBy: Record<string, number>;
@@ -70,10 +78,10 @@ function sortOf(failure: string | null, cause: SessionEndCause | null): string {
   return 'look';
 }
 
-function runOne(load: number, seed: number, minutes: number): Run {
+function runOne(load: number, seed: number, minutes: number, zap: boolean): Run {
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
   const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
-  const r = runSession({ airport, seed, minutes, rates: scaled(PEAK, load), flows: KJFK_FLOWS });
+  const r = runSession({ airport, seed, minutes, rates: scaled(PEAK, load), flows: KJFK_FLOWS, zapStuck: zap });
   const cause = r.session.state === 'ended' ? r.session.cause : null;
   const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
   const steady = r.minutes <= FILL_MIN ? null : (takeoffTicks.filter((t) => t >= FILL_MIN * 600).length / (r.minutes - FILL_MIN)) * 60;
@@ -87,6 +95,8 @@ function runOne(load: number, seed: number, minutes: number): Run {
     sort: sortOf(r.failure, cause),
     counts: r.report.counts,
     stuck: r.report.stuck,
+    zaps: r.report.zaps,
+    zapped: zap,
     jammed: r.report.jammed.length,
     tookOffBy: r.tookOffBy,
     landedBy: r.landedBy,
@@ -101,12 +111,20 @@ function runOne(load: number, seed: number, minutes: number): Run {
 function line(r: Run): string {
   const took = `took off 31L ${r.tookOffBy['31L'] ?? 0} / 31R ${r.tookOffBy['31R'] ?? 0}`;
   const steady = r.steadyTakeoffsPerHour === null ? '' : ` (${r.steadyTakeoffsPerHour.toFixed(1)}/h after ${FILL_MIN} min)`;
-  return `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}; [${r.sort}] ${r.failure ?? 'no failure'}; wall ${r.wallS.toFixed(0)} s`;
+  const zaps = r.zapped ? `; zaps ${r.zaps.length}` : '';
+  const head = `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}; [${r.sort}] ${r.failure ?? 'no failure'}${zaps}; wall ${r.wallS.toFixed(0)} s`;
+  return [head, ...r.zaps.map(zapLine)].join('\n');
 }
 
-function child(load: number, seed: number, minutes: number): Promise<Run> {
+/** A zap: who, why, and how many came before it (what follows a zap is read with that in mind). */
+function zapLine(z: Zap): string {
+  const why = z.stuck.map((s) => `${s.bound} since t${s.since}, ${s.state}`).join('; ');
+  return `  zap ${z.after + 1} at t${z.tick} (${(z.tick / 600).toFixed(1)} min): ${z.callsign}: ${why}`;
+}
+
+function child(load: number, seed: number, minutes: number, zap: boolean): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [SELF, '--one', String(load), String(seed), String(minutes)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [SELF, '--one', String(load), String(seed), String(minutes), zap ? 'zap' : 'no-zap'], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     p.stdout.on('data', (d: Buffer) => (out += d.toString()));
@@ -131,18 +149,21 @@ function parseSeeds(s: string): number[] {
   return seeds;
 }
 
-async function main(args: string[]): Promise<number> {
-  if (args[0] === '--one') {
-    const [load, seed, minutes] = args.slice(1).map(Number);
-    if (load === undefined || seed === undefined || minutes === undefined) throw new Error('--one: expected <load> <seed> <minutes>');
-    process.stdout.write(`${JSON.stringify(runOne(load, seed, minutes))}\n`);
+async function main(argv: string[]): Promise<number> {
+  if (argv[0] === '--one') {
+    const [load, seed, minutes] = argv.slice(1, 4).map(Number);
+    const zap = argv[4];
+    if (load === undefined || seed === undefined || minutes === undefined || (zap !== 'zap' && zap !== 'no-zap')) throw new Error('--one: expected <load> <seed> <minutes> zap|no-zap');
+    process.stdout.write(`${JSON.stringify(runOne(load, seed, minutes, zap === 'zap'))}\n`);
     return 0;
   }
+  const zap = !argv.includes('--no-zap');
+  const args = argv.filter((a) => a !== '--no-zap');
   const opts = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const [k, v] = [args[i], args[i + 1]];
     if (k === undefined || !k.startsWith('--') || v === undefined) {
-      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl]');
+      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap]');
       return 2;
     }
     opts.set(k.slice(2), v);
@@ -158,7 +179,7 @@ async function main(args: string[]): Promise<number> {
   const worker = async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
       try {
-        const r = await child(next.load, next.seed, minutes);
+        const r = await child(next.load, next.seed, minutes, zap);
         runs.push(r);
         console.info(line(r));
       } catch (e) {
@@ -171,8 +192,8 @@ async function main(args: string[]): Promise<number> {
   runs.sort((a, b) => a.load - b.load || a.seed - b.seed);
   const out = opts.get('out');
   if (out !== undefined) writeFileSync(out, runs.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  console.info('\nload | seed | minutes | sort | failure');
-  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.failure ?? ''}`);
+  console.info(`\nload | seed | minutes | sort | failure${zap ? ' | zaps' : ''}`);
+  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.failure ?? ''}${zap ? ` | ${r.zaps.map((z) => z.callsign).join(', ')}` : ''}`);
   return crashed === 0 ? 0 : 1;
 }
 

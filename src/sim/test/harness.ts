@@ -61,12 +61,29 @@ export interface HarnessReport {
   /** The stuck entries only a controller's own aircraft can cause (tower's, ramp's). */
   jammed: Stuck[];
   problems: string[];
+  /** Aircraft the soak removed for being stuck (1.14 zap), in order. */
+  zaps: Zap[];
+}
+
+/**
+ * A stuck aircraft the soak removed so the run could go on (1.14, Q 2026-11-21): a failure to
+ * read, never a fix. `after`: the zaps before it. What the run finds after a zap is in a world
+ * play can't quite reach (a place freed at once), so it's read with that in mind.
+ */
+export interface Zap {
+  callsign: string;
+  tick: number;
+  /** Its stuck entries, by the tick it was zapped. */
+  stuck: Stuck[];
+  after: number;
 }
 
 export interface Harness {
   /** After each tick's `drainEvents`. */
   observe(events: readonly SimEvent[]): void;
   report(): HarnessReport;
+  /** `callsign`, stuck, has just been removed from the sim (removeAircraft): a zap, not lost. Throws for an aircraft it doesn't know, or one already gone. */
+  zapped(callsign: string): void;
 }
 
 type Milestone = 'check-in' | 'tower-accepted' | 'took-off' | 'departed' | 'landed' | 'clear-of-runway' | 'ramp-accepted' | 'arrived-at-gate' | 'towed-to-hangar' | 'turnaround';
@@ -90,6 +107,7 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
   const lost: HarnessReport['lost'] = [];
   const stuck: Stuck[] = [];
   const problems: string[] = [];
+  const zaps: Zap[] = [];
   const maxS: HarnessReport['maxS'] = { checkInToTakeoff: 0, acceptedToTakeoff: 0, clearToGate: 0, rampAcceptedToGate: 0, crossingApproval: 0 };
   const counts: HarnessReport['counts'] = { seen: 0, checkedIn: 0, tookOff: 0, departed: 0, landed: 0, atGate: 0, towed: 0, turned: 0, holding: 0 };
 
@@ -205,7 +223,14 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       watch();
     },
     report() {
-      return { counts: { ...counts }, maxS: { ...maxS }, lost: [...lost], stuck: [...stuck], jammed: stuck.filter((s) => CONTROLLERS.has(s.bound)), problems: [...problems] };
+      return { counts: { ...counts }, maxS: { ...maxS }, lost: [...lost], stuck: [...stuck], jammed: stuck.filter((s) => CONTROLLERS.has(s.bound)), problems: [...problems], zaps: zaps.map((z) => ({ ...z, stuck: [...z.stuck] })) };
+    },
+    zapped(callsign) {
+      const life = lives.get(callsign);
+      if (!life) throw new Error(`harness: zapped ${callsign}, which it never saw`);
+      if (life.ended) throw new Error(`harness: zapped ${callsign}, which had already gone`);
+      life.ended = true;
+      zaps.push({ callsign, tick: sim.world.tick, stuck: stuck.filter((s) => s.callsign === callsign), after: zaps.length });
     },
   };
 }

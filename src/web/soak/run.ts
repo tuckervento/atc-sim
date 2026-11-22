@@ -3,13 +3,21 @@
 // Each tick: step, drain the events, let the harness see them, let the bot answer them. It stops
 // at the first failure (the session ending, a lost or stuck aircraft, an unauthorized crossing,
 // or the bot throwing) and says what and when, so a failure is found where it starts.
+//
+// With `zapStuck` (1.14, Q 2026-11-21) a stuck aircraft doesn't stop it: it's removed from the
+// sim and the bot (removeAircraft, bot.forget), recorded as a zap (the harness's `zaps`, with
+// its stuck entries), and the run goes on. A zap is a failure to read, never a fix: the run
+// gets past the bot's mistakes, which a player would have to handle, without a perfect bot.
+// Everything else still stops it, and so do more than MAX_ZAPS zaps. What a run finds after a
+// zap is in a world play can't quite reach (a place freed at once): each zap counts those before
+// it (`after`).
 
 import { indexAirport } from '../../airport/graph.ts';
 import type { Airport } from '../../airport/types.ts';
-import { createSim, drainEvents, step, TICK_HZ, type Session, type Sim } from '../../sim/sim.ts';
-import { createBot, type BotStats } from '../../sim/test/bot.ts';
+import { createSim, drainEvents, removeAircraft, step, TICK_HZ, type Session, type Sim } from '../../sim/sim.ts';
+import { createBot, type Bot, type BotStats } from '../../sim/test/bot.ts';
 import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.ts';
-import { createHarness, DEFAULT_BOUNDS, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
+import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
 
 export interface RunOptions {
@@ -20,6 +28,8 @@ export interface RunOptions {
   /** The bot's one-way flows; null: none. */
   flows: FlowSpec | null;
   bounds?: StuckBounds;
+  /** Zap stuck aircraft and go on (the header), instead of stopping at the first. Default false. */
+  zapStuck?: boolean;
 }
 
 /** A handoff the bot gave (to tower with a departure's taxi, to ramp with an arrival's), and the tick it was scored: took off, or at its gate. */
@@ -53,6 +63,8 @@ export interface RunResult {
 
 /** How often the harness's report is checked for lost and stuck aircraft, ticks. */
 const CHECK_EVERY = 10;
+/** More zaps than this in one run stops it: each is a case to read, so that many is something systemic. */
+export const MAX_ZAPS = 20;
 
 export function runSession(options: RunOptions): RunResult {
   const started = Date.now();
@@ -70,6 +82,23 @@ export function runSession(options: RunOptions): RunResult {
   const crossingWaitsS: Record<string, number[]> = {};
   let failure: string | null = null;
   const ticks = Math.round(options.minutes * 60 * TICK_HZ);
+  const zapStuck = options.zapStuck ?? false;
+  let stuckSeen = 0;
+  /** Zaps the stuck entries the harness has added since the last call; a failure, or null. */
+  const zapNew = (): string | null => {
+    const { stuck, zaps } = harness.report();
+    const fresh = stuck.slice(stuckSeen);
+    stuckSeen = stuck.length;
+    let count = zaps.length;
+    for (const callsign of new Set(fresh.map((s) => s.callsign))) {
+      if (zaps.some((z) => z.callsign === callsign)) continue;
+      if (!sim.world.aircraft.some((a) => a.callsign === callsign)) return `stuck: ${callsign} gone before it could be zapped (tick ${sim.world.tick})`;
+      if (count >= MAX_ZAPS) return `too many zaps (${MAX_ZAPS}) at tick ${sim.world.tick}`;
+      zap(sim, bot, harness, callsign);
+      count += 1;
+    }
+    return null;
+  };
   for (let t = 0; t < ticks && failure === null; t++) {
     step(sim, 1);
     const events = drainEvents(sim);
@@ -99,9 +128,10 @@ export function runSession(options: RunOptions): RunResult {
       break;
     }
     if (sim.world.session.state !== 'running') failure = `session ended at tick ${sim.world.tick}`;
-    else if (t % CHECK_EVERY === 0) failure = firstFailure(harness.report());
+    else if (t % CHECK_EVERY === 0) failure = (zapStuck ? zapNew() : null) ?? firstFailure(harness.report(), zapStuck);
   }
-  failure ??= firstFailure(harness.report());
+  if (failure === null && zapStuck) failure = zapNew();
+  failure ??= firstFailure(harness.report(), zapStuck);
   return {
     seed: options.seed,
     minutes: sim.world.tick / TICK_HZ / 60,
@@ -119,11 +149,20 @@ export function runSession(options: RunOptions): RunResult {
   };
 }
 
-function firstFailure(r: HarnessReport): string | null {
+/** Removes a stuck aircraft from the sim and the bot, and tells the harness: a zap (the header). */
+function zap(sim: Sim, bot: Bot, harness: Harness, callsign: string): void {
+  removeAircraft(sim, callsign);
+  bot.forget(callsign);
+  harness.zapped(callsign);
+}
+
+/** The first failure in the report; stuck aircraft don't count when they're zapped instead. */
+function firstFailure(r: HarnessReport, zapStuck: boolean): string | null {
   const [problem] = r.problems;
   if (problem !== undefined) return problem;
   const [lost] = r.lost;
   if (lost) return `lost: ${lost.callsign} at tick ${lost.tick}`;
+  if (zapStuck) return null;
   const [stuck] = r.stuck;
   if (stuck) return `stuck: ${stuck.callsign}, ${stuck.bound}, since tick ${stuck.since} (passed at ${stuck.tick}): ${stuck.state}`;
   return null;
