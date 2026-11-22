@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RadioLine } from '../../voice/lines.ts';
-import { encodeAudio, type ServerMessage } from '../../voice/protocol.ts';
+import { decodeAudio, encodeAudio, type ServerMessage } from '../../voice/protocol.ts';
 import type { Clip } from '../../voice/radio.ts';
 import { VOICES, voiceNamed } from '../../voice/voices.ts';
 import { connectVoice, type SocketLike } from './voice-client.ts';
@@ -12,8 +12,12 @@ class FakeSocket implements SocketLike {
   onerror: SocketLike['onerror'] = null;
   readonly sent: unknown[] = [];
   closed = false;
-  send(data: string): void {
-    this.sent.push(JSON.parse(data));
+  send(data: string | Uint8Array<ArrayBuffer>): void {
+    if (typeof data === 'string') this.sent.push(JSON.parse(data));
+    else {
+      const f = decodeAudio(data);
+      this.sent.push({ [f.kind]: f.id, pcm: [...f.pcm] });
+    }
   }
   close(): void {
     this.closed = true;
@@ -98,6 +102,54 @@ describe('the voice client', () => {
     short.hello(VOICES.filter((v) => v.name !== 'Daniel').map((v) => v.name));
     await expect(lacking).rejects.toThrow("the voice server can't speak as Daniel");
     expect(short.closed).toBe(true);
+  });
+
+  it('a speech-to-text turn: stt-start with the hints, mic frames under its id, stt-end at release, then the transcript; interpret gives the answer', async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.hello();
+    const client = await connecting;
+    const turn = client.sttStart(['Golf', 'WestJet']);
+    turn.push(new Uint8Array([1, 0]));
+    turn.push(new Uint8Array([2, 0]));
+    const ending = turn.end();
+    expect(socket.sent).toEqual([
+      { type: 'stt-start', id: 1, hints: ['Golf', 'WestJet'] },
+      { mic: 1, pcm: [1, 0] },
+      { mic: 1, pcm: [2, 0] },
+      { type: 'stt-end', id: 1 },
+    ]);
+    const stt = { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 2000, usd: 0.001 };
+    socket.server({ type: 'transcript', id: 1, text: 'westjet thirty five seventy one taxi', timings: stt });
+    await expect(ending).resolves.toEqual({ text: 'westjet thirty five seventy one taxi', timings: stt });
+    const asking = client.interpret({ prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    expect(socket.sent.at(-1)).toEqual({ type: 'interpret', id: 2, prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    const t = { ms: 1500, serverMs: 1400, newConnection: false, usd: 0.002 };
+    socket.server({ type: 'answer', id: 2, text: '{}', timings: t });
+    await expect(asking).resolves.toEqual({ text: '{}', timings: t });
+  });
+
+  it("fails a turn's end with its error (even one that came before release), an interpret with its error, and an open interpret when the server goes; a cancelled turn sends stt-cancel", async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.hello();
+    const client = await connecting;
+    const early = client.sttStart([]);
+    socket.server({ type: 'error', id: 1, where: 'stt', message: 'HTTP 401 on connect' });
+    await expect(early.end()).rejects.toThrow('stt: HTTP 401 on connect');
+    const late = client.sttStart([]);
+    const ending = late.end();
+    socket.server({ type: 'error', id: 2, where: 'stt', message: 'no final transcript' });
+    await expect(ending).rejects.toThrow('stt: no final transcript');
+    const dropped = client.sttStart([]);
+    dropped.cancel();
+    expect(socket.sent.at(-1)).toEqual({ type: 'stt-cancel', id: 3 });
+    const refused = client.interpret({ prompt: '', context: '', transcript: '', schema: null });
+    socket.server({ type: 'error', id: 4, where: 'interpret', message: 'spend cap' });
+    await expect(refused).rejects.toThrow('interpret: spend cap');
+    const open = client.interpret({ prompt: '', context: '', transcript: '', schema: null });
+    socket.onclose?.({} as CloseEvent);
+    await expect(open).rejects.toThrow('the voice server closed the connection');
   });
 });
 

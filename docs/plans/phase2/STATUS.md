@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.5 done; 2.6 next)_
+_Last updated: 2026-11-22 (2.6 done; 2.7 next)_
 
 ## Snapshot
 
-5 of 11 tasks done.
+6 of 11 tasks done.
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -22,14 +22,60 @@ _Last updated: 2026-11-22 (2.5 done; 2.6 next)_
   tower's crossing answers and readbacks of typed commands play through the radio in each
   flight's voice (`src/web/game/voice.ts`, `voice-client.ts`, `voice-setup.ts`). The Pages build
   has no voice code at all (`import.meta.env.DEV`). Checked live in Chrome at KJFK seed 5 ($0.04).
+- **The player speaks** (2.6): hold Space to talk; the transcript and the live context give a
+  command that's applied as the console's are (`src/web/game/transmit.ts`), with a heard-text line
+  and a release-to-answer time in the log. A synthesized "taxi runway three one left via Golf"
+  taxied WJA3571 at KJFK seed 5 in Chrome, answered in 2.2 s ($0.04). The real microphone is
+  untested (Q, 2.11).
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
-stay at the root. Next: 2.6, the player speaks (2.8 and 2.9 can also start). Open for Q: 16 airline radio names not yet
+stay at the root. Next: 2.7, session logs and the run report (2.8 and 2.9 can also start). Open for Q: 16 airline radio names not yet
 confirmed (Deviations, "2.2: radio names"); 2.2's readbacks spell word-named lanes letter by
 letter (Deviations, "2.3: found in 2.2").
 
 ## Completed
+
+- [x] 2.6 — The player speaks — done 2026-11-22 (me, inline, in the main checkout). Verified by me:
+  - `npm run typecheck` exit 0. `npm test` **707 of 707** (90 files, 71.7 s): 699 before and 8
+    new (4 transmitter, 2 client, 1 sink, 1 worklet), plus 2 hotkey tests changed; no soak sweep
+    running.
+  - **The transmitter** (`transmit.test.ts`, 4, stub server, fake clock and sink, TEST session):
+    two transmissions keyed 0.3 s apart (DAL4 at 0–1000 ms, JBU11 at 1300–2300), JBU11's answer
+    back first: nothing applied until DAL4's came, then DAL4's heard line before JBU11's, JBU11
+    holding, and the readbacks started at 3000 ms (last release + 700) and 5500 ms, DAL4 first.
+    Not understood: a schema-failing answer naming DAL4 gets DAL4's "say again"; a non-JSON
+    answer and a speech-to-text error get "Station calling Ground, say again.", the error logged
+    and its heard line "(nothing heard)". A 200 ms tap and a blur mid-hold are cancelled with no
+    reply slot, so a pilot's call plays 700 ms after. An answer is timed from the last release
+    before it (2300 ms, not its own 1000 ms), once: "DAL4: 0.8 s, release to answer
+    (speech-to-text 0.32 s, interpreter 1.50 s)".
+  - **The client** (2 new): a turn sends `stt-start` with the hints, mic frames under its id,
+    `stt-end`, and resolves with the transcript; `interpret` resolves with the answer; an error
+    before or after release fails `end()`, an interpret error and a lost server reject it, and a
+    cancel sends `stt-cancel`.
+  - **The sink** (1 new): the first sample of each play reported through `getOutputTimestamp`
+    (context 10.005 s with a stamp of 10 s at 5000 ms → 5005 ms). **The worklet** (1): 320-sample
+    frames only while on, the last padded with silence at stop, then "stopped".
+  - **Space** (`hotkeys.test.ts`): push-to-talk outside the console, nothing inside it (it types
+    a space). main.ts's catch-all `else` had treated every unlisted hotkey as T; the branches are
+    now explicit, ending in `satisfies never`.
+  - **Chrome, KJFK seed 5** (dev build, `npm run voice-server -- --max-spend 1`): after WJA3571's
+    check-in at 6:17, `atcTransmitSpeech('WestJet thirty five seventy one, taxi runway three one
+    left via Golf', 'Rob')` logged `“westjet thirty five seventy one taxi runway three one left via
+    golf” → WJA3571 taxi 31L via G` and "WJA3571: 2.2 s, release to answer (speech-to-text 0.14 s,
+    interpreter 1.88 s)"; the readback "Golf to runway three one left, WestJet thirty-five
+    seventy-one." played in WJA3571's voice (Russell) 2.03 s after release; WJA3571 then called
+    holding short of 4L at G at 7:10. 8 airings, none overlapping. **Console: no errors, warnings
+    or issues.** Spend **$0.0352** (warm-up $0.0019).
+  - **Build:** `dist/` has the same six files, and none holds `capture-worklet`,
+    `atcTransmitSpeech`, `getUserMedia`, `stt-start`, `8742`, `127.0.0.1`, `"speak"` or
+    `atcRadioTrace`.
+  - **Scans** of the 15 changed files: no key value (positive control 6 of 6), no personal info.
+  - **Not verified:** the real microphone. In the automated Chrome no microphone line came either
+    way: I believe `getUserMedia` waited on a permission prompt it can't answer, but I haven't
+    checked. So the worklet in Chrome, mic permission and real speech are Q's, in 2.11. The
+    synthesized transmission skips only `getUserMedia` and the worklet.
 
 - [x] 2.5 — The sim speaks — done 2026-11-22 (me, inline, in the main checkout). Verified by me:
   - `npm run typecheck` exit 0. `npm test` **699 of 699** (88 files, 66.4 s): 689 before and 10
@@ -405,8 +451,44 @@ letter (Deviations, "2.3: found in 2.2").
     built-page check used 4174.
   - zsh doesn't split an unquoted `$FILES`, so the first scan read no file.
 
+- 2026-11-22 — **2.6: choices the plan left open (Q approved the plan with them).**
+  - A hold under 300 ms is a tap and is dropped (the spike's `MIN_HOLD_MS`); a blur mid-hold
+    cancels. Neither opens a reply slot.
+  - A failure anywhere on the way (speech-to-text, the interpreter, the spend cap) is "station
+    calling Ground, say again", with the error in the log. Every reply slot is answered.
+  - The interpreter's live context is taken at key-up, as the airport was when the player spoke.
+    Transmissions are applied in the order made, so one answered early waits.
+  - The reply slot opens at key-up, so a pilot's call that comes in while the answer is pending
+    waits behind it (2.4's rule).
+  - Release-to-answer is timed from the last release before the answer's first sample (§6.3),
+    and is shown as a log line. A cut-and-replayed answer is timed once.
+  - **The check's audio is synthesized:** the chrome-devtools MCP launches Chrome without the
+    fake-microphone flags (its `mcp.json` passes no Chrome args), so I took the plan's other route,
+    the dev-only `window.atcTransmitSpeech(text, voice)`. It synthesizes the words with a server
+    voice, resamples 24 → 16 kHz and feeds 20 ms frames in real time through the transmitter,
+    as Phase 0's 0.6 did.
+  - Space with no microphone (refused, or not ready) logs that, instead of opening a turn with no
+    audio.
+  - The worklet stays JavaScript (its globals aren't in TypeScript's DOM lib). It's loaded with
+    `new URL(..., import.meta.url)` from `voice-setup.ts`, so the build leaves it out.
+- 2026-11-22 — **2.6: changes to 2.5's pieces.** `SessionRadio.transmission` takes an optional
+  reply and gained `notUnderstood`; `drain` no longer tells the radio (each caller does);
+  `applyHeard` is the voice path into the session; the speaker exposes `lastLines()`;
+  `webAudioSink` takes an `onFirstSample` option; the client's requests share one id counter and
+  route by id.
+- 2026-11-22 — **2.6: process slips, for the record** (each stopped and brought to Q, or caught
+  before running):
+  - `voice-client.ts`: a narrowing the type checker didn't follow (`m.id` still `number | null`);
+    fixed by reading the id once. A handler that would have read its own id before assignment,
+    caught on reading the code back.
+  - `transmit.test.ts` repeated 2.4's parameter-property slip (`erasableSyntaxOnly`); vitest passed
+    it, the typecheck didn't.
+  - Two drafts I'd written badly were discarded before they ran: a muddled assertion, and a
+    pointless conditional import.
+
 ## Next Up
 
-- 2.6 — The player speaks (needs 2.3 and 2.5, both done). Its Chrome check needs the dev build,
-  the voice server and a fake microphone file, so it spends a little. 2.8 (needs 2.5) and 2.9
-  (needs 2.3) can also start.
+- 2.7 — Session logs and the run report (needs 2.6, done). Its check is a dev session in Chrome
+  writing a log, so it spends a little. The transmitter keeps each transmission's timings
+  (`Transmitter.timings`) and the speaker its trace, for the log. 2.8 (needs 2.5) and 2.9 (needs
+  2.3) can also start.

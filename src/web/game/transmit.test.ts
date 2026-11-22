@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import { loadAirport } from '../../airport/load.ts';
+import { addAircraft, drainEvents } from '../../sim/sim.ts';
+import { parseTerse } from '../../sim/terse.ts';
+import { MIC_GAP_MS, Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
+import { voiceNamed } from '../../voice/voices.ts';
+import type { LogLine } from './event-log.ts';
+import { createSession } from './session.ts';
+import { Transmitter } from './transmit.ts';
+import type { Answer, InterpretRequest, SttTurn, Transcript } from './voice-client.ts';
+import { createSpeaker } from './voice.ts';
+
+const TEST = loadAirport(testAirport);
+
+/** A clock that moves only when told, running due timers in order. */
+class FakeClock implements Clock {
+  t = 0;
+  private timers: Array<{ id: number; at: number; fn: () => void }> = [];
+  private nextId = 1;
+  now(): number {
+    return this.t;
+  }
+  setTimer(fn: () => void, ms: number): number {
+    const id = this.nextId++;
+    this.timers.push({ id, at: this.t + ms, fn });
+    return id;
+  }
+  clearTimer(id: unknown): void {
+    this.timers = this.timers.filter((x) => x.id !== id);
+  }
+  advanceTo(t: number): void {
+    for (;;) {
+      const due = this.timers.filter((x) => x.at <= t).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      this.timers = this.timers.filter((x) => x !== due);
+      this.t = due.at;
+      due.fn();
+    }
+    this.t = t;
+  }
+}
+
+/** Every clip lasts 2 s; records when each started. */
+class FakeSink implements AudioSink {
+  readonly started: Array<{ at: number; clip: Clip }> = [];
+  private readonly clips = new Map<number, Clip>();
+  private readonly clock: FakeClock;
+  constructor(clock: FakeClock) {
+    this.clock = clock;
+  }
+  load(clip: Clip): void {
+    this.clips.set(clip.id, clip);
+  }
+  play(id: number, ended: () => void): void {
+    this.started.push({ at: this.clock.t, clip: this.clips.get(id) as Clip });
+    this.clock.setTimer(ended, 2000);
+  }
+  stop(): void {}
+  release(): void {}
+}
+
+/** The voice server, answered by hand. */
+class StubServer {
+  readonly turns: Array<{ hints: readonly string[]; frames: number; end: Promise<Transcript> | null; resolve: (text: string) => void; reject: (e: Error) => void; cancelled: boolean }> = [];
+  readonly asked: Array<{ req: InterpretRequest; resolve: (text: string) => void; reject: (e: Error) => void }> = [];
+  sttStart(hints: readonly string[]): SttTurn {
+    let resolve: (text: string) => void = () => {};
+    let reject: (e: Error) => void = () => {};
+    const end = new Promise<Transcript>((res, rej) => {
+      resolve = (text) => res({ text, timings: { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 1000, usd: 0 } });
+      reject = rej;
+    });
+    const turn = { hints, frames: 0, end: null as Promise<Transcript> | null, resolve, reject, cancelled: false };
+    this.turns.push(turn);
+    return {
+      push: () => void turn.frames++,
+      end: () => (turn.end = end),
+      cancel: () => void (turn.cancelled = true),
+    };
+  }
+  interpret(req: InterpretRequest): Promise<Answer> {
+    return new Promise((res, rej) => this.asked.push({ req, resolve: (text) => res({ text, timings: { ms: 1500, serverMs: 1400, newConnection: false, usd: 0 } }), reject: rej }));
+  }
+}
+
+/** The interpreter's answer for a terse command: its JSON, as the model would give it. */
+function answer(terse: string): string {
+  const parsed = parseTerse(terse);
+  if (!parsed.ok) throw new Error(`'${terse}' doesn't parse`);
+  return JSON.stringify(parsed.command);
+}
+
+/** Lets the promises in flight settle. */
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/** A TEST session with voice, DAL4 and JBU11 on ground's frequency, and nothing moving. */
+function setup() {
+  const clock = new FakeClock();
+  const sink = new FakeSink(clock);
+  const radio = new Radio(sink, clock);
+  const speaker = createSpeaker({ airport: TEST, seed: 1, radio });
+  const session = createSession(TEST, { seed: 1, radio: speaker });
+  addAircraft(session.sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+  addAircraft(session.sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+  drainEvents(session.sim);
+  const server = new StubServer();
+  const log: LogLine[] = [];
+  const tx = new Transmitter({ session, radio, server, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines) });
+  /** Holds the key from `down` to `up` (ms), with a frame of audio. */
+  const transmit = (down: number, up: number) => {
+    clock.advanceTo(down);
+    tx.keyDown();
+    tx.audio(new Uint8Array(640));
+    clock.advanceTo(up);
+    tx.keyUp();
+  };
+  return { clock, sink, radio, speaker, session, server, log, tx, transmit };
+}
+
+describe('the player speaks', () => {
+  it('two transmissions keyed 0.3 s apart, the second answered first: applied in the order made, read back in that order once the mic has been up 700 ms', async () => {
+    const v = setup();
+    v.transmit(0, 1000);
+    v.transmit(1300, 2300);
+    expect(v.server.turns.map((t) => [t.frames, t.end !== null])).toEqual([[1, true], [1, true]]);
+    v.server.turns[1]?.resolve('jetblue eleven hold position');
+    await settle();
+    v.server.asked[0]?.resolve(answer('JBU11 hold'));
+    await settle();
+    expect(v.log).toEqual([]);
+    expect(v.session.sim.world.aircraft.find((a) => a.callsign === 'JBU11')?.holdPosition).toBe(false);
+    v.server.turns[0]?.resolve('delta four taxi two seven via alpha');
+    await settle();
+    v.server.asked[1]?.resolve(answer('DAL4 taxi 27 via A'));
+    await settle();
+    expect(v.log.filter((l) => l.kind === 'player').map((l) => l.text)).toEqual(['“delta four taxi two seven via alpha” → DAL4 taxi 27 via A', '“jetblue eleven hold position” → JBU11 hold']);
+    expect(v.session.sim.world.aircraft.find((a) => a.callsign === 'JBU11')?.holdPosition).toBe(true);
+    v.clock.advanceTo(2300 + MIC_GAP_MS - 1);
+    expect(v.sink.started).toEqual([]);
+    v.clock.advanceTo(10_000);
+    expect(v.sink.started.map((s) => [s.at, s.clip.line.callsign])).toEqual([
+      [2300 + MIC_GAP_MS, 'DAL4'],
+      [2300 + MIC_GAP_MS + 2500, 'JBU11'],
+    ]);
+  });
+
+  it('not understood: the named pilot says again; with no callsign, or when speech-to-text fails, "station calling Ground"; the failure is logged', async () => {
+    const v = setup();
+    v.transmit(0, 1000);
+    v.transmit(1300, 2300);
+    v.transmit(2600, 3600);
+    v.server.turns[0]?.resolve('delta four taxi to the moon');
+    v.server.turns[1]?.resolve('mumble');
+    v.server.turns[2]?.reject(new Error('stt: no final transcript'));
+    await settle();
+    v.server.asked[0]?.resolve(JSON.stringify({ type: 'transmission', callsign: 'DAL4', instructions: [{ type: 'taxi-to-the-moon' }] }));
+    v.server.asked[1]?.resolve('I could not tell who that was for.');
+    await settle();
+    expect(v.log.map((l) => `${l.kind} ${l.text}`)).toEqual([
+      'player “delta four taxi to the moon” → not understood',
+      'player “mumble” → not understood',
+      'info Voice: the transmission failed: stt: no final transcript',
+      'player (nothing heard) → not understood',
+    ]);
+    v.clock.advanceTo(20_000);
+    const said = v.sink.started.map((s) => [s.clip.line.callsign, s.clip.line.text]);
+    expect(said).toHaveLength(3);
+    expect(said[0]?.[0]).toBe('DAL4');
+    expect(said[0]?.[1]).toMatch(/^(Sorry, )?[Ss]ay again(,| for) Delta four\.$/);
+    expect(said.slice(1)).toEqual([
+      [null, 'Station calling Ground, say again.'],
+      [null, 'Station calling Ground, say again.'],
+    ]);
+  });
+
+  it("drops a tap and a hold the page lost focus during: no reply slot, so pilots' calls aren't held", () => {
+    const v = setup();
+    v.transmit(0, 200);
+    v.clock.advanceTo(500);
+    v.tx.keyDown();
+    v.clock.advanceTo(1500);
+    v.tx.cancel();
+    expect(v.tx.isTalking).toBe(false);
+    expect(v.server.turns.map((t) => t.cancelled)).toEqual([true, true]);
+    expect(v.server.asked).toEqual([]);
+    v.radio.say({ speaker: 'pilot', callsign: 'DAL4', text: 'Ground, Delta four, test.' }, voiceNamed('Gary'));
+    v.clock.advanceTo(1500 + MIC_GAP_MS);
+    expect(v.sink.started.map((s) => s.clip.line.text)).toEqual(['Ground, Delta four, test.']);
+  });
+
+  it('times an answer from the last release before it to its first sample, back to back, and logs it with the server times', async () => {
+    const v = setup();
+    v.transmit(0, 1000);
+    v.transmit(1300, 2300);
+    v.server.turns[0]?.resolve('delta four hold position');
+    v.server.turns[1]?.resolve('jetblue eleven hold position');
+    await settle();
+    v.server.asked[0]?.resolve(answer('DAL4 hold'));
+    v.server.asked[1]?.resolve(answer('JBU11 hold'));
+    await settle();
+    v.clock.advanceTo(2300 + MIC_GAP_MS);
+    const first = v.sink.started[0];
+    if (first === undefined) throw new Error('nothing played');
+    v.tx.firstSample(first.clip, 3050);
+    v.tx.firstSample(first.clip, 9999);
+    expect(v.tx.timings.map((t) => [t.callsign, t.heard, t.from, t.endToEndMs])).toEqual([['DAL4', 'delta four hold position', 2300, 750]]);
+    expect(v.log.at(-1)?.text).toBe('DAL4: 0.8 s, release to answer (speech-to-text 0.32 s, interpreter 1.50 s)');
+  });
+});
+

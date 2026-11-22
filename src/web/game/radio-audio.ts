@@ -17,6 +17,10 @@ const LEAD_S = 0.005;
 export interface AudioContextLike {
   readonly currentTime: number;
   readonly destination: AudioNode;
+  /** The device's output latency, s (Chrome has it). */
+  readonly outputLatency?: number;
+  /** Maps context time to page time (performance.now), counting the device's latency. */
+  getOutputTimestamp?(): { contextTime?: number; performanceTime?: number };
   createBuffer(channels: number, length: number, sampleRate: number): AudioBufferLike;
   createBufferSource(): BufferSourceLike;
 }
@@ -67,8 +71,24 @@ function toFloat(pcm: Uint8Array): Float32Array<ArrayBuffer> {
   return out;
 }
 
+/**
+ * When a clip's first sample comes out of the speakers, on the page's clock (performance.now),
+ * for the release-to-readback latency (Phase 2 PLAN, 2.6). Mapped through getOutputTimestamp as
+ * the spike's client did, so the device's output latency counts.
+ */
+function outputPageMs(ctx: AudioContextLike, at: number): number {
+  const ts = ctx.getOutputTimestamp?.();
+  if (ts?.performanceTime !== undefined && ts.performanceTime > 0 && ts.contextTime !== undefined) return ts.performanceTime + (at - ts.contextTime) * 1000;
+  return performance.now() + (at - ctx.currentTime) * 1000 + (ctx.outputLatency ?? 0) * 1000;
+}
+
+export interface SinkOptions {
+  /** A clip's first chunk was scheduled, in each play: its first sample's page time, ms. */
+  onFirstSample?(clip: Clip, pageMs: number): void;
+}
+
 /** `report`: a clip's audio failed. The line still ends, so the radio moves on, but it's said. */
-export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (clip: Clip, error: string) => void): AudioSink {
+export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (clip: Clip, error: string) => void, options: SinkOptions = {}): AudioSink {
   const entries = new Map<number, Entry>();
 
   const entry = (id: number): Entry => {
@@ -96,6 +116,7 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
       node.buffer = buffer;
       node.connect(ctx.destination);
       const at = Math.max(ctx.currentTime, p.nextAt);
+      if (p.scheduled === 1) options.onFirstSample?.(e.clip, outputPageMs(ctx, at));
       node.onended = () => {
         if (e.playing !== p) return;
         p.live--;

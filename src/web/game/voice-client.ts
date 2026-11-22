@@ -1,13 +1,16 @@
-// The browser's side of the voice server (Phase 2 PLAN, 2.5; protocol in src/voice/protocol.ts).
-// 2.5 uses one request, `speak`: a line's text in a voice, answered by PCM frames under the
-// request's id, then `speak-end`, or an `error`. `speak` is a PcmSource, so it feeds the radio's
-// Web Audio sink (radio-audio.ts) directly.
+// The browser's side of the voice server (Phase 2 PLAN, 2.5 and 2.6; protocol in
+// src/voice/protocol.ts). Three requests, each with an id from one counter:
+// - `speak` (2.5): a line's text in a voice, answered by PCM frames under its id, then
+//   `speak-end`. It's a PcmSource, so it feeds the radio's Web Audio sink (radio-audio.ts).
+// - a speech-to-text turn (2.6): `stt-start` at key-down, the mic's PCM frames under its id,
+//   `stt-end` at release, answered by a `transcript`; or `stt-cancel`, answered by nothing.
+// - `interpret` (2.6): the prompt, live context and transcript, answered by the model's text.
 //
-// The socket is injected (a browser WebSocket in voice-setup.ts, a fake in tests). Failures end
-// the clip they belong to with a message, and the radio moves on; a lost server ends every clip
-// in flight and every later one, each with the reason.
+// The socket is injected (a browser WebSocket in voice-setup.ts, a fake in tests). An `error`
+// for an id fails that request; a lost server fails every open request and every later one,
+// each with the reason.
 
-import { decodeAudio, type ServerMessage } from '../../voice/protocol.ts';
+import { decodeAudio, encodeAudio, type InterpretTimings, type JsonSchema, type ServerMessage, type SttTimings } from '../../voice/protocol.ts';
 import { VOICES } from '../../voice/voices.ts';
 import type { PcmSource } from './radio-audio.ts';
 
@@ -17,20 +20,55 @@ export interface SocketLike {
   onmessage: ((ev: MessageEvent) => unknown) | null;
   onclose: ((ev: CloseEvent) => unknown) | null;
   onerror: ((ev: Event) => unknown) | null;
-  send(data: string): void;
+  send(data: string | Uint8Array<ArrayBuffer>): void;
   close(): void;
 }
 
-interface Pending {
-  onPcm: (pcm: Uint8Array) => void;
-  onEnd: (error: string | null) => void;
+export interface Transcript {
+  text: string;
+  timings: SttTimings;
+}
+
+export interface Answer {
+  text: string;
+  timings: InterpretTimings;
+}
+
+export interface SttTurn {
+  /** Mic audio: PCM16LE mono at MIC_SAMPLE_RATE. */
+  push(pcm: Uint8Array): void;
+  /** Release: the final transcript, or the turn's error. */
+  end(): Promise<Transcript>;
+  /** Drop the turn: nothing follows. */
+  cancel(): void;
+}
+
+export interface InterpretRequest {
+  prompt: string;
+  context: string;
+  transcript: string;
+  schema: JsonSchema | null;
 }
 
 export interface VoiceClient {
   /** A line's audio, streamed: a PcmSource for webAudioSink. */
   speak: PcmSource;
-  /** Something went wrong that isn't one clip's: a server error with no id, an audio frame for no request, the connection lost. */
+  /** Push-to-talk down: a speech-to-text turn listening for `hints`. */
+  sttStart(hints: readonly string[]): SttTurn;
+  interpret(request: InterpretRequest): Promise<Answer>;
+  /** Something went wrong that isn't one request's: a server error with no id, a frame for no request, the connection lost. */
   onProblem(listener: (message: string) => void): void;
+}
+
+/**
+ * What an open request does with what comes back under its id. `message` removes the request
+ * from the open ones when it's answered; on an error or a lost server the router removes it
+ * before calling `fail`, which may run before the request has its id.
+ */
+interface Handler {
+  audio?(pcm: Uint8Array): void;
+  message(m: ServerMessage): void;
+  fail(reason: string): void;
 }
 
 /**
@@ -39,7 +77,7 @@ export interface VoiceClient {
  */
 export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
   socket.binaryType = 'arraybuffer';
-  const pending = new Map<number, Pending>();
+  const open = new Map<number, Handler>();
   const problems: Array<(message: string) => void> = [];
   const problem = (message: string) => {
     for (const p of problems) p(message);
@@ -47,25 +85,95 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
   let nextId = 1;
   let lost: string | null = null;
 
-  const end = (id: number, error: string | null) => {
-    const p = pending.get(id);
-    if (p === undefined) {
-      problem(`voice server: ${error === null ? 'speak-end' : 'an error'} for request ${id}, which isn't open`);
-      return;
+  /** Sends `first` and keeps `handler` for the answers, or fails at once when the server is gone. */
+  const request = (handler: Handler, first: (id: number) => object): number => {
+    const id = nextId++;
+    if (lost !== null) {
+      handler.fail(lost);
+      return id;
     }
-    pending.delete(id);
-    p.onEnd(error);
+    open.set(id, handler);
+    socket.send(JSON.stringify(first(id)));
+    return id;
   };
 
   const client: VoiceClient = {
     speak(clip, onPcm, onEnd) {
-      if (lost !== null) {
-        onEnd(lost);
-        return;
-      }
-      const id = nextId++;
-      pending.set(id, { onPcm, onEnd });
-      socket.send(JSON.stringify({ type: 'speak', id, voice: clip.voice.name, text: clip.line.text }));
+      const id = request(
+        {
+          audio: onPcm,
+          message(m) {
+            if (m.type === 'speak-start') return;
+            if (m.type !== 'speak-end') throw new Error(`voice server: a ${m.type} for a speak`);
+            open.delete(id);
+            onEnd(null);
+          },
+          fail: onEnd,
+        },
+        (i) => ({ type: 'speak', id: i, voice: clip.voice.name, text: clip.line.text }),
+      );
+    },
+    sttStart(hints) {
+      let failure: string | null = null;
+      let waiting: { resolve: (t: Transcript) => void; reject: (e: Error) => void } | null = null;
+      const fail = (reason: string) => {
+        if (waiting === null) failure ??= reason;
+        else waiting.reject(new Error(reason));
+        waiting = null;
+      };
+      const id = request(
+        {
+          message(m) {
+            if (m.type !== 'transcript') throw new Error(`voice server: a ${m.type} for a speech-to-text turn`);
+            open.delete(id);
+            if (waiting === null) throw new Error(`voice server: a transcript for turn ${id} before its end`);
+            waiting.resolve({ text: m.text, timings: m.timings });
+            waiting = null;
+          },
+          fail,
+        },
+        (i) => ({ type: 'stt-start', id: i, hints }),
+      );
+      let state: 'open' | 'ended' | 'cancelled' = 'open';
+      return {
+        push(pcm) {
+          if (state !== 'open') throw new Error(`speech-to-text turn ${id} is ${state}: no more audio`);
+          if (lost === null && failure === null) socket.send(encodeAudio({ kind: 'mic', id, pcm }) as Uint8Array<ArrayBuffer>);
+        },
+        end() {
+          if (state !== 'open') throw new Error(`speech-to-text turn ${id} is ${state}`);
+          state = 'ended';
+          return new Promise<Transcript>((resolve, reject) => {
+            if (failure !== null) {
+              reject(new Error(failure));
+              return;
+            }
+            waiting = { resolve, reject };
+            socket.send(JSON.stringify({ type: 'stt-end', id }));
+          });
+        },
+        cancel() {
+          if (state !== 'open') throw new Error(`speech-to-text turn ${id} is ${state}`);
+          state = 'cancelled';
+          open.delete(id);
+          if (lost === null) socket.send(JSON.stringify({ type: 'stt-cancel', id }));
+        },
+      };
+    },
+    interpret(req) {
+      return new Promise<Answer>((resolve, reject) => {
+        const id = request(
+          {
+            message(m) {
+              if (m.type !== 'answer') throw new Error(`voice server: a ${m.type} for an interpret`);
+              open.delete(id);
+              resolve({ text: m.text, timings: m.timings });
+            },
+            fail: (reason) => reject(new Error(reason)),
+          },
+          (i) => ({ type: 'interpret', id: i, ...req }),
+        );
+      });
     },
     onProblem(listener) {
       problems.push(listener);
@@ -81,9 +189,9 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
       }
       if (lost !== null) return;
       lost = reason;
-      const open = [...pending.values()];
-      pending.clear();
-      for (const p of open) p.onEnd(reason);
+      const handlers = [...open.values()];
+      open.clear();
+      for (const h of handlers) h.fail(reason);
       problem(reason);
     };
     socket.onclose = () => fail('the voice server closed the connection');
@@ -91,41 +199,38 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
     socket.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) {
         const frame = decodeAudio(new Uint8Array(ev.data));
-        const p = frame.kind === 'voice' ? pending.get(frame.id) : undefined;
-        if (p === undefined) problem(`voice server: ${frame.kind} audio for request ${frame.id}, which isn't open`);
-        else p.onPcm(frame.pcm);
+        const h = frame.kind === 'voice' ? open.get(frame.id) : undefined;
+        if (h?.audio === undefined) problem(`voice server: ${frame.kind} audio for request ${frame.id}, which isn't an open speak`);
+        else h.audio(frame.pcm);
         return;
       }
       if (typeof ev.data !== 'string') throw new Error(`voice server: a message of type ${typeof ev.data}`);
       const m = JSON.parse(ev.data) as ServerMessage;
-      switch (m.type) {
-        case 'hello': {
-          const missing = VOICES.filter((v) => !m.voices.includes(v.name)).map((v) => v.name);
-          if (missing.length > 0) {
-            ready = false;
-            socket.close();
-            reject(new Error(`the voice server can't speak as ${missing.join(', ')}`));
-            return;
-          }
-          ready = true;
-          resolve(client);
+      if (m.type === 'hello') {
+        const missing = VOICES.filter((v) => !m.voices.includes(v.name)).map((v) => v.name);
+        if (missing.length > 0) {
+          socket.close();
+          reject(new Error(`the voice server can't speak as ${missing.join(', ')}`));
           return;
         }
-        case 'speak-start':
-          return;
-        case 'speak-end':
-          return end(m.id, null);
-        case 'error':
-          if (m.id === null) problem(`voice server (${m.where}): ${m.message}`);
-          else end(m.id, `${m.where}: ${m.message}`);
-          return;
-        case 'transcript':
-        case 'answer':
-          problem(`voice server: an unasked-for ${m.type}`);
-          return;
-        default:
-          problem(`voice server: unknown message ${JSON.stringify((m as { type: unknown }).type)}`);
+        ready = true;
+        resolve(client);
+        return;
       }
+      const id = m.id;
+      if (id === null) {
+        problem(`voice server (${m.type === 'error' ? m.where : m.type}): ${m.type === 'error' ? m.message : 'a message with no id'}`);
+        return;
+      }
+      const h = open.get(id);
+      if (h === undefined) {
+        problem(`voice server: a ${m.type} for request ${id}, which isn't open`);
+        return;
+      }
+      if (m.type === 'error') {
+        open.delete(id);
+        h.fail(`${m.where}: ${m.message}`);
+      } else h.message(m);
     };
   });
 }

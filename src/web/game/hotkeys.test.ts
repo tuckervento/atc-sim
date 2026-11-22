@@ -13,12 +13,13 @@ describe('hotkeyFor', () => {
     // Q (BACKLOG): "pressing enter should switch to the text box if it doesn't have focus".
     expect(hotkeyFor(key('Enter'))).toBe('focus-console');
     expect(hotkeyFor(key('x'))).toBeNull();
-    // Space is the PRD's push-to-talk placeholder, so it isn't pause.
-    expect(hotkeyFor(key(' '))).toBeNull();
+    // Space is push-to-talk (Phase 2 PLAN, 2.6), not pause.
+    expect(hotkeyFor(key(' '))).toBe('push-to-talk');
   });
 
   it('gives nothing while typing in the console, with a modifier held (the browser keeps Cmd+P, Ctrl+T), or on auto-repeat', () => {
-    for (const k of ['t', 'p', 'Escape', 'Enter']) {
+    // Space in the console types a space.
+    for (const k of [' ', 't', 'p', 'Escape', 'Enter']) {
       expect(hotkeyFor(key(k, { inTextField: true }))).toBeNull();
       expect(hotkeyFor(key(k, { ctrl: true }))).toBeNull();
       expect(hotkeyFor(key(k, { meta: true }))).toBeNull();

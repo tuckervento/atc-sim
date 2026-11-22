@@ -121,4 +121,24 @@ describe('webAudioSink', () => {
     expect(ctx.nodes).toEqual([]);
     expect(() => sink.play(1, () => {})).toThrow('no clip 1');
   });
+
+  it("reports each play's first sample on the page's clock, through getOutputTimestamp, once per play", () => {
+    const ctx = new FakeContext();
+    const output = { contextTime: 10, performanceTime: 5000 };
+    Object.assign(ctx, { getOutputTimestamp: () => output });
+    const { source, stream } = handSource();
+    const firsts: string[] = [];
+    const sink = webAudioSink(ctx, source, () => {}, { onFirstSample: (c, ms) => firsts.push(`${c.id} ${ms.toFixed(3)}`) });
+    sink.load(clip);
+    sink.play(1, () => {});
+    expect(firsts).toEqual([]);
+    stream(1).onPcm(pcm(240));
+    stream(1).onPcm(pcm(240));
+    // Context time 10.005 (the lead) is 5 ms after the stamp's 10 s, at page time 5000.
+    expect(firsts).toEqual(['1 5005.000']);
+    sink.stop(1);
+    sink.play(1, () => {});
+    expect(firsts).toEqual(['1 5005.000', '1 5005.000']);
+  });
 });
+

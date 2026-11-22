@@ -6,6 +6,8 @@ import { edgePolyline, indexAirport, type AirportIndex } from '../../airport/gra
 import type { Airport, Point } from '../../airport/types.ts';
 import { applyCommand, canDepartFrom, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
+import type { Interpretation } from '../../voice/answer.ts';
+import type { Reply } from '../../voice/radio.ts';
 import { fromAircraftView, type MapAircraft } from '../map/aircraft.ts';
 import { advanceClock, initialClock, type ClockControls, type ClockState } from './clock.ts';
 import { NO_COUNTERS, type Counters } from './counters.ts';
@@ -26,12 +28,18 @@ export interface SessionOptions {
   radio?: SessionRadio;
 }
 
-/** What the radio is told. The events come before the log turns them into lines. */
+/** What the radio is told. */
 export interface SessionRadio {
-  /** The events a typed command caused at once (applyCommand): its answer. */
-  transmission(events: readonly SimEvent[], sim: Sim): void;
+  /**
+   * The events a command caused at once (applyCommand): its answer. A typed command's answer
+   * opens its own reply; a spoken one (2.6) answers into the `reply` opened at key-up, with
+   * nothing when the events give no answer.
+   */
+  transmission(events: readonly SimEvent[], sim: Sim, reply?: Reply): void;
   /** A frame's events: pilots' and tower's own calls. */
   events(events: readonly SimEvent[], sim: Sim): void;
+  /** A spoken transmission the game couldn't work out: the pilot's say-again, or "station calling Ground". */
+  notUnderstood(callsign: string | null, sim: Sim, reply: Reply): void;
 }
 
 export interface Session {
@@ -139,7 +147,9 @@ export function advance(session: Session, realDtS: number): LogLine[] {
     step(session.sim, 1);
     session.current = snapshot(session);
   }
-  return drain(session, 'events');
+  const { events, lines } = drain(session);
+  if (events.length > 0) session.radio?.events(events, session.sim);
+  return lines;
 }
 
 /** What the log says at the start: an airport with no live traffic, and terminals left out of it. */
@@ -166,7 +176,32 @@ export function submit(session: Session, input: string): SubmitResult {
   const tick = session.sim.world.tick;
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.callsign, text };
   applyCommand(session.sim, parsed.command);
-  return { ok: true, lines: [echo, ...drain(session, 'transmission')] };
+  const { events, lines } = drain(session);
+  if (events.length > 0) session.radio?.transmission(events, session.sim);
+  return { ok: true, lines: [echo, ...lines] };
+}
+
+/**
+ * A spoken transmission (Phase 2 PLAN, 2.6): what was heard and what the game made of it. An
+ * understood command is applied now, as the console's are; its answer, or the say-again for one
+ * not understood, goes into `reply`, the slot opened when the player let go of the key. Returns
+ * the heard-text line ("“…” → WJA3571 taxi 31L via G", or "→ not understood") and what applying
+ * caused. `heard` null: speech-to-text failed. Needs the session's radio: it's the voice path.
+ */
+export function applyHeard(session: Session, heard: string | null, interpretation: Interpretation, reply: Reply): LogLine[] {
+  const radio = session.radio;
+  if (radio === null) throw new Error('a spoken transmission in a session with no radio');
+  const tick = session.sim.world.tick;
+  const said = `${heard === null ? '(nothing heard)' : `“${heard}”`} → ${interpretation.ok ? interpretation.terse : 'not understood'}`;
+  const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: interpretation.ok ? interpretation.command.callsign : interpretation.callsign, text: said };
+  if (!interpretation.ok) {
+    radio.notUnderstood(interpretation.callsign, session.sim, reply);
+    return [echo];
+  }
+  applyCommand(session.sim, interpretation.command);
+  const { events, lines } = drain(session);
+  radio.transmission(events, session.sim, reply);
+  return [echo, ...lines];
 }
 
 /**
@@ -191,15 +226,14 @@ export function drawnAircraft(session: Session): MapAircraft[] {
   return interpolateAircraft(session.previous, session.current, session.alpha);
 }
 
-/** The events since the last drain: to the counters and the radio, then as log lines. */
-function drain(session: Session, toRadio: keyof SessionRadio): LogLine[] {
+/** The events since the last drain, told to the counters, and their log lines. The caller tells the radio. */
+function drain(session: Session): { events: SimEvent[]; lines: LogLine[] } {
   const events = drainEvents(session.sim);
-  if (events.length === 0) return [];
+  if (events.length === 0) return { events, lines: [] };
   session.counters.observe(events, session.sim);
-  session.radio?.[toRadio](events, session.sim);
   const { state, lines } = logEvents(session.log, events, session.logContext);
   session.log = state;
-  return lines;
+  return { events, lines };
 }
 
 function snapshot(session: Session): MapAircraft[] {

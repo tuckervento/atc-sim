@@ -78,6 +78,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   panel.appendLines(startupLines(session));
   if (voice !== null) panel.appendLines([infoLine(session, voice.on ? voice.voice.status : `Voice off: ${voice.reason}`)]);
   radio?.onProblem((message) => panel.appendLines([infoLine(session, `Voice: ${message}`)]));
+  const talk = radio?.attach(session, (lines) => panel.appendLines(lines)) ?? null;
 
   function select(callsign: string | null): void {
     selected = callsign;
@@ -109,8 +110,18 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     if (key === 'toggle-pause') togglePause();
     else if (key === 'deselect') select(null);
     else if (key === 'focus-console') panel.focusInput();
-    else if (selected) panel.appendLines(requestCrossing(session, selected));
+    else if (key === 'request-crossing') {
+      if (selected) panel.appendLines(requestCrossing(session, selected));
+    } else if (key === 'push-to-talk') talk?.keyDown();
+    else key satisfies never;
   });
+  // Push-to-talk ends on Space's release, or when the page loses focus mid-hold.
+  window.addEventListener('keyup', (ev) => {
+    if (ev.key !== ' ' || talk === null || !talk.isTalking) return;
+    ev.preventDefault();
+    talk.keyUp();
+  });
+  window.addEventListener('blur', () => talk?.cancel());
 
   let last: number | null = null;
   let banner: HTMLElement | null = null;

@@ -12,6 +12,8 @@
 //   - not on ground's frequency: nothing
 //   - no such aircraft: "station calling Ground, say again", in a pilot voice drawn for it
 //   - a crossing request (T) is the player asking tower: no reply; tower answers later, as a call
+// - Spoken transmissions (2.6) answer into the reply opened at key-up, the same way; one the game
+//   couldn't work out gets the pilot's "say again", or "station calling Ground" with no callsign.
 // - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest
 //   neighbours on ground's frequency.
 // - The trace: every airing of a line, with its clock times, for the dev page to show.
@@ -21,9 +23,9 @@ import { isAircraftType, type AircraftTypeCode } from '../../sim/aircraft-types.
 import type { AddressedTransmission, Instruction } from '../../sim/commands.ts';
 import { listAircraft, type AircraftView, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { callsignSpoken } from '../../voice/callsigns.ts';
-import { eventLine, readback, stationCallingLine, styleFor, type LineContext, type RadioLine } from '../../voice/lines.ts';
+import { eventLine, readback, sayAgainLine, stationCallingLine, styleFor, type LineContext, type RadioLine } from '../../voice/lines.ts';
 import { radioNames } from '../../voice/names.ts';
-import type { Radio } from '../../voice/radio.ts';
+import type { Radio, Reply } from '../../voice/radio.ts';
 import { pick, seededRng } from '../../voice/rng.ts';
 import { PILOT_VOICES, TOWER_VOICE, VoiceAssigner } from '../../voice/voice-assign.ts';
 import type { VoiceSpec } from '../../voice/voices.ts';
@@ -47,6 +49,8 @@ export interface TraceEntry {
 
 export interface Speaker extends SessionRadio {
   readonly trace: readonly TraceEntry[];
+  /** Each pilot's last line on the air, by callsign: the interpreter's context (2.6). */
+  lastLines(): ReadonlyMap<string, string>;
 }
 
 /** The events applyCommand emits: a command's answer. Everything else comes from the sim's ticks. */
@@ -166,19 +170,28 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
 
   return {
     trace,
+    lastLines: () => new Map([...lastLine].map(([cs, { line }]) => [cs, line.text])),
     events(events, sim) {
       look(sim);
       speakCalls(events);
     },
-    transmission(events, sim) {
+    transmission(events, sim, given?: Reply) {
       look(sim);
       const answer = events.filter((e) => ANSWER_TYPES.has(e.type));
       speakCalls(events.filter((e) => !ANSWER_TYPES.has(e.type)));
-      if (answer.length === 0) return;
-      const reply = radio.expectReply();
+      if (answer.length === 0) {
+        given?.none();
+        return;
+      }
+      const reply = given ?? radio.expectReply();
       const said = answerTo(answer);
       if (said === null) reply.none();
       else reply.answer(said.line, said.voice);
+    },
+    notUnderstood(callsign, sim, reply) {
+      look(sim);
+      const line = callsign === null ? stationCallingLine() : sayAgainLine(callsign, ctx);
+      reply.answer(line, voiceOf(line));
     },
   };
 }
