@@ -1015,6 +1015,7 @@ export function dropAircraft(sim: Sim, callsign: string): void {
   tower.departures = tower.departures.filter((d) => d.callsign !== callsign);
   tower.requests = tower.requests.filter((r) => r.callsign !== callsign);
   tower.approvals = tower.approvals.filter((a) => a.callsign !== callsign);
+  tower.exitGuards = tower.exitGuards.filter((g) => g.callsign !== callsign);
 }
 
 /** The runway end an arrival is landing on, and its distance from the threshold. null: not tower's arrival. */

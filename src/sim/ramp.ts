@@ -487,9 +487,10 @@ export function adoptAtGate(sim: Sim, callsign: string, gateId: GateId, role: 'd
   sim.world.ramp.aircraft.push({ callsign, phase: role === 'departure' ? 'at-gate' : 'parked', gate: gateId, since: tick, readyTick, rampHandoff: null, pushTo: null, plan, swingInto, pilotCruiseMps: null, turnaround: null });
 }
 
-/** Forgets an aircraft that's leaving the sim: its gate, the stand it claimed, and its gate hold are free. */
+/** Forgets an aircraft that's leaving the sim: its gate, the stand it claimed, and its gate hold are free, and it's no longer waiting for one. */
 export function rampDrop(sim: Sim, callsign: string): void {
   sim.world.ramp.aircraft = sim.world.ramp.aircraft.filter((r) => r.callsign !== callsign);
+  sim.world.ramp.waiting = sim.world.ramp.waiting.filter((w) => w.callsign !== callsign);
   dropMovement(sim, gateHoldId(callsign));
 }
 

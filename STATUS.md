@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-22 (1.14: seed 9's ramp fault fixed, 8569214; what's left of it is the bot's; zap task added)_
+_Last updated: 2026-11-22 (1.14: the zap built; the 0.75 sweep lists 11 zaps in 6 seeds, 2 runs end early)_
 
 ## Snapshot
 
@@ -318,7 +318,22 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
       - seeds 4, 5, 6, 7 and 8 are the bot's.
     - **Q's rule for classifying (2026-11-21):** a hazard a player scanning the moving traffic could see coming is the player's (the bot's in the soak). A path display for that is in BACKLOG.md.
     - **Scratch probes** (not committed) are in the session scratchpad's worktree, `wt-f3`. Rebuild them from the investigation if they're gone; they're short.
-  - **Verified by me (seed 9, this cycle; the fix by a subagent in its own worktree, merged by fast-forward):**
+  - **Verified by me (the zap, 2b, this cycle):**
+    - **Tests, each red first:** `bot.test.ts` (an arrival removed on its way to KG: `bot: arrival DAL3 to rhKG: gone or no such entrance` without `forget`, green with it); `harness.test.ts` (two zaps, not lost, `after` 0 and 1: `harness.zapped is not a function` before). New `remove-aircraft.test.ts`, 3 tests:
+      - KJFK soak traffic at 0.75, seed 1: the first aircraft in 9 phases removed. Nothing is left behind, and the sim and bot play on.
+      - `called` at KG (two A320s, 150 ticks apart) and waiting with no gate (a B77W at T8's S, PRK1 on its one B77W gate): nothing left behind.
+      - It found two gaps, each fixed by one line (Q's go-ahead): an exit guard (`dropAircraft`) and `ramp.waiting` (`rampDrop`). Both rebuilt themselves next tick before anything in the sim read them.
+    - `npm run typecheck` exit 0; `npm test` **570 of 570** (65.9 s). No existing test edited.
+    - **No-op check:** `soak-sweep --loads 0.75 --seeds 1-10 --no-zap` gives the same 6 failures, aircraft and ticks as 8569214's sweep. Seeds 1, 2, 3 and 10 are identical with zapping on (minutes, counts, takeoffs and landings by runway), 0 zaps.
+    - **The zap sweep** (`--loads 0.75 --seeds 1-10`; 11 zaps in 6 seeds; not diagnosed):
+      - seed 4: 180 min. AMX1950 (29.0 min, unmoved, ground/idle); ANA2110 (142.9, clear-of-runway to gate, ground/taxiing).
+      - seed 5: 180 min. FIN971 (168.9, unmoved, ground/arrived).
+      - seed 6: 180 min. THY4395 (101.5, clear-of-runway to gate, ground/arrived); AFR6990 (148.3, the same bound, ground/taxiing); FIN4231 (161.3, unmoved, ground/arrived).
+      - seed 7: **ends at 151.1 min, the bot throwing** ("no gate and no free holding area for arrival QTR1569 … in its exit's way out"), after AMX6926 (127.3, unmoved, ground/idle).
+      - seed 8: 180 min. ANA9199 (157.9, clear-of-runway to gate, ground/holding-short).
+      - seed 9: **ends at 104.0 min, a ground gridlock** (t62399), after CPA6089 (62.9, unmoved, ground/arrived) and CPA3330 (82.2, unmoved, ground/arrived).
+      - The first zap in each seed is the old failure. The rest, and seeds 7's and 9's endings, come after a zap: new cases, to read with that in mind.
+  - **Verified by me (seed 9, the cycle before; the fix by a subagent in its own worktree, merged by fast-forward):**
     - The new test (`ramp.test.ts`, gatesFor, KJFK: a B77W in `taxi-in` to g1011515853 from NC, a second B77W at NC) fails on the old code (`expected [ 'g1011515868', 'g974788091' ] to not include 'g1011515868'`) and passes after. Its red comes from those two gates, not seed 9's five; it's the same mechanism, and the old code gives the second arrival a gate and takes it back 2 ticks after the first parks.
     - `npm run typecheck` exit 0 (re-run by me); `ramp.test.ts` 33 of 33 (by me); `npm test` **565 of 565** (the subagent). No existing test edited.
     - **Probe at seed 9** (subagent, scratch): with the fix, at t31731 `acceptableGates` gives CPA6089 no gate at NC; all five (…854–…860) fail on CPA5278's parked footprint, `parkedInTheWay` null for each. A finished taxi-in holds only its stop point (lo 17, hi 18, zero length), so the old check and the new one flag the same segments.
@@ -1235,6 +1250,11 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   - **Classified (Q's rule, as seed 5):** what's left is the bot's. Once CPA5278 is committed to …853, NC has no gate for CPA6089, and the highlight shows that from CPA5278's taxi-in (t31325, about 41 s before CPA6089 stopped). It's inferred, not traced, that CPA5278's gate hold blocked the five gates while it was `called`, before that.
   - **Corrected:** I first wrote that a finished taxi-in might keep more than its parked footprint (theory 1). The probe ruled it out: it holds only its stop point.
   - **Overlap noted, not merged:** F3's `wayOutBlocker` (departures) also counts `taxi-in` arrivals by their parked footprint. Two uses so far; not abstracted.
+- 2026-11-22 — **1.14 zap, as built** (`src/web/soak/run.ts` `zapStuck`; `tools/soak-sweep.ts`; `bot.forget`, `harness.zapped`):
+  - **`soak-sweep` zaps by default** and `--no-zap` gives the old behaviour. **`npm run test:soak` is unchanged:** it doesn't zap and still fails on any stuck aircraft (PLAN's literal acceptance).
+  - **More than `MAX_ZAPS` (20) zaps stops a run**, as does a stuck aircraft already gone before it can be zapped. The zap happens at the runner's next check (up to 10 ticks after the bound is passed).
+  - **`removeAircraft` widened by two lines** (Q's go-ahead, after the consistency test found them): `dropAircraft` drops the aircraft's exit guards, and `rampDrop` drops it from `ramp.waiting`.
+  - **The consistency test doesn't require the session to keep running** (Q): the removals change where seed 1 goes, and two B77Ws collide on ground at t8600, 7 min after the last removal (origin player; it runs clean without them). It requires instead that nothing ends over an aircraft already removed.
 - 2026-11-21 — **1.14 zap: soak runs remove a stuck aircraft and carry on** (Q: "for testing purposes we need the ability to just zap a stuck aircraft … so these automated runs could get past issues that the human player will be challenged with, without us having to create a perfect bot"). This changes how a run reads, not the gate. A stuck aircraft no longer ends the run; it's zapped and reported. Collisions, gridlocks, lost aircraft and unauthorized crossings still end it. Conditions agreed with Q: a zap is a logged failure (never silent), the removal leaves the world consistent (its own test), and a fault found after a zap is replayed before it counts. Next Up 2b.
 - 2026-11-21 — **1.14: the remaining 0.75 failures diagnosed, not fixed** (the count had stayed at 8 for two cycles). All 8 cases traced: 6 are the bot's, 1–2 F3 (ramp) and capacity, and MC is probably MB's shape. Details, evidence and the recommended order are in `investigations/1.14-remaining-0.75.md`. Also noted: an untracked `2026-11-21_DRIFT_REPORT.md` (PRD against code) appeared. It isn't mine and is left as is; its soak-gate point is in Next Up.
 
@@ -1244,14 +1264,14 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   1. ~~F3 and MC~~: F3 done, MC kept (Q), 2026-11-21.
   1b. ~~Seed 1's ground collision at U/A~~: a pilot rule; fixed 2026-11-21 (Deviations, "1.14 U/A").
   2a. ~~Seed 9's ramp fault~~: fixed 2026-11-22 (8569214). What's left of seed 9 joins seed 5 under the bot's "no gate" fix (2). The text below was the diagnosis: CPA5278 (B77W) was in `taxi-in` to g1011515853 from NC. `acceptableGates` didn't see where it would park, so ramp gave CPA6089 g1011515859. When CPA5278 parked (t31746), its footprint shut the way in to all five gates, and `startTaxiIn` gave the gate back. Proposed: `acceptableGates` also rejects a gate whose way in a `taxi-in` arrival's parked footprint blocks (`parkedBlocksWay`, as `planBlockedByParked` does), with a KJFK T8 test. (`investigations/1.14-seeds-5-6-7.md`, "Seed 9: what took CPA6089's gate". Ramp also has a second give-back path, `callArrivals`'s entrance check, which the handoff missed; it didn't fire here.)
-  2b. **Next: a test-only zap for stuck aircraft** (Q, 2026-11-21; Deviations, "1.14 zap"). Today a soak run stops at its first failure (`src/web/soak/run.ts`), so one bot mistake hides the rest of the seed. With the zap, a stuck aircraft is removed and recorded, and the run goes on. One sweep then lists every stuck case in every seed before choosing bot fixes.
+  2b. ~~A test-only zap for stuck aircraft~~: built 2026-11-22 (In Progress, "the zap"). The 0.75 sweep's full list is there: 11 zaps in 6 seeds; seed 7 ends on the bot throwing, seed 9 on a ground gridlock. The plan as written: Today a soak run stops at its first failure (`src/web/soak/run.ts`), so one bot mistake hides the rest of the seed. With the zap, a stuck aircraft is removed and recorded, and the run goes on. One sweep then lists every stuck case in every seed before choosing bot fixes.
      - **A sim operation that removes an aircraft from everything that knows it:** `world.aircraft`, its reservations (movements and its gate hold), ramp's records and `waiting`, tower's queues and sequences, approvals and crossings, and the rules' jams. Test-only: not in the web layer, nothing calls it in play.
      - **Its own test first:** after a zap in each phase (taxiing on ground, waiting at an entrance, `called`, `taxi-in`, at a gate, in tower's queue), nothing in the world names the callsign, and the run goes on without errors or phantom waits.
      - **The harness and the soak:** only a `stuck` entry zaps. A collision, a gridlock, a lost aircraft or an unauthorized crossing still ends the run. Each zap is a reported failure, not a fix: callsign, bound, tick, state, blocker and seed, listed by `soak-sweep`. It's deterministic (the same seed zaps at the same ticks).
      - **Read with care after a zap:** a zap frees a place at once, which play can't quite do (a tow takes time). A fault found after a zap is flagged as such and replayed before it counts.
      - **The gate is unchanged:** 0 sim faults at 0.75. A run counts zaps to classify; it doesn't stop at the first.
      - Order: after 2a, before 2. Item 3 (the soak sorts its failures) builds on its list.
-  2. **Then the bot's cheap fixes**, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 5: NC lost its last gate with FIN971 105 m out, inside REROUTE_MIN_M 300 m; never leave an arrival at an entrance with no gate, since ground can't move it from there); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
+  2. **Next: the bot's cheap fixes**, now chosen from the zap sweep's full list (In Progress, "the zap": 11 zaps, seed 7's throw and seed 9's gridlock; the new ones not yet classified). As first listed, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 5: NC lost its last gate with FIN971 105 m out, inside REROUTE_MIN_M 300 m; never leave an arrival at an entrance with no gate, since ground can't move it from there); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
   3. **The soak sorts its failures** and gates on sim faults at 0.75, as Q decided. The soak test still gates at the full peak on any failure.
 - Also open for Q: whether the exit cue reads at whole-airport zoom; whether tower should spread arrivals to far exits (PC–PF; Deviations, "1.14 F3").
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
