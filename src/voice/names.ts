@@ -15,6 +15,8 @@ import type { Destination } from '../sim/commands.ts';
 export type NamedPlace = Exclude<Destination, { kind: 'runway' }>;
 
 export interface RadioNames {
+  /** A runway by id ('13R/31L'), as tower says it: '31L'. */
+  runway(runwayId: string): string;
   /** A runway hold line: the runways it protects, as tower says them, and the taxiway it's on. */
   holdLine(holdShortId: string): { runways: string[]; taxiway: string | null };
   /** A ramp entrance's name: "KG". */
@@ -40,11 +42,14 @@ export function radioNames(airport: Airport): RadioNames {
   };
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+  const runway = (id: string): string => runwaySaid.get(id) ?? missing(`runway ${id}`);
+
   return {
+    runway,
     holdLine(id) {
       const hold = airport.holdShorts.find((h) => h.id === id) ?? missing(`hold line ${id}`);
       return {
-        runways: hold.runways.map((r) => runwaySaid.get(r) ?? missing(`runway ${r}`)),
+        runways: hold.runways.map(runway),
         taxiway: edgeName.get(hold.towardEdge) ?? null,
       };
     },

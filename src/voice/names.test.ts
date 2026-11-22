@@ -14,6 +14,13 @@ describe('radioNames on KJFK', () => {
     expect(() => names.holdLine('h0')).toThrow('no hold line h0 at KJFK');
   });
 
+  it('names a runway by id as tower does: the end in use, else its first end', () => {
+    expect(names.runway('13R/31L')).toBe('31L');
+    expect(names.runway('13L/31R')).toBe('31R');
+    expect(names.runway('4L/22R')).toBe('4L');
+    expect(() => names.runway('9/27')).toThrow('no runway 9/27 at KJFK');
+  });
+
   it('names ramp entrances and terminals', () => {
     expect(names.entrance('rhKG')).toBe('KG');
     expect(names.terminal('T4')).toBe('Terminal 4');

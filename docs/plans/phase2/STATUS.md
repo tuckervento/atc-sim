@@ -1,21 +1,67 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.2 done; 2.3 next)_
+_Last updated: 2026-11-22 (2.3 done; 2.4 next)_
 
 ## Snapshot
 
-2 of 11 tasks done.
+3 of 11 tasks done.
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
   every sim event that goes on the air into a pilot's or tower's line. Callsigns come from
   `data/airlines.json`, in group form with heavy or super.
+- **The interpreter's half is built** (2.3): `src/voice/` builds the static prompt from airport
+  and airline data, the live context from the sim, the strict schema and Nova-3's hints, and
+  reads gpt-6-luna's answer into a `Transmission` or "not understood". Not wired into the app
+  yet (2.5, 2.6). Paid check: 5 of 5 exact.
 
-Phase 2 lives on the `phase2` branch in its own worktree (`atc-sim-phase2`, beside the main
-checkout) until Phase 1's 1.14 closes. Next: 2.3, the interpreter. Open for Q: 16 airline radio
-names not yet confirmed (Deviations, "2.2: radio names").
+**Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
+the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
+stay at the root. Next: 2.4, the radio's scheduler. Open for Q: 16 airline radio names not yet
+confirmed (Deviations, "2.2: radio names"); 2.2's readbacks spell word-named lanes letter by
+letter (Deviations, "2.3: found in 2.2").
 
 ## Completed
+
+- [x] 2.3 — The interpreter: game context in, a command out — done 2026-11-22 (me, inline, in the
+  main checkout). Verified by me:
+  - `npm run typecheck` exit 0. `npm test` **675 of 675** (83 files, 70.1 s): 637 before and 38
+    new in 6 new files plus one case in `names.test.ts`; no soak sweep running.
+  - **Every valid command in `terse.test.ts`** (`src/server/interpreter-commands.test.ts`): 53
+    transmissions taken from the file's 55 `parse('…')` and `instructions('…')` calls (the 2
+    crossing requests left out), each as JSON passing `TRANSMISSION_SCHEMA` under a subset
+    validator that throws on any keyword it doesn't check, and coming back from `readAnswer`
+    deep-equal. Killed by removing `hangar` from the schema's destination kinds: both hangar
+    commands failed. Every object in the schema has `additionalProperties: false` and all its
+    keys required (OpenAI strict).
+  - **Malformed answers** (`answer.test.ts`, 12): Phase 0's garbled terse answer
+    (`DLH405 … K”】【`) and a JSON answer with the same junk after it, empty, non-JSON, wrong or
+    extra keys, an unknown instruction, a runway destination with no name, a correction with both
+    via and turns or with no parts, a null callsign with a taxi, names and values out of format:
+    all "not understood". The callsign is kept only when the answer named a flight on frequency.
+  - **Static prompt** (`prompt.test.ts`): byte-identical across calls and from a freshly loaded
+    airport, for KJFK and TEST; names the airport from data; lists every runway end, terminal and
+    airline radio name. The rules diff against the spike's RULES as exactly two changes: the
+    airport line and the hardstand/hangar line. 9,698 characters at KJFK.
+  - **Live context** (`context.test.ts`): a TEST sim's text pinned whole; only ground's aircraft,
+    by callsign; a ramp aircraft left out; turns, hold-shorts and destinations in words.
+  - **Hints** (`vocab.test.ts`): KJFK 95 terms, TEST 87, none over 100, no duplicates, no digits,
+    no two-letter pairs, no hangar names (Q).
+  - **Recorded responses, no network** (`src/server/interpreter.test.ts`): gpt-6-luna's own
+    answers for Phase 0 lines 01, 09 and 31, through `openaiInterpreter` with an injected fetch,
+    give the expected commands. The request carries the static prompt and the schema.
+  - The airport-agnostic test covers the new files (it scans both directories).
+  - **The paid check, `npm run interp-check`** (one run): **5 of 5 exact** on Phase 0's Nova-3
+    transcripts for lines 01, 02, 08, 09 and 13, on a KJFK sim with 7 flights on frequency.
+    1.5–2.7 s a call (no Warmer, so not a latency measure). **Spend: $0.0010** (first call
+    $0.00055 with the cache write, then about $0.0001 each). The sim's answers to those commands
+    were my setup's, not the interpreter's: it accepted 08 and 09 (Q and I had expected them
+    refused), refused 01 and 02 ("taxiway KE/KD doesn't lead to runway 31L's departure line in
+    the direction of travel", from the ramp entrances I picked), and refused 13 (no taxi
+    clearance to hold short on).
+  - **Scans** of the 16 changed and new files: no key value (6 loaded; positive control
+    detected), no personal info (positive control detected).
+  - **Not verified:** that the hint list helps or hurts Nova-3 (2.9 measures it); latency (2.6).
 
 - [x] 2.2 — Spoken callsigns and every line the radio says — done 2026-11-22 (me, inline, in the
   `phase2` worktree; nothing paid). Verified by me:
@@ -176,7 +222,61 @@ names not yet confirmed (Deviations, "2.2: radio names").
     exists already.
   - A release time reads in either form, "1452" (terse) or "14:52" (`commands.ts`).
 
+- 2026-11-22 — **Phase 2 merged into main (Q: Phase 1 complete).** A merge commit, 992d31b, so
+  the `phase2` hashes cited above (18830c4, 0dc7808, 0567428) stay valid. Verified by me on
+  main: typecheck exit 0, `npm test` **637 of 637** (77 files, 69.9 s: Phase 2's 628 plus 1.14's
+  last 9). Q's decisions:
+  - **Layout:** Phase 2 keeps `docs/plans/phase2/`, and iterate-plan runs against it; Phase 1's
+    PLAN and STATUS stay at the root, where many docs cite them.
+  - **The worktree is gone.** Its `.env.local` was moved to main's root (moved, not read; still
+    gitignored), then the worktree was removed and the `phase2` branch deleted.
+  - main's untracked copies of this folder (PLAN.md the same as the committed one, STATUS.md the
+    bootstrap) were moved to the session scratchpad, not deleted, so the merge could write them.
+  - **PLAN's "Running beside Phase 1's 1.14" no longer applies:** 2.8, which waited on 1.14, is
+    now free of that wait (it still needs 2.5). The rule about not running the full suite during
+    a soak sweep still holds.
+- 2026-11-22 — **The merge's `npm install` broke main's test runner for a moment (fixed).** main's
+  `node_modules` had a nested `node_modules/node_modules/` holding 42 packages, `chai`,
+  `assertion-error` and `es-module-lexer` among them. vitest had been reaching them through Node's
+  parent-directory lookup, because they were missing from the top level. `npm install` pruned
+  the nested folder as extraneous and didn't restore the three, so vitest failed with
+  `ERR_MODULE_NOT_FOUND: es-module-lexer` (npm's debug log, "reify mark retired"). The lockfile was
+  never wrong. `npm ci` (Q's OK) rebuilt `node_modules` exactly from it: 42 packages, the same 34
+  top-level folders as the worktree had. I don't know how the nested folder got there. My guess
+  that npm's cached tree (`node_modules/.package-lock.json`) hid the missing three is unverified.
+
+- 2026-11-22 — **2.3: hints in Phase 0's shape, without hangars (Q).** Nova-3's hints are the
+  phonetic alphabet, runway ends spoken, every airline radio name, terminal and holding-area
+  names, and generic phrases: no two-letter taxiway pairs (their words are already hinted), and
+  no hangar names (each is an airline name plus "hangar"). With hangars KJFK had 104, over the
+  100 cap, and `sttHints` threw; Q chose to drop them over raising the cap.
+- 2026-11-22 — **2.3: hardstand and hangar added to the ported prompt, schema and reader.** The
+  command format gained them in 1.5, after Phase 0. One line of rules wording was added for them;
+  otherwise the rules are the spike's word for word, with the airport's name from data in place
+  of Phase 0's.
+- 2026-11-22 — **2.3: who "not understood" names.** The pilot asks to say again only when the
+  answer was JSON naming a flight on frequency; otherwise it's "station calling Ground". A valid
+  command's callsign is left to `applyCommand` (`not-on-frequency`). Choosing the line is 2.6's.
+- 2026-11-22 — **2.3: small departures from the plan's file list.**
+  - `src/sim/terse.ts` exports its `KEYWORDS` (no behaviour change). The ported `toTerse` escaped
+    only names starting with a digit, so a taxiway named `VIA` round-tripped as the keyword and
+    the command test failed on `DAL4 taxi 31L via #VIA`; it now escapes keyword names with `#`.
+  - `RadioNames` gained `runway(id)` (2.2's `names.ts`), for crossings in the live context.
+  - The paid check is `tools/interp-check.ts`, not `src/server/`: it names KJFK, which the
+    airport-agnostic test forbids in `src/server/` code. It has `--dry-run` (no provider call).
+  - The live context uses the airport's default configuration; nothing runs another one yet.
+- 2026-11-22 — **2.3: the paid check's setup isn't script.md's.** KJFK has no runway exit on a K
+  taxiway, so lines 08 and 09's arrivals ("clear of three one right at Kilo Echo / Foxtrot") are
+  placed stopped on KE and KF (Q). The departures are at ramp entrances of their terminals.
+  Phase 0's context also had the ATIS and each pilot's last line; this one has neither.
+- 2026-11-22 — **2.3: found in 2.2, for Q (not changed).** 2.2's readbacks say every route name
+  with `nameSpoken`, so KJFK's word-named ramp lanes (HEAVY, INNER, OUTER) would be read back
+  letter by letter ("Hotel Echo Alpha Victor Yankee"). The interpreter's prompt says them as
+  words. Also: `interp-check`'s first call reported no new connection, which can't be right for a
+  fresh process; 2.1's connection count may need the server's setup. Unverified; 2.6 measures
+  latency in play.
+
 ## Next Up
 
-- 2.3 — The interpreter: game context in, a command out (needs 2.1 and 2.2, both done; off
-  `src/sim/`). Its Acceptance has one paid check (5 transcripts). 2.4 can also start.
+- 2.4 — The radio: one speaker at a time (no dependencies). 2.5 needs it with 2.1 and 2.2; 2.9
+  (after 2.3) can also start now.

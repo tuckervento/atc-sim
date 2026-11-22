@@ -76,8 +76,11 @@ const INSTRUCTION_WORDS = new Set([
   'delay',
 ]);
 
-/** Every reserved word. None can be a bare name; write `#VIA` for a name spelled like one. */
-const KEYWORDS = new Set([
+/**
+ * Every reserved word, lowercase. None can be a bare name; write `#VIA` for a name spelled like
+ * one. Exported for the interpreter's terse writer (src/voice/answer.ts), which escapes them.
+ */
+export const KEYWORDS: ReadonlySet<string> = new Set([
   ...INSTRUCTION_WORDS,
   'request-crossing',
   'via',

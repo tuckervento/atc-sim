@@ -15,7 +15,8 @@
     "render-airport": "node tools/render-airport.ts",
     "soak-sweep": "node tools/soak-sweep.ts",
     "voice-server": "node src/server/main.ts",
-    "voice-smoke": "node src/server/smoke.ts"
+    "voice-smoke": "node src/server/smoke.ts",
+    "interp-check": "node tools/interp-check.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
