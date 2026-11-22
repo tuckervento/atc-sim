@@ -54,6 +54,13 @@
 //     leaves both waiting.
 //   - Once the first one's nose is past the junction, the rules above take over: an occupied
 //     node while its wings are over it, then in line if it leaves on the yielder's next edge.
+//   - Clear of its lane in (1.14, 0.75 seed 1 at KJFK U/A; investigations/1.14-seed1-ua-collision.md):
+//     the yielder's stop is also held back until its footprint is clear of the ground the mover
+//     sweeps on its way in to the junction (yieldPoint, laneOf). A pilot sees the aircraft and the
+//     taxiway it's on; nothing of its route beyond the junction is used. At a narrow wedge the lanes
+//     run within a wingspan of each other well before the node: on U's branch, 52.6 m short of the
+//     node was 20.5 m from A, under a B77W's wing, and the footprint rule saw the contact too late.
+//     Elsewhere the stop short of the node is clear and stands. Who goes first doesn't change.
 // - The box kept clear (C3 seed 2): a stop for traffic never leaves the aircraft's wings over a
 //   junction it hasn't reached. A stop within its half-span plus SPACING_M short of one is
 //   pulled back to there (never behind its nose). Not for a movement the reservations hold
@@ -140,6 +147,9 @@ interface Approach {
   waiting: boolean;
   /** Moved by tower (its own movements): taxiing traffic gives way to it. */
   tower: boolean;
+  /** The aircraft itself, and the junction's distance along its track: for its lane in (laneOf). */
+  aircraft: Aircraft;
+  junctionAtM: number;
 }
 
 /** Where every body is, at the start of a tick. */
@@ -219,7 +229,7 @@ function approachesOf(sim: Sim, ac: Aircraft): [NodeId, Approach][] {
     if (at <= ac.s) continue;
     if (at >= stopAt) break;
     if (edgesAt(sim.index, node).length < 3) continue;
-    found.push([node, { callsign: ac.callsign, wingspanM: ac.wingspanM, v: ac.v, distanceM: at - ac.s, via, waiting, tower }]);
+    found.push([node, { callsign: ac.callsign, wingspanM: ac.wingspanM, v: ac.v, distanceM: at - ac.s, via, waiting, tower, aircraft: ac, junctionAtM: at }]);
   }
   return found;
 }
@@ -340,7 +350,7 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
         if (other.callsign === ac.callsign || (other.waiting && !inBox(other, own))) continue;
         if (other.distanceM > lookaheadM || other.via === edges[j - 1] || other.via === edges[j]) continue;
         if (occupancy.reservedMoving.has(ac.callsign) && occupancy.reservedMoving.has(other.callsign)) continue;
-        if (goesFirst(other, own)) considerGraph(at - (other.wingspanM / 2 + SPACING_M), other.callsign);
+        if (goesFirst(other, own)) considerGraph(yieldPoint(ac, at - (other.wingspanM / 2 + SPACING_M), node, other), other.callsign);
       }
     }
   }
@@ -458,6 +468,57 @@ function goesFirst(a: Approach, b: Approach): boolean {
   const [ta, tb] = [a.distanceM / Math.max(a.v, ETA_FLOOR_MPS), b.distanceM / Math.max(b.v, ETA_FLOOR_MPS)];
   if (ta !== tb) return ta < tb;
   return a.callsign < b.callsign;
+}
+
+/**
+ * Where `ac` waits for `other` at `node` (the header's "Converging"): `y0`, short of the node by
+ * the mover's half-span plus SPACING_M, unless its footprint there would overlap the mover's lane
+ * in (laneOf). Then back from there, SWEEP_STEP_M at a time, to the first place it's clear, less
+ * SPACING_M. At a narrow wedge the lanes run within a wingspan of each other well before the node:
+ * at KJFK U/A (0.75 seed 1), y0 on U's branch was 20.5 m from A, under a B77W's wing, and the
+ * footprint rule saw the contact only when it was too late to stop. Elsewhere y0 is clear and
+ * stands. Never behind the nose: already in the lane, it waits where it is.
+ */
+function yieldPoint(ac: Aircraft, y0: number, node: NodeId, other: Approach): number {
+  if (y0 <= ac.s) return y0;
+  const lane = laneOf(other, node);
+  if (lane === null) return y0;
+  const inLane = (s: number) => {
+    const shape = footprintOf({ ...ac, s });
+    return boxesOverlap(boxOf(shape), lane.box) && polygonsOverlap(shape, lane.shape);
+  };
+  if (!inLane(y0)) return y0;
+  for (let s = y0 - SWEEP_STEP_M; s > ac.s; s -= SWEEP_STEP_M) {
+    if (!inLane(s)) return s - SPACING_M;
+  }
+  return ac.s;
+}
+
+/**
+ * Each mover's lane in to a junction: the ground its body sweeps from where its nose is to the
+ * junction (footprint.ts, sweptStretches), in stretches, built when first needed and trimmed as it
+ * goes, as the pushes' are (pushCache). By mover, then junction; a new track starts again.
+ */
+const laneCache = new WeakMap<Aircraft, Map<NodeId, { track: Track; stretches: { near: number; far: number; hull: Point[] }[] }>>();
+
+/** The lane `other` has still to sweep on its way in to `node`, as a shape and its box. null: none left. */
+function laneOf(other: Approach, node: NodeId): { shape: FootprintShape; box: Box } | null {
+  const ac = other.aircraft;
+  let byNode = laneCache.get(ac);
+  if (!byNode) {
+    byNode = new Map();
+    laneCache.set(ac, byNode);
+  }
+  let cached = byNode.get(node);
+  if (!cached || cached.track !== ac.track) {
+    cached = { track: ac.track, stretches: other.junctionAtM > ac.s ? sweptStretches(ac, ac.s, other.junctionAtM) : [] };
+    byNode.set(node, cached);
+  }
+  // It moves forward along its track (s rising): a stretch is still ahead while its far end is.
+  const ahead = cached.stretches.filter((x) => x.far > ac.s);
+  if (ahead.length === 0) return null;
+  const shape = shapeOf(ahead.map((x) => x.hull));
+  return { shape, box: boxOf(shape) };
 }
 
 function boxOf(points: readonly Point[]): Box {

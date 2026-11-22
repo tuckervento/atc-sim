@@ -4,8 +4,10 @@
 // the other's track or at the junction until it was too late to stop.
 
 import { describe, expect, it } from 'vitest';
+import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
+import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { indexAirport } from '../airport/graph.ts';
+import { edgeLength, indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, step, type Sim } from './sim.ts';
 import { nextStop } from './stops.ts';
@@ -13,6 +15,7 @@ import { parseTerse } from './terse.ts';
 import { occupancyOf, trafficStop } from './traffic.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
+const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
 
 function transmit(sim: Sim, text: string): void {
   const result = parseTerse(text);
@@ -140,3 +143,67 @@ describe('see-and-avoid: two aircraft converging on a junction', () => {
     expect(stopFor(sim, 'DEP2')).toEqual({ behind: 'DEP1', shortOfJunctionM: expect.closeTo(60 + 37.6 + 20, 0) });
   });
 });
+
+describe('see-and-avoid at a narrow wedge: a yielder waits clear of the mover\'s lane in, not only short of the node (1.14, 0.75 seed 1 at U/A; investigations/1.14-seed1-ua-collision.md)', () => {
+  // U forks at n9328929569 into a Y onto A: its west branch meets A at n1743805056, 69.7 m on, and
+  // runs within 27 m of A's centerline the whole way (20.5 m at the yield point 52.6 m short of the
+  // node). JBU1 (A320) comes down U for the west branch and A west; CPA1 (B77W) comes west along A
+  // from n1743805057, through n1743805056 first. Yielding only short of the node, JBU1 stopped
+  // under CPA1's wing and met it.
+  const FORK = 'n9328929569';
+  const UA = 'n1743805056';
+  /** JBU1 `beforeForkM` up U's trunk from the fork at `vU`; CPA1 `beforeUaM` east of n1743805056 along A at `vA`. */
+  function wedge(beforeForkM: number, beforeUaM: number, vU: number, vA: number): Sim {
+    const sim = createSim(KJFK, { seed: 1 });
+    const trunk: [edge: string, far: string][] = [
+      ['w5784731-n9328929590-n9328929569', 'n9328929590'],
+      ['w5784731-n45294124-n9328929590', 'n45294124'],
+      ['w5784731-n9328929610-n45294124', 'n9328929610'],
+    ];
+    let d = beforeForkM;
+    let uAt: { edge: string; from: string; distanceM: number } | null = null;
+    for (const [edge, far] of trunk) {
+      const len = edgeLength(KJFK, KJFK.edges.get(edge) ?? fail(edge));
+      if (d <= len) {
+        uAt = { edge, from: far, distanceM: len - d };
+        break;
+      }
+      d -= len;
+    }
+    if (uAt === null) throw new Error(`${beforeForkM} m is past U's trunk here`);
+    const a1 = 'w1356437398-n1743805056-n1743805057';
+    const a2 = 'w1356437398-n1743805057-n45302209';
+    const [l1, l2] = [a1, a2].map((e) => edgeLength(KJFK, KJFK.edges.get(e) ?? fail(e)));
+    if (l1 === undefined || l2 === undefined) throw new Error('no A edges');
+    const aAt = beforeUaM <= l1 ? { edge: a1, from: 'n1743805057', distanceM: l1 - beforeUaM } : { edge: a2, from: 'n45302209', distanceM: l2 - (beforeUaM - l1) };
+    addAircraft(sim, { callsign: 'JBU1', type: 'A320', role: 'arrival', terminal: 'T5', at: { kind: 'edge', ...uAt } });
+    addAircraft(sim, { callsign: 'CPA1', type: 'B77W', at: { kind: 'edge', ...aAt } });
+    transmit(sim, 'JBU1 taxi ramp T5 via U L:A A4');
+    transmit(sim, 'CPA1 taxi 31L via A L:F R:Z');
+    const [u, c] = [aircraft(sim, 'JBU1'), aircraft(sim, 'CPA1')];
+    expect([at(u, FORK) - u.s, at(u, UA) - u.s, at(c, UA) - c.s].map((x) => Math.round(x))).toEqual([beforeForkM, Math.round(beforeForkM + 69.7), beforeUaM]);
+    [u.v, c.v] = [vU, vA];
+    return sim;
+  }
+
+  it('JBU1 149.7 m out at 10 m/s, CPA1 130 m out at 9.6 m/s (they met on HEAD): JBU1 waits short of the fork, and both get through without overlapping', () => {
+    const sim = wedge(80, 130, 10, 9.6);
+    const u = aircraft(sim, 'JBU1');
+    let waitedAt: number | null = null;
+    for (let t = 0; t < 1500; t++) {
+      stepClear(sim, 1, [['JBU1', 'CPA1']]);
+      if (waitedAt === null && u.v === 0 && u.blockedBy === 'CPA1') waitedAt = u.s;
+    }
+    expect(getSession(sim).state).toBe('running');
+    if (waitedAt === null) throw new Error('JBU1 never waited for CPA1');
+    expect(waitedAt).toBeLessThan(at(u, FORK));
+    for (const cs of ['JBU1', 'CPA1']) {
+      const ac = aircraft(sim, cs);
+      expect(ac.s, cs).toBeGreaterThan(at(ac, UA));
+    }
+  });
+});
+
+function fail(what: string): never {
+  throw new Error(`no ${what}`);
+}
