@@ -26,6 +26,12 @@ export interface SoakRates {
 /** 1.14a's peak: the FAA's 81 operations an hour at the 31s. */
 export const PEAK: SoakRates = { arrivalsPerHour: { '31L': 15, '31R': 25 }, departuresPerHour: 41 };
 
+/** `rates` times `load`, every stream alike (the soak at 0.75 of the peak, 1.14; the sweep's loads). */
+export function scaledRates(rates: SoakRates, load: number): SoakRates {
+  const arrivalsPerHour = Object.fromEntries(Object.entries(rates.arrivalsPerHour).map(([end, n]) => [end, n * load]));
+  return { arrivalsPerHour, departuresPerHour: rates.departuresPerHour * load };
+}
+
 export interface TerminalLoad {
   terminal: TerminalId;
   /** Its types, by share of its flights. */

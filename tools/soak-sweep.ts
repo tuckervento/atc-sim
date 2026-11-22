@@ -28,7 +28,7 @@ import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
 import type { Zap } from '../src/sim/test/harness.ts';
 import { runSession } from '../src/web/soak/run.ts';
-import { PEAK, type SoakRates } from '../src/web/soak/traffic.ts';
+import { PEAK, scaledRates } from '../src/web/soak/traffic.ts';
 
 const SELF = fileURLToPath(import.meta.url);
 const DATA_DIR = new URL('../data/airports/', import.meta.url);
@@ -61,11 +61,6 @@ interface Run {
   wallS: number;
 }
 
-function scaled(rates: SoakRates, load: number): SoakRates {
-  const arrivalsPerHour = Object.fromEntries(Object.entries(rates.arrivalsPerHour).map(([end, n]) => [end, n * load]));
-  return { arrivalsPerHour, departuresPerHour: rates.departuresPerHour * load };
-}
-
 /** A first pass at whose a failure is, from its cause alone (the header). */
 function sortOf(failure: string | null, cause: SessionEndCause | null): string {
   if (failure === null) return 'none';
@@ -82,7 +77,7 @@ function sortOf(failure: string | null, cause: SessionEndCause | null): string {
 function runOne(load: number, seed: number, minutes: number, zap: boolean): Run {
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
   const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
-  const r = runSession({ airport, seed, minutes, rates: scaled(PEAK, load), flows: KJFK_FLOWS, zapStuck: zap });
+  const r = runSession({ airport, seed, minutes, rates: scaledRates(PEAK, load), flows: KJFK_FLOWS, zapStuck: zap });
   const cause = r.session.state === 'ended' ? r.session.cause : null;
   const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
   const steady = r.minutes <= FILL_MIN ? null : (takeoffTicks.filter((t) => t >= FILL_MIN * 600).length / (r.minutes - FILL_MIN)) * 60;

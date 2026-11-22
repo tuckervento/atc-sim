@@ -7,7 +7,7 @@ import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { ty
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { createSim } from '../../sim/sim.ts';
-import { meanGateS, PEAK, soakTraffic } from './traffic.ts';
+import { meanGateS, PEAK, scaledRates, soakTraffic } from './traffic.ts';
 
 const airport = loadAirport(kjfkBase, kjfkOverrides);
 const sim0 = createSim(indexAirport(airport), { seed: 1 });
@@ -55,5 +55,11 @@ describe('the soak traffic at KJFK (1.14)', () => {
       }
     }
     console.info(`KJFK soak gate demand at ${arrivalsPerHour} arrivals an hour:\n${lines.join('\n')}`);
+  });
+});
+
+describe('scaledRates (the soak at a fraction of the peak; 1.14 gates at 0.75, Q)', () => {
+  it('0.75 of the peak: 11.25 and 18.75 arrivals an hour on 31L and 31R, 30.75 departures', () => {
+    expect(scaledRates(PEAK, 0.75)).toEqual({ arrivalsPerHour: { '31L': 11.25, '31R': 18.75 }, departuresPerHour: 30.75 });
   });
 });

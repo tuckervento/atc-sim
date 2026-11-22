@@ -1,4 +1,4 @@
 import { it } from 'vitest';
-import { soak, SOAK_MINUTES } from './soak.ts';
+import { soak, SOAK_LOAD, SOAK_MINUTES } from './soak.ts';
 
-it(`soak, KJFK at the peak for ${SOAK_MINUTES} min, seed 4: nothing lost or stuck, no collision or gridlock`, () => soak(4));
+it(`soak, KJFK at ${SOAK_LOAD} of the peak for ${SOAK_MINUTES} min, seed 4: no sim fault`, () => soak(4));

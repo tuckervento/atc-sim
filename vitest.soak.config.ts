@@ -8,5 +8,8 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, 'spikes/**'],
     environment: 'node',
     testTimeout: 900_000,
+    // Each seed's soak line is its record, zaps and all, passing or not. vitest 5 drops a passing
+    // test's console output unless told otherwise (`silent` defaults to 'passed-only').
+    silent: false,
   },
 });
