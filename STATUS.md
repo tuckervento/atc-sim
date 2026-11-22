@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-22 (1.14: the zap built; the 0.75 sweep lists 11 zaps in 6 seeds, 2 runs end early)_
+_Last updated: 2026-11-22 (1.14: every 0.75 seed runs 180 min; the bot waits, ground gridlocks are zapped)_
 
 ## Snapshot
 
@@ -318,7 +318,24 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
       - seeds 4, 5, 6, 7 and 8 are the bot's.
     - **Q's rule for classifying (2026-11-21):** a hazard a player scanning the moving traffic could see coming is the player's (the bot's in the soak). A path display for that is in BACKLOG.md.
     - **Scratch probes** (not committed) are in the session scratchpad's worktree, `wt-f3`. Rebuild them from the investigation if they're gone; they're short.
-  - **Verified by me (the zap, 2b, this cycle):**
+  - **Verified by me (the bot waits; ground gridlocks zapped; this cycle, Q 2026-11-22):**
+    - **Tests, each red first:**
+      - `bot.test.ts`: no gate and every holding area taken. Before the change: `bot: no gate and no free holding area for arrival DAL3 at tick 1032 …`. After: it waits, ground's.
+      - `harness.test.ts`: a gridlock zap is recorded with its `cause` and `with`. Last cycle's zap test gained the two fields.
+      - `run.test.ts`, `gridlockToZap` on rules.test.ts's TEST head-on: null until the jam's last tick, then DAL4 with JBU11, and the session runs on. A jam with a tower member (set by hand) gives null.
+    - `npm run typecheck` exit 0; `npm test` **574 of 574**.
+    - **The 0.75 zap sweep: all 10 seeds run 180 min. 15 zaps in 7 seeds; 2 of them break gridlocks.**
+      - Seeds 1–6, 8 and 10 are identical to the last sweep (minutes, counts, runways, zaps and their ticks).
+      - Seed 7: QTR1569 is a stuck zap at t96651 (unmoved since t90645, where the bot used to throw). Then new: FIN7089 (163.0 min, unmoved, ground/idle) and CPA7900 (170.6, clear-of-runway to gate, ground/arrived).
+      - Seed 9: ANA1219 is zapped at t62398, the tick before the old gridlock ("gridlock with ANA8686"). Then new: AAL6409 (177.4, gridlock with UAE5922).
+      - The three new cases come after zaps and aren't classified.
+  - **Classified (2026-11-22, `investigations/1.14-zap-sweep.md`; no code changed):** the zap sweep's 6 new cases. **No sim fault.**
+    - Capacity plus the bot's holding: seed 4 ANA2110, seed 6 AFR6990, seed 7's throw on QTR1569 (both pads taken).
+    - The bot's late "no gate", seed 5's class: seed 6 FIN4231, seed 9 CPA3330.
+    - The bot's opposing-use check: seed 9's gridlock (ANA1219/ANA8686 head-on at J/Z).
+    - Only AFR6990 touches a zap: it held at Zulu, which THY4395's zap had freed. Its class doesn't depend on it.
+    - The probe (scratch) reproduces every zap tick and both endings.
+  - **Verified by me (the zap, 2b, the cycle before):**
     - **Tests, each red first:** `bot.test.ts` (an arrival removed on its way to KG: `bot: arrival DAL3 to rhKG: gone or no such entrance` without `forget`, green with it); `harness.test.ts` (two zaps, not lost, `after` 0 and 1: `harness.zapped is not a function` before). New `remove-aircraft.test.ts`, 3 tests:
       - KJFK soak traffic at 0.75, seed 1: the first aircraft in 9 phases removed. Nothing is left behind, and the sim and bot play on.
       - `called` at KG (two A320s, 150 ticks apart) and waiting with no gate (a B77W at T8's S, PRK1 on its one B77W gate): nothing left behind.
@@ -1250,6 +1267,11 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   - **Classified (Q's rule, as seed 5):** what's left is the bot's. Once CPA5278 is committed to …853, NC has no gate for CPA6089, and the highlight shows that from CPA5278's taxi-in (t31325, about 41 s before CPA6089 stopped). It's inferred, not traced, that CPA5278's gate hold blocked the five gates while it was `called`, before that.
   - **Corrected:** I first wrote that a finished taxi-in might keep more than its parked footprint (theory 1). The probe ruled it out: it holds only its stop point.
   - **Overlap noted, not merged:** F3's `wayOutBlocker` (departures) also counts `taxi-in` arrivals by their parked footprint. Two uses so far; not abstracted.
+- 2026-11-22 — **1.14: the bot waits with nowhere to go, and the soak zaps ground-only gridlocks** (Q: "make the bot change, and we can zap ground-only gridlocks the bot causes. that's a metric for improvement later on, but the bot is getting good enough for testing purposes"):
+  - **The bot** no longer throws on "no gate and no free holding area", even in its exit's way out. The arrival waits, and if nothing frees, the harness calls it stuck and the soak zaps it. With zapping off, such a run now ends on that stuck bound instead of the throw.
+  - **The runner** (`gridlockToZap`): on the jam's last tick before the rules end the session (`tick - since = GRIDLOCK_S * TICK_HZ - 1`), if every member is ground's, its first member (sorted) is zapped. One is enough for a head-on. A longer cycle still jammed is a new jam with its own 60 s.
+  - A jam with tower's or ramp's aircraft in it isn't touched: the session ends (the sim's). Gridlock zaps count toward `MAX_ZAPS`.
+  - **Corrected:** KJFK has four holding areas (Kilo, Zulu, Quebec, South), not the two pads I first wrote (`investigations/1.14-zap-sweep.md`).
 - 2026-11-22 — **1.14 zap, as built** (`src/web/soak/run.ts` `zapStuck`; `tools/soak-sweep.ts`; `bot.forget`, `harness.zapped`):
   - **`soak-sweep` zaps by default** and `--no-zap` gives the old behaviour. **`npm run test:soak` is unchanged:** it doesn't zap and still fails on any stuck aircraft (PLAN's literal acceptance).
   - **More than `MAX_ZAPS` (20) zaps stops a run**, as does a stuck aircraft already gone before it can be zapped. The zap happens at the runner's next check (up to 10 ticks after the bound is passed).
@@ -1271,7 +1293,7 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
      - **Read with care after a zap:** a zap frees a place at once, which play can't quite do (a tow takes time). A fault found after a zap is flagged as such and replayed before it counts.
      - **The gate is unchanged:** 0 sim faults at 0.75. A run counts zaps to classify; it doesn't stop at the first.
      - Order: after 2a, before 2. Item 3 (the soak sorts its failures) builds on its list.
-  2. **Next: the bot's cheap fixes**, now chosen from the zap sweep's full list (In Progress, "the zap": 11 zaps, seed 7's throw and seed 9's gridlock; the new ones not yet classified). As first listed, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 5: NC lost its last gate with FIN971 105 m out, inside REROUTE_MIN_M 300 m; never leave an arrival at an entrance with no gate, since ground can't move it from there); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
+  2. **Q's picks, done 2026-11-22: the bot waits instead of throwing, and the soak zaps ground-only gridlocks** (Deviations). Every 0.75 seed now runs 180 min. **Next: item 3 below, or classifying the three new cases first** (seed 7 FIN7089 and CPA7900, seed 9's AAL6409/UAE5922 gridlock). That's Q's call. Before that, the pick was made after the classification (`investigations/1.14-zap-sweep.md`: every known 0.75 case is the bot's or capacity; seeds 7 and 9 still end early, at 151 and 104 min). The candidates are below. As first listed, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 5: NC lost its last gate with FIN971 105 m out, inside REROUTE_MIN_M 300 m; never leave an arrival at an entrance with no gate, since ground can't move it from there); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
   3. **The soak sorts its failures** and gates on sim faults at 0.75, as Q decided. The soak test still gates at the full peak on any failure.
 - Also open for Q: whether the exit cue reads at whole-airport zoom; whether tower should spread arrivals to far exits (PC–PF; Deviations, "1.14 F3").
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.

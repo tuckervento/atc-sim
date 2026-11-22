@@ -25,8 +25,8 @@
 //   (the resolver picks the nearest spot, so a second would queue behind the first), the one with
 //   the shortest route. Every spot is drive-through (1.14's pads), so it can always be left. Once
 //   it's there and a gate has freed (checked every GATE_RECHECK_S), on to the gate as above. With
-//   no area free it waits where it is, unless that's in its exit's way out (exit-guards.ts): then
-//   it throws, as the bot has nowhere to put it.
+//   no area free it waits where it is, even in its exit's way out (exit-guards.ts; Q, 2026-11-22:
+//   it used to throw). If nothing frees, it's stuck, and the soak zaps it (1.14).
 // - Crossings: at a runway hold it asks (`request-crossing`), and crosses once tower approves.
 //   A route that crosses twice (31R's U2 and U3) asks at each hold in turn. An approval tower
 //   cancels before the aircraft is on the runway: it holds position and asks again.
@@ -372,9 +372,8 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       stats.holdingUses += 1;
       return true;
     }
-    if (choices.length === 0 && sim.world.tower.exitGuards.some((g) => g.callsign === ac.callsign)) {
-      throw new Error(`bot: no gate and no free holding area for arrival ${ac.callsign} at tick ${sim.world.tick}, and it's in its exit's way out`);
-    }
+    // No area free: it waits where it is, even in its exit's way out (Q, 2026-11-22). If nothing
+    // frees, the harness calls it stuck and the soak zaps it (1.14); it used to throw here.
     return false;
   }
 

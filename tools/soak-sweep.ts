@@ -13,7 +13,8 @@
 // area", capacity). It's a first pass, not a diagnosis.
 //
 // Stuck aircraft are zapped by default (1.14, Q 2026-11-21; run.ts's header): removed and listed,
-// and the run goes on, so one run lists every stuck case in its seed. `--no-zap`: stop at the
+// and the run goes on, so one run lists every stuck case in its seed. So is one member of a
+// ground-only gridlock, to break it (Q, 2026-11-22). `--no-zap`: stop at the
 // first, as `npm run test:soak` does. A zap is a failure to read, not a pass.
 //
 // Exit codes: 0 = every run ran (its failures are results), 1 = a run crashed, 2 = usage.
@@ -118,7 +119,8 @@ function line(r: Run): string {
 
 /** A zap: who, why, and how many came before it (what follows a zap is read with that in mind). */
 function zapLine(z: Zap): string {
-  const why = z.stuck.map((s) => `${s.bound} since t${s.since}, ${s.state}`).join('; ');
+  const stuck = z.stuck.map((s) => `${s.bound} since t${s.since}, ${s.state}`).join('; ');
+  const why = z.cause === 'gridlock' ? `gridlock with ${z.with.join(', ')}${stuck === '' ? '' : `; ${stuck}`}` : stuck;
   return `  zap ${z.after + 1} at t${z.tick} (${(z.tick / 600).toFixed(1)} min): ${z.callsign}: ${why}`;
 }
 

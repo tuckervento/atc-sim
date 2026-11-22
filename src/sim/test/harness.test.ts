@@ -63,10 +63,25 @@ describe('the soak harness', () => {
     const report = harness.report();
     expect(report.lost).toEqual([]);
     expect(report.zaps).toEqual([
-      { callsign: 'STK1', tick: 611, after: 0, stuck: [expect.objectContaining({ callsign: 'STK1', bound: 'unmoved', since: 1 })] },
-      { callsign: 'STK2', tick: 1222, after: 1, stuck: [expect.objectContaining({ callsign: 'STK2', bound: 'unmoved', since: 612 })] },
+      { callsign: 'STK1', tick: 611, after: 0, cause: 'stuck', with: [], stuck: [expect.objectContaining({ callsign: 'STK1', bound: 'unmoved', since: 1 })] },
+      { callsign: 'STK2', tick: 1222, after: 1, cause: 'stuck', with: [], stuck: [expect.objectContaining({ callsign: 'STK2', bound: 'unmoved', since: 612 })] },
     ]);
     expect(report.stuck.map((s) => s.callsign)).toEqual(['STK1', 'STK2']);
+  });
+
+  it('a zap that breaks a ground gridlock (1.14, Q 2026-11-22) is listed with its cause and the jam\'s other members', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    const harness = createHarness(sim, DEFAULT_BOUNDS);
+    addAircraft(sim, { callsign: 'GRD1', type: 'A320', at: ON_Z });
+    step(sim, 1);
+    harness.observe(drainEvents(sim));
+    removeAircraft(sim, 'GRD1');
+    harness.zapped('GRD1', 'gridlock', ['GRD2']);
+    step(sim, 1);
+    harness.observe(drainEvents(sim));
+    const report = harness.report();
+    expect(report.lost).toEqual([]);
+    expect(report.zaps).toEqual([{ callsign: 'GRD1', tick: 1, after: 0, cause: 'gridlock', with: ['GRD2'], stuck: [] }]);
   });
 
   it("doesn't call an aircraft waiting at a holding area unmoved: that wait is the holding bound's (soak seed 1, CPA8416 at Zulu)", () => {

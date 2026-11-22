@@ -73,6 +73,10 @@ export interface HarnessReport {
 export interface Zap {
   callsign: string;
   tick: number;
+  /** Stuck past a bound, or one of a ground-only gridlock, zapped on its last tick to break it (Q, 2026-11-22). */
+  cause: 'stuck' | 'gridlock';
+  /** A gridlock's other members; empty for a stuck one. */
+  with: string[];
   /** Its stuck entries, by the tick it was zapped. */
   stuck: Stuck[];
   after: number;
@@ -82,8 +86,8 @@ export interface Harness {
   /** After each tick's `drainEvents`. */
   observe(events: readonly SimEvent[]): void;
   report(): HarnessReport;
-  /** `callsign`, stuck, has just been removed from the sim (removeAircraft): a zap, not lost. Throws for an aircraft it doesn't know, or one already gone. */
-  zapped(callsign: string): void;
+  /** `callsign` has just been removed from the sim (removeAircraft), stuck or in a gridlock with `others`: a zap, not lost. Throws for an aircraft it doesn't know, or one already gone. */
+  zapped(callsign: string, cause?: Zap['cause'], others?: readonly string[]): void;
 }
 
 type Milestone = 'check-in' | 'tower-accepted' | 'took-off' | 'departed' | 'landed' | 'clear-of-runway' | 'ramp-accepted' | 'arrived-at-gate' | 'towed-to-hangar' | 'turnaround';
@@ -223,14 +227,14 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       watch();
     },
     report() {
-      return { counts: { ...counts }, maxS: { ...maxS }, lost: [...lost], stuck: [...stuck], jammed: stuck.filter((s) => CONTROLLERS.has(s.bound)), problems: [...problems], zaps: zaps.map((z) => ({ ...z, stuck: [...z.stuck] })) };
+      return { counts: { ...counts }, maxS: { ...maxS }, lost: [...lost], stuck: [...stuck], jammed: stuck.filter((s) => CONTROLLERS.has(s.bound)), problems: [...problems], zaps: zaps.map((z) => ({ ...z, with: [...z.with], stuck: [...z.stuck] })) };
     },
-    zapped(callsign) {
+    zapped(callsign, cause = 'stuck', others = []) {
       const life = lives.get(callsign);
       if (!life) throw new Error(`harness: zapped ${callsign}, which it never saw`);
       if (life.ended) throw new Error(`harness: zapped ${callsign}, which had already gone`);
       life.ended = true;
-      zaps.push({ callsign, tick: sim.world.tick, stuck: stuck.filter((s) => s.callsign === callsign), after: zaps.length });
+      zaps.push({ callsign, tick: sim.world.tick, cause, with: [...others], stuck: stuck.filter((s) => s.callsign === callsign), after: zaps.length });
     },
   };
 }

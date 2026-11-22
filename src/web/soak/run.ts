@@ -8,7 +8,10 @@
 // sim and the bot (removeAircraft, bot.forget), recorded as a zap (the harness's `zaps`, with
 // its stuck entries), and the run goes on. A zap is a failure to read, never a fix: the run
 // gets past the bot's mistakes, which a player would have to handle, without a perfect bot.
-// Everything else still stops it, and so do more than MAX_ZAPS zaps. What a run finds after a
+// So is a ground-only gridlock (Q, 2026-11-22: the bot's, "a metric for improvement later on"):
+// on its last tick before the rules end the session, one member is zapped to break it
+// (gridlockToZap). A gridlock with tower's or ramp's aircraft in it is the sim's and still ends
+// the session. Everything else still stops it, and so do more than MAX_ZAPS zaps. What a run finds after a
 // zap is in a world play can't quite reach (a place freed at once): each zap counts those before
 // it (`after`).
 
@@ -17,6 +20,7 @@ import type { Airport } from '../../airport/types.ts';
 import { createSim, drainEvents, removeAircraft, step, TICK_HZ, type Session, type Sim } from '../../sim/sim.ts';
 import { createBot, type Bot, type BotStats } from '../../sim/test/bot.ts';
 import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.ts';
+import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
 
@@ -99,6 +103,14 @@ export function runSession(options: RunOptions): RunResult {
     }
     return null;
   };
+  /** Breaks a ground-only gridlock on its last tick (gridlockToZap); a failure, or null. */
+  const zapGridlock = (): string | null => {
+    const jam = gridlockToZap(sim);
+    if (jam === null) return null;
+    if (harness.report().zaps.length >= MAX_ZAPS) return `too many zaps (${MAX_ZAPS}) at tick ${sim.world.tick}`;
+    zap(sim, bot, harness, jam.callsign, 'gridlock', jam.others);
+    return null;
+  };
   for (let t = 0; t < ticks && failure === null; t++) {
     step(sim, 1);
     const events = drainEvents(sim);
@@ -128,6 +140,7 @@ export function runSession(options: RunOptions): RunResult {
       break;
     }
     if (sim.world.session.state !== 'running') failure = `session ended at tick ${sim.world.tick}`;
+    else if (zapStuck && (failure = zapGridlock()) !== null) break;
     else if (t % CHECK_EVERY === 0) failure = (zapStuck ? zapNew() : null) ?? firstFailure(harness.report(), zapStuck);
   }
   if (failure === null && zapStuck) failure = zapNew();
@@ -149,11 +162,28 @@ export function runSession(options: RunOptions): RunResult {
   };
 }
 
-/** Removes a stuck aircraft from the sim and the bot, and tells the harness: a zap (the header). */
-function zap(sim: Sim, bot: Bot, harness: Harness, callsign: string): void {
+/** Removes an aircraft from the sim and the bot, and tells the harness: a zap (the header). */
+function zap(sim: Sim, bot: Bot, harness: Harness, callsign: string, cause: 'stuck' | 'gridlock' = 'stuck', others: readonly string[] = []): void {
   removeAircraft(sim, callsign);
   bot.forget(callsign);
-  harness.zapped(callsign);
+  harness.zapped(callsign, cause, others);
+}
+
+/**
+ * The aircraft to zap to break a ground-only gridlock, on the last tick before the rules would
+ * end the session over it (rules.ts: a jam lasting GRIDLOCK_S), and the jam's other members: its
+ * first member (the rules keep them sorted). null: no jam due, or every due jam has an aircraft in
+ * it that isn't ground's (then the session ends: the sim's).
+ */
+export function gridlockToZap(sim: Sim): { callsign: string; others: string[] } | null {
+  const last = GRIDLOCK_S * TICK_HZ - 1;
+  for (const jam of sim.world.rules.jams) {
+    if (sim.world.tick - jam.since < last) continue;
+    const ground = jam.members.every((m) => sim.world.aircraft.find((a) => a.callsign === m)?.controller === 'ground');
+    const [first, ...others] = jam.members;
+    if (ground && first !== undefined) return { callsign: first, others };
+  }
+  return null;
 }
 
 /** The first failure in the report; stuck aircraft don't count when they're zapped instead. */

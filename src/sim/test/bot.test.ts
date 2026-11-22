@@ -276,6 +276,33 @@ describe('the bot at KJFK, one flight at a time', () => {
   });
 });
 
+describe('no gate and no free holding area (1.14, Q 2026-11-22: it waits, for the soak to zap if nothing frees)', () => {
+  it('an arrival off 31L with every T1 gate taken and every holding area occupied waits where it is, ground\'s; the bot doesn\'t throw', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL3', type: 'A320', role: 'arrival', airline: 'DAL', terminal: 'T1', at: { kind: 'final', runwayEnd: '31L', distanceM: 3000 } });
+    for (let n = 1; gatesFor(sim, 'DAL3').length > 0; n++) {
+      const [gate] = gatesFor(sim, 'DAL3');
+      if (gate === undefined || n > 60) throw new Error('T1 gates never filled');
+      addAircraft(sim, { callsign: `PRK${n}`, type: 'E175', role: 'arrival', at: { kind: 'gate', gate } });
+    }
+    // Every holding area taken: an aircraft standing on each spot.
+    const spots = KJFK.airport.holdingAreas.flatMap((area) => area.spots);
+    expect(spots.length).toBeGreaterThanOrEqual(4);
+    spots.forEach((node, i) => addAircraft(sim, { callsign: `HLD${i + 1}`, type: 'A320', at: { kind: 'node', node, arrivedVia: null } }));
+    const bot = createBot(sim, { flows: RULES });
+    const seen = play(sim, bot, (e) => e.type === 'clear-of-runway' && e.callsign === 'DAL3', 10);
+    expect(sim.world.tower.exitGuards.map((g) => g.callsign)).toContain('DAL3');
+    for (let t = 0; t < 120 * 10; t++) {
+      step(sim, 1);
+      bot.step(drainEvents(sim));
+    }
+    const dal3 = sim.world.aircraft.find((a) => a.callsign === 'DAL3');
+    expect(dal3).toMatchObject({ controller: 'ground', v: 0 });
+    expect(bot.said.filter((t) => t.startsWith('DAL3 taxi'))).toEqual([]);
+    expect(typesOf(seen, 'DAL3')).toContain('clear-of-runway');
+  });
+});
+
 describe('the bot forgets an aircraft removed from the sim (1.14 zap, Q 2026-11-21)', () => {
   it('an arrival it has sent to an entrance, removed on the way: the bot plays on', () => {
     const sim = createSim(KJFK, { seed: 1 });
