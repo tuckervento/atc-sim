@@ -1,9 +1,10 @@
-// Code that runs only in Node: build/test config files and tools/ (importers, scripts).
+// Code that runs only in Node: build/test config files, tools/ (importers, scripts) and the
+// voice server (src/server/, which holds the API keys and relays the cloud services).
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023"],
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "vitest.soak.config.ts", "tools/**/*.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "vitest.soak.config.ts", "tools/**/*.ts", "src/server/**/*.ts"]
 }

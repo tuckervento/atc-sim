@@ -1,5 +1,6 @@
-// Headless simulation and airport code. Must run in both the browser and Node (tests),
-// so it gets ES built-ins only: no DOM lib, and no @types/node (which declares
+// Headless simulation and airport code, and the radio logic both sides share (src/voice/:
+// the voice server's protocol, templates, the scheduler). Must run in both the browser and
+// Node (tests), so it gets ES built-ins only: no DOM lib, and no @types/node (which declares
 // browser-like globals such as fetch, navigator and localStorage).
 {
   "extends": "./tsconfig.base.json",
@@ -7,5 +8,5 @@
     "lib": ["ES2023"],
     "types": []
   },
-  "include": ["src/sim/**/*.ts", "src/airport/**/*.ts"]
+  "include": ["src/sim/**/*.ts", "src/airport/**/*.ts", "src/voice/**/*.ts"]
 }

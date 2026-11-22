@@ -1,0 +1,160 @@
+// The voice server's wire protocol (Phase 2 PLAN, 2.1). JSON text frames carry requests and
+// answers; binary frames carry audio. The server (src/server/) and the browser (src/web/, from
+// 2.5) both use this file, so it needs neither Node nor the DOM: Uint8Array and DataView only.
+//
+// The server offers the three services as separate requests (speech-to-text, the interpreter,
+// a voice) and the browser chains them, because the sim, and with it the interpreter's context
+// and the readback, lives in the browser. Phase 0 measured the localhost hop at under 1 ms.
+//
+// Requests carry an `id` the client picks (a u32); every answer, error and audio frame names it.
+
+/** Microphone audio, client to server: PCM16LE mono at this rate (Deepgram's linear16). */
+export const MIC_SAMPLE_RATE = 16_000;
+/** Voice audio, server to client: PCM16LE mono at this rate (both voice providers). */
+export const VOICE_SAMPLE_RATE = 24_000;
+
+// ---- binary: audio -----------------------------------------------------------------------
+
+/** `mic`: the player's speech, up. `voice`: a pilot's or tower's line, down. */
+export type AudioKind = 'mic' | 'voice';
+
+export interface AudioFrame {
+  kind: AudioKind;
+  id: number;
+  /** Whole 16-bit little-endian samples. */
+  pcm: Uint8Array;
+}
+
+/** Layout: [kind u8][id u32 LE][PCM16LE]. */
+const HEADER_BYTES = 5;
+const KIND_BYTE: Record<AudioKind, number> = { mic: 1, voice: 2 };
+
+export function encodeAudio(frame: AudioFrame): Uint8Array {
+  if (!Number.isInteger(frame.id) || frame.id < 0 || frame.id > 0xffff_ffff) throw new Error(`audio frame id must be a u32, got ${frame.id}`);
+  if (frame.pcm.length % 2 !== 0) throw new Error(`audio frame ${frame.id}: ${frame.pcm.length} bytes isn't whole 16-bit samples`);
+  const out = new Uint8Array(HEADER_BYTES + frame.pcm.length);
+  const view = new DataView(out.buffer);
+  view.setUint8(0, KIND_BYTE[frame.kind]);
+  view.setUint32(1, frame.id, true);
+  out.set(frame.pcm, HEADER_BYTES);
+  return out;
+}
+
+/** Throws for a frame too short for its header, an unknown kind, or a half sample. */
+export function decodeAudio(bytes: Uint8Array): AudioFrame {
+  if (bytes.length < HEADER_BYTES) throw new Error(`audio frame of ${bytes.length} bytes is shorter than its ${HEADER_BYTES}-byte header`);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const kindByte = view.getUint8(0);
+  const kind = (Object.keys(KIND_BYTE) as AudioKind[]).find((k) => KIND_BYTE[k] === kindByte);
+  if (kind === undefined) throw new Error(`audio frame has unknown kind byte ${kindByte}`);
+  const id = view.getUint32(1, true);
+  const pcm = bytes.subarray(HEADER_BYTES);
+  if (pcm.length % 2 !== 0) throw new Error(`audio frame ${id}: ${pcm.length} bytes isn't whole 16-bit samples`);
+  return { kind, id, pcm };
+}
+
+// ---- text: requests and answers ----------------------------------------------------------
+
+/** A JSON Schema, passed through to the language model untouched. */
+export type JsonSchema = Record<string, unknown>;
+
+export type ClientMessage =
+  /** Push-to-talk down: open a speech-to-text turn. `hints`: words to listen for (taxiways, airlines). */
+  | { type: 'stt-start'; id: number; hints: string[] }
+  /** Push-to-talk up: finish the turn; a `transcript` follows. */
+  | { type: 'stt-end'; id: number }
+  /** Drop the turn (the page lost focus mid-transmission); nothing follows. */
+  | { type: 'stt-cancel'; id: number }
+  /** `prompt` is the static, cacheable part (2.3 owns it); `schema` asks for strict JSON, or null for free text. */
+  | { type: 'interpret'; id: number; prompt: string; context: string; transcript: string; schema: JsonSchema | null }
+  /** Say `text` in the voice named `voice` (src/voice/voices.ts). */
+  | { type: 'speak'; id: number; voice: string; text: string };
+
+/**
+ * A client's text frame, checked field by field. Throws a message naming the message type and
+ * the field, so the server can answer with an `error` frame instead of acting on half a request.
+ */
+export function parseClientMessage(text: string): ClientMessage {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`message isn't JSON: ${text.slice(0, 80)}`);
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('message is not an object');
+  const m = raw as Record<string, unknown>;
+  const type = m.type;
+  const id = (): number => {
+    const v = m.id;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 0xffff_ffff) throw new Error(`${String(type)}: id must be a u32`);
+    return v;
+  };
+  const str = (field: string): string => {
+    const v = m[field];
+    if (typeof v !== 'string') throw new Error(`${String(type)}: ${field} must be a string`);
+    return v;
+  };
+  switch (type) {
+    case 'stt-start': {
+      const i = id();
+      const hints = m.hints;
+      if (!Array.isArray(hints) || !hints.every((h) => typeof h === 'string')) throw new Error('stt-start: hints must be a list of strings');
+      return { type, id: i, hints: hints as string[] };
+    }
+    case 'stt-end':
+    case 'stt-cancel':
+      return { type, id: id() };
+    case 'interpret': {
+      const i = id();
+      const [prompt, context, transcript] = [str('prompt'), str('context'), str('transcript')];
+      const schema = m.schema;
+      if (schema !== null && (typeof schema !== 'object' || Array.isArray(schema))) throw new Error('interpret: schema must be an object or null');
+      return { type, id: i, prompt, context, transcript, schema: schema as JsonSchema | null };
+    }
+    case 'speak': {
+      const i = id();
+      return { type, id: i, voice: str('voice'), text: str('text') };
+    }
+    default:
+      throw new Error(`unknown message type ${JSON.stringify(type)}`);
+  }
+}
+
+export interface SttTimings {
+  /** Turn start to the provider being ready for audio. */
+  connectMs: number;
+  /** The provider was ready before release: connection setup was hidden behind the hold. */
+  readyBeforeRelease: boolean;
+  /** Release to the final transcript. */
+  finalMs: number;
+  /** Audio received for the turn. */
+  audioMs: number;
+  usd: number;
+}
+
+export interface InterpretTimings {
+  ms: number;
+  /** The provider's own processing time, when it reports one. */
+  serverMs: number | null;
+  /** The request opened a new connection (a cold one costs about 0.4 s). */
+  newConnection: boolean;
+  usd: number;
+}
+
+export interface SpeakTimings {
+  /** Request to the first audio byte. */
+  firstByteMs: number;
+  ms: number;
+  usd: number;
+}
+
+export type ServerMessage =
+  /** On connect: the voices this server can speak in. */
+  | { type: 'hello'; voices: string[] }
+  | { type: 'transcript'; id: number; text: string; timings: SttTimings }
+  | { type: 'answer'; id: number; text: string; timings: InterpretTimings }
+  /** Audio frames with this id follow, then `speak-end`. */
+  | { type: 'speak-start'; id: number }
+  | { type: 'speak-end'; id: number; timings: SpeakTimings }
+  /** A request failed, or a message couldn't be read (id null). `where`: which part failed. */
+  | { type: 'error'; id: number | null; where: string; message: string };

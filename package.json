@@ -13,15 +13,21 @@
     "validate-airport": "node tools/validate-airport.ts",
     "import-airport": "node tools/import-airport.ts",
     "render-airport": "node tools/render-airport.ts",
-    "soak-sweep": "node tools/soak-sweep.ts"
+    "soak-sweep": "node tools/soak-sweep.ts",
+    "voice-server": "node src/server/main.ts",
+    "voice-smoke": "node src/server/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.0"
   },
   "allowScripts": {
     "fsevents": false
+  },
+  "dependencies": {
+    "ws": "^8.23.0"
   }
 }
