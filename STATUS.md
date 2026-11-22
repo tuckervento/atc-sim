@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-21 (1.14: pilots yield clear of a mover's lane in; seed 1's U/A collision)_
+_Last updated: 2026-11-21 (1.14: seeds 5–7 classified; seed 5's ramp wait is the player's, Q)_
 
 ## Snapshot
 
@@ -310,7 +310,7 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
 
 ## In Progress
 
-- 1.14 — Scoring-path and soak tests: **seed 1's U/A collision fixed (2026-11-21): a yielder waits clear of the mover's lane in, not only short of the node** (Deviations, "1.14 U/A"; `investigations/1.14-seed1-ua-collision.md`). Before that, F3 (no departure at a gate whose way out an arrival parked next door blocks; Deviations, "1.14 F3"). Before that, the 0.75 failures were diagnosed (`investigations/1.14-remaining-0.75.md`), and F2 was done and committed: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
+- 1.14 — Scoring-path and soak tests: **seeds 5–7 classified (2026-11-21, `investigations/1.14-seeds-5-6-7.md`; no code changed): all the player's (the bot's)**, seed 5 by Q's decision (Deviations, "1.14 seed 5"). Before that, **seed 1's U/A collision fixed (2026-11-21): a yielder waits clear of the mover's lane in, not only short of the node** (Deviations, "1.14 U/A"; `investigations/1.14-seed1-ua-collision.md`). Before that, F3 (no departure at a gate whose way out an arrival parked next door blocks; Deviations, "1.14 F3"). Before that, the 0.75 failures were diagnosed (`investigations/1.14-remaining-0.75.md`), and F2 was done and committed: taxiing traffic gives way to an aircraft pushing back (Deviations, "1.14 F2: taxiing traffic gives way to a pushback"). The cycle before it removed the wedge clearance and the exit hold, added the exit cue and dropped MB (committed, 3c6b872).
   - **Verified by me (U/A, this cycle):**
     - The new test (`traffic-converging.test.ts`, the KJFK U/A wedge: A320 149.7 m out at 10 m/s, B77W 130 m out at 9.6 m/s) fails on HEAD (`tick 121: JBU1 and CPA1 overlap`) and passes after. The file's 5 TEST C/A tests, which pin yield points exactly, pass unedited.
     - `npm run typecheck` exit 0; `npm test` **564 of 564** (64.7 s; 67 s before). No existing test edited.
@@ -1194,6 +1194,11 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
   - **A deviation from the approved plan:** its rules 1 (a generalised `arrivalBound`) and 3 (no push started in front of traffic too close to stop) **weren't built**. Every reproduction passes with this rule alone, including taxiers released up to 30 s before the push starts. The sweep decides whether they're needed.
   - **Performance:** first built every tick, the swept area made ramp.test.ts's T1 spawn run 33 times slower (0.2 s to 7.4 s). It's now built once per push and trimmed as it goes: 0.34 s.
   - **Found, not fixed (F3 family):** released 24–30 s before FIN4186's push, IBE4347 got in first and was parked at g1011515875, the stand FIN4186's plan swings into, and FIN4186 never pushed in 20 min. Theory, unverified: ramp allowed the gate because FIN4186 has another open plan, but `startPushback` keeps its first plan unless an arrival is bound for its exit.
+- 2026-11-21 — **1.14 seed 5: an arrival waiting at an entrance with no gate is the player's (Q: "this is all a problem for the player")** (`investigations/1.14-seeds-5-6-7.md`):
+  - **Found:** FIN971 stood at T8's NC with no gate. Ramp started IBE5030's push across it, and the push was refused the rest of its way by FIN971's body (`waitingFor: FIN971`). FIN971's only gate lay behind IBE5030's stand, so neither moved again.
+  - **Tried and reverted:** holding a push while a ground arrival stands across its way. The push then waits at its gate, but FIN971 still gets no gate (its way in crosses the departure's stand), and ground can't move it: there's no route from the end of an entrance stub.
+  - **So:** once an arrival stands at an entrance with no gate, only ramp could clear it. Q's call: it's the player's to prevent; in the soak, the bot's.
+  - **Seeds 6 and 7 (and 4)** are the bot's: every route opposed (seed 7: by AMX6439, IBE2709 and the exit guards, each alone); seed 6 at the Zulu pad.
 - 2026-11-21 — **1.14 U/A: a yielder waits clear of the mover's lane in** (Q chose the pilot-rule fix over "the player's" or a bot-only fix; `src/sim/traffic.ts`; `investigations/1.14-seed1-ua-collision.md`):
   - **Found:** the converging rule held JBU791 (A320, U's branch) 52.6 m short of U/A for CPA6634 (B77W, westbound on A). There, U's branch is 20.5 m from A, under the B77W's wing. The footprint rule then saw contact 20 m ahead at 5.3 m/s, too late. KJFK has about 70 junction/edge pairs whose yield point is under 25 m from the other taxiway (a rough centerline measure).
   - **Built:** `yieldPoint` keeps the old stop wherever the yielder's footprint there is clear of the mover's lane in, which is `sweptStretches` from its nose to the junction (`laneOf`, cached and trimmed like the pushes'). Otherwise it steps back to the first clear place, less SPACING_M, never behind the nose. Pilot-knowable: nothing of the mover's route past the junction.
@@ -1218,7 +1223,7 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
 - **Q's picks, from `investigations/1.14-remaining-0.75.md`** (diagnosis, 2026-11-21). Of the 8 failures at 0.75, 6 are the test bot's, 1–2 are F3 (ramp) and capacity, and 1 is MC, MB's shape. Recommended order:
   1. ~~F3 and MC~~: F3 done, MC kept (Q), 2026-11-21.
   1b. ~~Seed 1's ground collision at U/A~~: a pilot rule; fixed 2026-11-21 (Deviations, "1.14 U/A").
-  2. **Next: the bot's cheap fixes**, now the whole of the 0.75 failures (seeds 4–9, all stuck). They are: "no gate" (seeds 9, and probably 5 and 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
+  2. **Next: the bot's cheap fixes**, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 9, and seed 5 by Q's decision: never leave an arrival at an entrance with no gate); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
   3. **The soak sorts its failures** and gates on sim faults at 0.75, as Q decided. The soak test still gates at the full peak on any failure.
 - Also open for Q: whether the exit cue reads at whole-airport zoom; whether tower should spread arrivals to far exits (PC–PF; Deviations, "1.14 F3").
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
