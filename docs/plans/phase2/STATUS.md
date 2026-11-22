@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.4 done; 2.5 next)_
+_Last updated: 2026-11-22 (2.5 done; 2.6 next)_
 
 ## Snapshot
 
-4 of 11 tasks done.
+5 of 11 tasks done.
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -18,14 +18,53 @@ _Last updated: 2026-11-22 (2.4 done; 2.5 next)_
   first and back-to-back replies in order, and pause cuts it; `voice-assign.ts` gives each flight
   a lasting voice unlike its neighbours' (tower is Daniel); `src/web/game/radio-audio.ts` plays
   clips on Web Audio. Not wired to the sim or the server yet (2.5).
+- **The sim speaks** (2.5): in the dev build with `npm run voice-server` running, pilots' calls,
+  tower's crossing answers and readbacks of typed commands play through the radio in each
+  flight's voice (`src/web/game/voice.ts`, `voice-client.ts`, `voice-setup.ts`). The Pages build
+  has no voice code at all (`import.meta.env.DEV`). Checked live in Chrome at KJFK seed 5 ($0.04).
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
-stay at the root. Next: 2.5, the sim speaks. Open for Q: 16 airline radio names not yet
+stay at the root. Next: 2.6, the player speaks (2.8 and 2.9 can also start). Open for Q: 16 airline radio names not yet
 confirmed (Deviations, "2.2: radio names"); 2.2's readbacks spell word-named lanes letter by
 letter (Deviations, "2.3: found in 2.2").
 
 ## Completed
+
+- [x] 2.5 — The sim speaks — done 2026-11-22 (me, inline, in the main checkout). Verified by me:
+  - `npm run typecheck` exit 0. `npm test` **699 of 699** (88 files, 66.4 s): 689 before and 10
+    new in 2 files; no soak sweep running.
+  - **The speaker** (`voice.test.ts`, 7): a TEST session's own check-ins and clear-of-runway
+    calls go on the air, each flight in one voice that's never tower's; a typed taxi is read back
+    by its pilot, callsign last, and the next readback keeps the voice; the T key opens no reply
+    and tower's answer comes later in Daniel's voice; say-again repeats the pilot's last aired
+    line word for word, and "go ahead" with none; a transmission to BAW2 (ramp's) puts nothing on
+    the air and doesn't hold the frequency; an unknown callsign gets "Station calling Ground, say
+    again." in a pilot voice, and "? say-again" repeats the last caller's call (nothing before
+    one); a partly unable transmission is one line, pinned: "Holding position, Delta four. Unable
+    that route, say again the route, Delta four."
+  - **The client** (`voice-client.test.ts`, 3, fake socket): waits for hello; two interleaved
+    lines' audio routed by request id, each ended by its own `speak-end`; a server error ends
+    only its line; a lost connection ends every open line and every later one, and is reported
+    once; connecting fails if the socket closes before hello, or if the server lacks a voice.
+  - **Chrome, KJFK seed 5** (dev build, `npm run voice-server -- --max-spend 1`): "Voice on." in
+    the log; 13 airings in the trace, **no two overlapping**, smallest gap 500 ms: 5 check-ins,
+    2 clear-of-runway calls (EVA5194, ANA7953), WJA3571's check-in at 6:17, then its readback of
+    the typed `WJA3571 taxi 31L via G` ("Golf to runway three one left, WestJet thirty-five
+    seventy-one."). **Pause:** a line on the air was cut at the pause (391062 ms), nothing
+    started in 5 s paused with a reply queued, and on resume the cut line replayed from its start
+    502 ms later, then the queued one. Seven flights, seven voice assignments, none Daniel.
+    **Console: no errors, warnings or issues.** Spend **$0.0387** (warm-up $0.0019).
+  - **Build:** `npm run build`; `dist/` has the same six files, and none holds `8742`,
+    `127.0.0.1`, `"speak"`, `voice-server`, `atcRadioTrace`, `AudioContext`, `startVoice` or `/ws`.
+    The built page (`vite preview` on 4174) played KJFK seed 5: SAS812 checked in at 4:12 and a
+    typed `SAS812 hold` took; no voice line in the log; 4 requests, all to the page's own server,
+    no WebSocket; console empty.
+  - **Scans** of the 8 changed files: no key value (positive control: 6 of 6 found in
+    `.env.local`), no personal info.
+  - **Not verified:** real playback (an agent can't listen; Q, 2.11); the dev build with no voice
+    server (Chrome may log the refused WebSocket in the console); a Chrome that keeps the
+    AudioContext suspended until a click (the automated one started it running).
 
 - [x] 2.4 — The radio: one speaker at a time — done 2026-11-22 (me, inline, in the main
   checkout; nothing paid). Verified by me:
@@ -330,7 +369,44 @@ letter (Deviations, "2.3: found in 2.2").
   sink test's exact float comparison failed once (50.105000000000004); it now compares to 9
   places (Q's OK).
 
+- 2026-11-22 — **2.5: the build-time switch is Vite's `import.meta.env.DEV`.** `main.ts` imports
+  `game/voice-setup.ts` dynamically under it, so `npm run build` drops the file and everything
+  only it imports. It's the one conditional; nothing else in the app knows about voice. In dev,
+  voice is on when the server says hello within 3 s, and off otherwise ("Voice off: …" in the log).
+- 2026-11-22 — **2.5: how the session tells the radio.** An optional `radio` in
+  `createSession`'s options, called like `counters.observe` with `(events, sim)`:
+  `transmission` from `submit` (a typed command's answer), `events` from each frame. Without it
+  the session is as before.
+- 2026-11-22 — **2.5: choices the plan left open (Q approved the plan with them).**
+  - "Station calling Ground, say again" (a typed unknown callsign) is said in a seeded random
+    pilot voice, since no aircraft owns it.
+  - A transmission that's partly unable gets one line: the readback of what applied, then the
+    unable, in the pilot's voice.
+  - "Nearby", for picking a new flight's voice: its 4 nearest aircraft on ground's frequency, by
+    nose distance. So two flights can share a voice when they're apart (WJA3571 and EVA5194 both
+    got Russell in the Chrome run; I didn't check how far apart they were).
+  - Say-again repeats the last line that went on the air, not the last one queued.
+  - The dev trace is `window.atcRadioTrace` plus a `console.debug` per radio event; voice
+    problems (a failed line, the server lost) are log lines, not console errors.
+  - The port (8742) is written a second time in `voice-setup.ts`, since `src/web/` never imports
+    `src/server/`.
+- 2026-11-22 — **2.5: process slips and surprises, for the record** (each one stopped and
+  brought to Q before going on):
+  - A test name in single quotes held an apostrophe, so vitest couldn't parse the file.
+  - `SocketLike` first typed its handlers with `unknown` parameters, which a browser WebSocket
+    doesn't fit under `strict`; it now uses the DOM's event types.
+  - A scratch peek run with `vitest --root /` ran out of memory (it scanned the whole disk); the
+    line was read from a pinned test's failure instead. My `ps | grep -c vitest` check counted
+    its own shell; nothing was left running.
+  - The first Chrome pause check pressed P after the line had ended (four tool calls outlast a
+    3.6 s line); the second ran the sequence in one in-page script, with button clicks and form
+    submits that call the same handlers as P and Enter.
+  - Port 4173 was held by another `vite preview` (serving `~/atc-play`), not touched; the
+    built-page check used 4174.
+  - zsh doesn't split an unquoted `$FILES`, so the first scan read no file.
+
 ## Next Up
 
-- 2.5 — The sim speaks (needs 2.1, 2.2 and 2.4, all done). Its Chrome check needs the dev build
-  and `npm run voice-server`, so it spends a little on voices. 2.9 can also start.
+- 2.6 — The player speaks (needs 2.3 and 2.5, both done). Its Chrome check needs the dev build,
+  the voice server and a fake microphone file, so it spends a little. 2.8 (needs 2.5) and 2.9
+  (needs 2.3) can also start.

@@ -2,16 +2,21 @@
 // running on it in real time from `?seed=<n>` (default 1). Wiring only: the session (game/
 // session.ts) runs the sim, the map draws it, the side panel (game/ui.ts) holds the clock, the
 // counters, the log and the dev console.
+//
+// Voice (Phase 2 PLAN, 2.5) is in the dev build only: `import.meta.env.DEV` is false in
+// `npm run build`, so the built page never loads game/voice-setup.ts or reaches for the voice
+// server. In dev, with no server running, the game plays as it does without voice.
 
 import { AirportLoadError } from '../airport/load.ts';
 import type { Airport } from '../airport/types.ts';
 import { withCallsign } from './game/console.ts';
 import { counterRows, scoreCounters } from './game/counters.ts';
-import { formatSimTime } from './game/event-log.ts';
+import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseSeedParam } from './game/params.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
+import type { VoiceStart } from './game/voice-setup.ts';
 import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.ts';
 import { mountMap, type MapHandle } from './map/map-view.ts';
 import { buildScene } from './map/scene.ts';
@@ -42,11 +47,13 @@ async function start(): Promise<void> {
     throw e;
   }
   document.title = `${airport.id} — ATC Ground`;
-  play(airport, seed.seed);
+  const voice = import.meta.env.DEV ? await (await import('./game/voice-setup.ts')).startVoice(airport, seed.seed) : null;
+  play(airport, seed.seed, voice);
 }
 
-function play(airport: Airport, seed: number): void {
-  const session = createSession(airport, { seed, counters: scoreCounters() });
+function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
+  const radio = voice?.on ? voice.voice : null;
+  const session = createSession(airport, { seed, counters: scoreCounters(), ...(radio ? { radio: radio.radio } : {}) });
   let selected: string | null = null;
 
   const mapBox = document.createElement('div');
@@ -69,6 +76,8 @@ function play(airport: Airport, seed: number): void {
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), { onPick: select });
   panel.setSpeed(session.controls.speed);
   panel.appendLines(startupLines(session));
+  if (voice !== null) panel.appendLines([infoLine(session, voice.on ? voice.voice.status : `Voice off: ${voice.reason}`)]);
+  radio?.onProblem((message) => panel.appendLines([infoLine(session, `Voice: ${message}`)]));
 
   function select(callsign: string | null): void {
     selected = callsign;
@@ -86,6 +95,8 @@ function play(airport: Airport, seed: number): void {
 
   function togglePause(): void {
     session.controls.paused = !session.controls.paused;
+    if (session.controls.paused) radio?.pause();
+    else radio?.resume();
     refreshClock(session, panel);
   }
 
@@ -136,6 +147,12 @@ function play(airport: Airport, seed: number): void {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+/** A line of the app's own news for the log, at the sim's time now. */
+function infoLine(session: Session, text: string): LogLine {
+  const tick = session.sim.world.tick;
+  return { tick, time: formatSimTime(tick / TICK_HZ), kind: 'info', callsign: null, text };
 }
 
 function refreshClock(session: Session, panel: SidePanel): void {

@@ -4,7 +4,7 @@
 
 import { edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
-import { applyCommand, canDepartFrom, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim } from '../../sim/sim.ts';
+import { applyCommand, canDepartFrom, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import { fromAircraftView, type MapAircraft } from '../map/aircraft.ts';
 import { advanceClock, initialClock, type ClockControls, type ClockState } from './clock.ts';
@@ -22,6 +22,16 @@ export interface SessionOptions {
   seed: number;
   /** The live counters' source (counters.ts): the app passes scoreCounters(). Default NO_COUNTERS (placeholders). */
   counters?: Counters;
+  /** The radio (voice.ts, Phase 2 PLAN 2.5): hears every event. Default none: the game is silent. */
+  radio?: SessionRadio;
+}
+
+/** What the radio is told. The events come before the log turns them into lines. */
+export interface SessionRadio {
+  /** The events a typed command caused at once (applyCommand): its answer. */
+  transmission(events: readonly SimEvent[], sim: Sim): void;
+  /** A frame's events: pilots' and tower's own calls. */
+  events(events: readonly SimEvent[], sim: Sim): void;
 }
 
 export interface Session {
@@ -31,6 +41,7 @@ export interface Session {
   /** Whether the airport has live traffic (TRAFFIC_RATES), and the terminals left out of it. */
   readonly traffic: { live: boolean; skipped: SkippedTerminal[] };
   readonly counters: Counters;
+  readonly radio: SessionRadio | null;
   /** Speed and pause; the page sets them. */
   controls: ClockControls;
   clock: ClockState;
@@ -95,6 +106,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     seed: options.seed,
     traffic: { live: rates !== undefined, skipped: traffic.skipped },
     counters: options.counters ?? NO_COUNTERS,
+    radio: options.radio ?? null,
     controls: { speed: 1, paused: false },
     clock: initialClock(),
     log: initialLog(),
@@ -127,7 +139,7 @@ export function advance(session: Session, realDtS: number): LogLine[] {
     step(session.sim, 1);
     session.current = snapshot(session);
   }
-  return drain(session);
+  return drain(session, 'events');
 }
 
 /** What the log says at the start: an airport with no live traffic, and terminals left out of it. */
@@ -154,7 +166,7 @@ export function submit(session: Session, input: string): SubmitResult {
   const tick = session.sim.world.tick;
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.callsign, text };
   applyCommand(session.sim, parsed.command);
-  return { ok: true, lines: [echo, ...drain(session)] };
+  return { ok: true, lines: [echo, ...drain(session, 'transmission')] };
 }
 
 /**
@@ -179,11 +191,12 @@ export function drawnAircraft(session: Session): MapAircraft[] {
   return interpolateAircraft(session.previous, session.current, session.alpha);
 }
 
-/** The events since the last drain: to the counters, then as log lines. */
-function drain(session: Session): LogLine[] {
+/** The events since the last drain: to the counters and the radio, then as log lines. */
+function drain(session: Session, toRadio: keyof SessionRadio): LogLine[] {
   const events = drainEvents(session.sim);
   if (events.length === 0) return [];
   session.counters.observe(events, session.sim);
+  session.radio?.[toRadio](events, session.sim);
   const { state, lines } = logEvents(session.log, events, session.logContext);
   session.log = state;
   return lines;

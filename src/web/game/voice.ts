@@ -1,0 +1,184 @@
+// The sim speaks (Phase 2 PLAN, 2.5): the session's events become radio lines (src/voice/lines.ts),
+// in each flight's voice (voice-assign.ts), on the one frequency (radio.ts). No DOM and no network:
+// the radio's sink is where the audio goes (voice-setup.ts in the browser, a fake in tests).
+//
+// - Calls: a frame's events that eventLine gives a line for go on the air as they come: pilots'
+//   check-ins, clear-of-runway and holding-short calls, and tower's crossing answers (in tower's
+//   own voice).
+// - Answers: a typed command opens one reply, ahead of any call (radio.ts):
+//   - what applied is read back, followed by any unable or "left or right", as one line
+//   - say-again: the pilot repeats the last line they had on the air
+//   - "? say-again" (no callsign): whoever called last repeats their call; nothing if no one has
+//   - not on ground's frequency: nothing
+//   - no such aircraft: "station calling Ground, say again", in a pilot voice drawn for it
+//   - a crossing request (T) is the player asking tower: no reply; tower answers later, as a call
+// - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest
+//   neighbours on ground's frequency.
+// - The trace: every airing of a line, with its clock times, for the dev page to show.
+
+import type { Airport } from '../../airport/types.ts';
+import { isAircraftType, type AircraftTypeCode } from '../../sim/aircraft-types.ts';
+import type { AddressedTransmission, Instruction } from '../../sim/commands.ts';
+import { listAircraft, type AircraftView, type Sim, type SimEvent } from '../../sim/sim.ts';
+import { callsignSpoken } from '../../voice/callsigns.ts';
+import { eventLine, readback, stationCallingLine, styleFor, type LineContext, type RadioLine } from '../../voice/lines.ts';
+import { radioNames } from '../../voice/names.ts';
+import type { Radio } from '../../voice/radio.ts';
+import { pick, seededRng } from '../../voice/rng.ts';
+import { PILOT_VOICES, TOWER_VOICE, VoiceAssigner } from '../../voice/voice-assign.ts';
+import type { VoiceSpec } from '../../voice/voices.ts';
+import type { SessionRadio } from './session.ts';
+
+/** How many neighbours a new flight's voice should differ from (5 pilot voices: 4 others). */
+export const NEARBY_COUNT = 4;
+
+/** One airing of a line: a line cut by pause and replayed is two entries. */
+export interface TraceEntry {
+  clip: number;
+  speaker: RadioLine['speaker'];
+  callsign: string | null;
+  voice: string;
+  text: string;
+  /** Radio clock times, ms. `end`: played through; `cut`: stopped by pause. Both null while on the air. */
+  start: number;
+  end: number | null;
+  cut: number | null;
+}
+
+export interface Speaker extends SessionRadio {
+  readonly trace: readonly TraceEntry[];
+}
+
+/** The events applyCommand emits: a command's answer. Everything else comes from the sim's ticks. */
+const ANSWER_TYPES: ReadonlySet<SimEvent['type']> = new Set(['command-applied', 'unable', 'ambiguous', 'not-on-frequency', 'unknown-callsign', 'say-again-callsign']);
+
+export function createSpeaker(options: { airport: Airport; seed: number; radio: Radio }): Speaker {
+  const { airport, seed, radio } = options;
+  const rng = seededRng(seed);
+  const voices = new VoiceAssigner(seededRng(seed + 1));
+  /** Aircraft types as last seen: a line can name a flight in the batch it left the sim. */
+  const types = new Map<string, AircraftTypeCode>();
+  let views: AircraftView[] = [];
+  const ctx: LineContext = {
+    names: radioNames(airport),
+    spokenCallsign(callsign) {
+      const type = types.get(callsign);
+      if (type === undefined) throw new Error(`radio: no aircraft ${callsign} to say the callsign of`);
+      return callsignSpoken(callsign, type);
+    },
+    style: (callsign) => styleFor(callsign, seed),
+    rng,
+  };
+
+  /** Aircraft whose crossing request tower answered "hold": its next approval is the callback (as event-log.ts). */
+  const held = new Set<string>();
+  /** Lines from pilots' own calls, as opposed to answers: "? say-again" repeats the last of these. */
+  const calls = new WeakSet<RadioLine>();
+  const lastLine = new Map<string, { line: RadioLine; voice: VoiceSpec }>();
+  let lastCall: { line: RadioLine; voice: VoiceSpec } | null = null;
+  const trace: TraceEntry[] = [];
+
+  radio.onEvent((e) => {
+    const { line, voice } = e.clip;
+    if (e.type === 'start') {
+      trace.push({ clip: e.clip.id, speaker: line.speaker, callsign: line.callsign, voice: voice.name, text: line.text, start: e.at, end: null, cut: null });
+      if (line.speaker === 'pilot' && line.callsign !== null) {
+        lastLine.set(line.callsign, { line, voice });
+        if (calls.has(line)) lastCall = { line, voice };
+      }
+      return;
+    }
+    const entry = trace.findLast((t) => t.clip === e.clip.id);
+    if (entry === undefined || entry.end !== null || entry.cut !== null) throw new Error(`radio: ${e.type} for clip ${e.clip.id}, which isn't on the air`);
+    if (e.type === 'end') entry.end = e.at;
+    else entry.cut = e.at;
+  });
+
+  const look = (sim: Sim) => {
+    views = listAircraft(sim);
+    for (const v of views) {
+      if (!isAircraftType(v.type)) throw new Error(`radio: ${v.callsign} is a ${v.type}, which has no weight class`);
+      types.set(v.callsign, v.type);
+    }
+  };
+
+  const pilotVoice = (callsign: string): VoiceSpec => {
+    const me = views.find((v) => v.callsign === callsign);
+    const nearby =
+      me === undefined
+        ? []
+        : views
+            .filter((v) => v.callsign !== callsign && v.controller === 'ground')
+            .map((v) => ({ cs: v.callsign, d: Math.hypot(v.nose[0] - me.nose[0], v.nose[1] - me.nose[1]) }))
+            .sort((a, b) => a.d - b.d)
+            .slice(0, NEARBY_COUNT)
+            .map((n) => n.cs);
+    return voices.voiceFor(callsign, nearby);
+  };
+
+  const voiceOf = (line: RadioLine): VoiceSpec => {
+    if (line.speaker === 'tower') return TOWER_VOICE;
+    return line.callsign === null ? pick(rng, PILOT_VOICES) : pilotVoice(line.callsign);
+  };
+
+  const speakCalls = (events: readonly SimEvent[]) => {
+    for (const event of events) {
+      const line = eventLine(event, ctx, { callback: event.type === 'crossing-approved' && held.has(event.callsign) });
+      if (event.type === 'crossing-held') held.add(event.callsign);
+      else if (event.type === 'crossing-approved' || event.type === 'crossing-unable' || event.type === 'crossing-cancelled') held.delete(event.callsign);
+      if (line === null) continue;
+      calls.add(line);
+      radio.say(line, voiceOf(line));
+    }
+  };
+
+  /** The answer to one command, or null for none on the air. */
+  const answerTo = (answer: readonly SimEvent[]): { line: RadioLine; voice: VoiceSpec } | null => {
+    const first = answer[0];
+    if (first === undefined) throw new Error('radio: an answer with no events');
+    if (answer.some((e) => e.type === 'not-on-frequency')) return null;
+    if (first.type === 'unknown-callsign') {
+      const line = stationCallingLine();
+      return { line, voice: voiceOf(line) };
+    }
+    if (first.type === 'say-again-callsign') return lastCall;
+    const callsign = first.callsign;
+    if (callsign === null || answer.some((e) => e.callsign !== callsign)) throw new Error(`radio: one command's answer names ${answer.map((e) => e.callsign).join(', ')}`);
+    const applied: Instruction[] = [];
+    const problems: string[] = [];
+    for (const e of answer) {
+      if (e.type === 'command-applied') applied.push(e.instruction);
+      else {
+        const line = eventLine(e, ctx);
+        if (line === null) throw new Error(`radio: a ${e.type} in an answer has no line`);
+        problems.push(line.text);
+      }
+    }
+    const parts: string[] = [];
+    if (applied.length > 0) {
+      const t: AddressedTransmission = { type: 'transmission', callsign, instructions: applied };
+      parts.push(readback(t, ctx, lastLine.get(callsign)?.line.text ?? null).text);
+    }
+    parts.push(...problems);
+    const line: RadioLine = { speaker: 'pilot', callsign, text: parts.join(' ') };
+    return { line, voice: pilotVoice(callsign) };
+  };
+
+  return {
+    trace,
+    events(events, sim) {
+      look(sim);
+      speakCalls(events);
+    },
+    transmission(events, sim) {
+      look(sim);
+      const answer = events.filter((e) => ANSWER_TYPES.has(e.type));
+      speakCalls(events.filter((e) => !ANSWER_TYPES.has(e.type)));
+      if (answer.length === 0) return;
+      const reply = radio.expectReply();
+      const said = answerTo(answer);
+      if (said === null) reply.none();
+      else reply.answer(said.line, said.voice);
+    },
+  };
+}
