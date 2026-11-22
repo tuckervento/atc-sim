@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-22 (1.14: every 0.75 seed runs 180 min; the bot waits, ground gridlocks are zapped)_
+_Last updated: 2026-11-22 (1.14: the three newest 0.75 cases classified; no sim fault)_
 
 ## Snapshot
 
@@ -318,7 +318,11 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
       - seeds 4, 5, 6, 7 and 8 are the bot's.
     - **Q's rule for classifying (2026-11-21):** a hazard a player scanning the moving traffic could see coming is the player's (the bot's in the soak). A path display for that is in BACKLOG.md.
     - **Scratch probes** (not committed) are in the session scratchpad's worktree, `wt-f3`. Rebuild them from the investigation if they're gone; they're short.
-  - **Verified by me (the bot waits; ground gridlocks zapped; this cycle, Q 2026-11-22):**
+  - **Classified (2026-11-22, `investigations/1.14-zap-sweep.md`, "The three newest cases"; no code changed):**
+    - seed 7 FIN7089 and CPA7900: capacity plus the bot's holding (one aircraft an area; South unreachable from PA under the flows);
+    - seed 9's AAL6409/UAE5922 gridlock: two B77Ws merging V into B at B/V, a 13.7° wedge, never touching. **The player's (the bot's): confirmed by Q, 2026-11-22**, as for the wedge before (the joining case as well as the leaving one).
+    - The probe, with gridlock zaps, reproduces every zap tick.
+  - **Verified by me (the bot waits; ground gridlocks zapped; the cycle before, Q 2026-11-22):**
     - **Tests, each red first:**
       - `bot.test.ts`: no gate and every holding area taken. Before the change: `bot: no gate and no free holding area for arrival DAL3 at tick 1032 …`. After: it waits, ground's.
       - `harness.test.ts`: a gridlock zap is recorded with its `cause` and `with`. Last cycle's zap test gained the two fields.
@@ -1293,7 +1297,7 @@ Next: 1.14, the last Phase 1 task. It now gates on 0 sim faults at 0.75 of the p
      - **Read with care after a zap:** a zap frees a place at once, which play can't quite do (a tow takes time). A fault found after a zap is flagged as such and replayed before it counts.
      - **The gate is unchanged:** 0 sim faults at 0.75. A run counts zaps to classify; it doesn't stop at the first.
      - Order: after 2a, before 2. Item 3 (the soak sorts its failures) builds on its list.
-  2. **Q's picks, done 2026-11-22: the bot waits instead of throwing, and the soak zaps ground-only gridlocks** (Deviations). Every 0.75 seed now runs 180 min. **Next: item 3 below, or classifying the three new cases first** (seed 7 FIN7089 and CPA7900, seed 9's AAL6409/UAE5922 gridlock). That's Q's call. Before that, the pick was made after the classification (`investigations/1.14-zap-sweep.md`: every known 0.75 case is the bot's or capacity; seeds 7 and 9 still end early, at 151 and 104 min). The candidates are below. As first listed, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 5: NC lost its last gate with FIN971 105 m out, inside REROUTE_MIN_M 300 m; never leave an arrival at an entrance with no gate, since ground can't move it from there); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
+  2. **Q's picks, done 2026-11-22: the bot waits instead of throwing, and the soak zaps ground-only gridlocks** (Deviations). Every 0.75 seed now runs 180 min. The three new cases are classified: no sim fault (seed 9's wedge gridlock is the player's, Q). **Next: item 3 below.** Before that, the pick was made after the classification (`investigations/1.14-zap-sweep.md`: every known 0.75 case is the bot's or capacity; seeds 7 and 9 still end early, at 151 and 104 min). The candidates are below. As first listed, now the whole of the 0.75 failures (seeds 4–9, all stuck; classified, `investigations/1.14-seeds-5-6-7.md`). They are: "no gate", acted on however near the entrance (seed 5: NC lost its last gate with FIN971 105 m out, inside REROUTE_MIN_M 300 m; never leave an arrival at an entrance with no gate, since ground can't move it from there); the opposing test finding no gap (seeds 4 and 7); the Zulu pad's way back (seed 6); a crossing in the meet estimate; a committed arrival's stop spot in use; seed 4's refusal.
   3. **The soak sorts its failures** and gates on sim faults at 0.75, as Q decided. The soak test still gates at the full peak on any failure.
 - Also open for Q: whether the exit cue reads at whole-airport zoom; whether tower should spread arrivals to far exits (PC–PF; Deviations, "1.14 F3").
 - Open, found in 1.14 (Q: log for later): from the Zulu pad, `taxi 31L via Z` resolves, but its path reaches 31L's front hold from the runway side, against the departure line's direction. Not investigated; the bot never routes from a pad to a line.
