@@ -311,6 +311,16 @@ export function eventLine(event: SimEvent, ctx: LineContext, options: { callback
       }
       return null;
     }
+    case 'still-holding-short': {
+      // A little impatient: no "monitor tower" after 30 s at the hold (PRD §4.2 step 5).
+      const { taxiway } = ctx.names.holdLine(event.holdShort);
+      const where = `${runwaySpoken(event.runwayEnd)}${taxiway === null ? '' : ` at ${nameSpoken(taxiway)}`}`;
+      return pilot(event.callsign, (cs, style) => {
+        const terse = [`still holding short ${where}`, `still holding short of ${where}`];
+        const chatty = [`we're still holding short of ${where}`, `still holding short ${where}, ready to go`];
+        return `Ground, ${cs}, ${pick(rng, style === 'chatty' ? [...terse, ...chatty] : terse)}.`;
+      });
+    }
     case 'holding-short': {
       let short: string;
       if (event.target?.kind === 'taxiway') short = nameSpoken(event.target.name);

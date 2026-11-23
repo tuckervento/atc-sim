@@ -103,6 +103,12 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
       return { kind: 'pilot', text: `${event.callsign} holding short of ${holdingShortOf(event, context)}` };
     case 'arrived':
       return arrivedLine(event, context);
+    case 'still-holding-short': {
+      // 30 s at its departure hold with no "monitor tower" (2.8).
+      if (!context.holdLine) throw new Error('the log has no holdLine to say where a holding-short is');
+      const { taxiway } = context.holdLine(event.holdShort);
+      return { kind: 'pilot', text: `${event.callsign} still holding short of ${event.runwayEnd}${taxiway === null ? '' : ` at ${taxiway}`}` };
+    }
     case 'check-in':
       return { kind: 'pilot', text: `${event.callsign} taxiing on ${event.taxilane}${event.atis === null ? '' : `, information ${event.atis}`}` };
     case 'clear-of-runway':

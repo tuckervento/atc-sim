@@ -50,6 +50,13 @@ describe('logEvents: at the end of a taxi', () => {
     expect(lines({ tick: 1, type: 'arrived', callsign: 'UAE202', destination: { kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' } })[0]?.text).toBe('UAE202 at the T4 ramp entrance KG');
     expect(lines({ tick: 1, type: 'arrived', callsign: 'AFR23', destination: { kind: 'pad', holdingArea: 'pad1', spot: 'n9' } })).toEqual([]);
   });
+
+  it('still there 30 s later with no handoff (2.8): the pilot is still holding short of the runway, at the taxiway its hold line is on', () => {
+    expect(lines({ tick: 1200, type: 'still-holding-short', callsign: 'DAL4', runwayEnd: '31L', holdShort: 'hKE' })).toEqual([
+      { tick: 1200, time: '2:00', kind: 'pilot', callsign: 'DAL4', text: 'DAL4 still holding short of 31L at KE' },
+    ]);
+    expect(lines({ tick: 1, type: 'still-holding-short', callsign: 'DAL4', runwayEnd: '31R', holdShort: 'hX' })[0]?.text).toBe('DAL4 still holding short of 31R');
+  });
 });
 
 describe('logEvents: turnarounds', () => {

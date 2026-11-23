@@ -431,6 +431,12 @@ export interface Aircraft {
   /** The runways whose area the body was in at the end of the last tick, sorted. */
   runways: RunwayId[];
   advisories: Advisories;
+  /**
+   * The tick it stopped at its departure hold (the end of a taxi to a runway end that takes
+   * departures, where tower takes it once handed off) while ground's, with no handoff to tower.
+   * null otherwise: it moves, is handed off, or isn't there (still-holding.ts).
+   */
+  awaitingHandoffSince: number | null;
 }
 
 /** A taxi clearance and the path it resolved to. */
@@ -515,6 +521,12 @@ export type SimEvent =
   | (AircraftEvent & { type: 'crossing-cancelled'; runways: RunwayId[]; designators: string[]; reason: string })
   /** A transmission to an aircraft on another controller's frequency: no reply, no effect. */
   | (AircraftEvent & { type: 'not-on-frequency'; controller: Exclude<Controller, 'ground'> })
+  /**
+   * The pilot's call to ground, a little impatient: "Ground, Delta four, still holding short
+   * three one left" (PRD §4.2 step 5). STILL_HOLDING_S after it stopped at its departure hold
+   * with no handoff to tower; once per stop (still-holding.ts).
+   */
+  | (AircraftEvent & { type: 'still-holding-short'; runwayEnd: RunwayEndDesignator; holdShort: HoldShortId })
   /** Tower took a departure handed off at its hold. */
   | (AircraftEvent & { type: 'tower-accepted'; runwayEnd: RunwayEndDesignator })
   /** Tower: "line up and wait". */

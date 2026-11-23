@@ -99,6 +99,7 @@ const ON_AIR: Array<[SimEvent, RadioLine['speaker'], RegExp]> = [
   [{ tick: 1, type: 'clear-of-runway', callsign: 'BAW175', runwayEnd: '31R', exit: null, exitId: 'x' }, 'pilot', /clear (of )?three one right\.$/],
   [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'runway', runwayEnd: '31L', departureLine: 'x', holdShort: 'h45352539' } }, 'pilot', /^Ground, Delta four, holding short (of )?three one left at Kilo\.$/],
   [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' } }, 'pilot', /^Ground, Delta four, at .*Kilo Golf.*Terminal four ramp|Terminal four ramp, Kilo Golf/],
+  [{ tick: 1, type: 'still-holding-short', callsign: 'DAL4', runwayEnd: '31L', holdShort: 'h45352539' }, 'pilot', /^Ground, Delta four, (we're )?still holding short (of )?three one left at Kilo(, ready to go)?\.$/],
   [{ tick: 1, type: 'holding-short', callsign: 'DAL4', node: 'n', holdShort: null, runways: [], target: { kind: 'taxiway', name: 'B' } }, 'pilot', /^Ground, Delta four, holding short of Bravo\.$/],
   [{ tick: 1, type: 'holding-short', callsign: 'DAL4', node: 'n', holdShort: 'h45355718', runways: ['4L/22R'], target: null }, 'pilot', /^Ground, Delta four, holding short of four left at Foxtrot\.$/],
   [{ tick: 1, type: 'unable', callsign: 'DAL4', instruction: TAXI, reason: "taxiways A and B don't connect" }, 'pilot', /^Unable.*route.*, Delta four\.$|^We can't make that route work, verify the route, Delta four\.$/],
@@ -120,6 +121,14 @@ describe('eventLine', () => {
         expect(line?.text, `${event.type}: "${line?.text}"`).toMatch(said);
       }
     }
+  });
+
+  it('says "still holding short" in seeded wordings: the same for a seed, several across seeds', () => {
+    const still: SimEvent = { tick: 1, type: 'still-holding-short', callsign: 'DAL4', runwayEnd: '31L', holdShort: 'h45352539' };
+    const said = (seed: number, style: Style) => eventLine(still, context(seed, style))?.text;
+    expect(said(7, 'chatty')).toBe(said(7, 'chatty'));
+    expect(new Set(Array.from({ length: 20 }, (_, i) => said(i + 1, 'terse'))).size).toBe(2);
+    expect(new Set(Array.from({ length: 20 }, (_, i) => said(i + 1, 'chatty'))).size).toBeGreaterThan(2);
   });
 
   it("answers a callsign it doesn't know with \"station calling Ground\"", () => {

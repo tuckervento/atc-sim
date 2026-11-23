@@ -43,6 +43,7 @@ import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, r
 import { checkRules, initialRulesState } from './rules.ts';
 import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts';
 import { dropMovement, initialReservations, updateReservations } from './reservations.ts';
+import { checkStillHolding } from './still-holding.ts';
 import { occupancyOf } from './traffic.ts';
 import { runwayAreas, runwaysOccupied } from './occupancy.ts';
 import { createRng, nextInRange } from './rng.ts';
@@ -192,6 +193,7 @@ export function addAircraft(sim: Sim, spec: AircraftSpec): void {
     blockedBy: null,
     runways: [],
     advisories,
+    awaitingHandoffSince: null,
   };
   aircraft.runways = runwaysOccupied(sim.runwayAreas, aircraft);
   sim.world.aircraft.push(aircraft);
@@ -257,7 +259,9 @@ export function removeAircraft(sim: Sim, callsign: string): void {
  * 5. Aircraft a controller moves itself are moved by it, from the same places: tower's (towerMove,
  *    which removes the departures that have left), then the ramp's pushbacks (rampMove, which also
  *    hands departures to ground at the ramp edge and parks arrivals at their gates).
- * 6. Each aircraft's runway areas are updated (crossed-runway events).
+ * 6. Each aircraft's runway areas are updated (crossed-runway events). Then each aircraft
+ *    waiting at its departure hold with no handoff to tower is timed, and calls after 30 s
+ *    (still-holding.ts): an event only.
  * 7. While the session is running: the tick's scoring points are counted (score.ts), then the
  *    rules (rules.ts) check the state the tick left, with the events it emitted. A lift-off or
  *    a gate arrival in the tick a collision ends the session still counts.
@@ -287,6 +291,7 @@ function advance(sim: Sim): void {
   towerMove(sim, occupancy);
   rampMove(sim);
   updateRunways(sim);
+  checkStillHolding(sim);
   const events = sim.events.slice(firstEvent);
   if (sim.world.session.state === 'running') recordScore(sim.world.score, events);
   checkRules(sim, events);
