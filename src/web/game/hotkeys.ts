@@ -4,10 +4,12 @@
 //   console it types a space.
 // - P: pause and resume.
 // - Escape: deselect.
+// - 1, 2, 4: set the speed to 1×, 2×, 4× (playtest P.17; Q: "i want to press 1 2 and 4 to
+//   automatically make the game switch to those speeds").
 // - Enter: back to the console (Q: "pressing enter should switch to the text box if it doesn't
 //   have focus"). In the console, Enter applies the command; the console handles that itself.
 
-export type Hotkey = 'push-to-talk' | 'request-crossing' | 'toggle-pause' | 'deselect' | 'focus-console';
+export type Hotkey = 'push-to-talk' | 'request-crossing' | 'toggle-pause' | 'deselect' | 'focus-console' | 'speed-1' | 'speed-2' | 'speed-4';
 
 /** The parts of a KeyboardEvent this reads. */
 export interface KeyPress {
@@ -36,6 +38,12 @@ export function hotkeyFor(press: KeyPress): Hotkey | null {
       return 'deselect';
     case 'Enter':
       return 'focus-console';
+    case '1':
+      return 'speed-1';
+    case '2':
+      return 'speed-2';
+    case '4':
+      return 'speed-4';
     default:
       return null;
   }

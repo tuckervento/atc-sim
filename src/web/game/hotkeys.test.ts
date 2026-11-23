@@ -17,6 +17,17 @@ describe('hotkeyFor', () => {
     expect(hotkeyFor(key(' '))).toBe('push-to-talk');
   });
 
+  it('1, 2 and 4 set the speed (P.17; Q: "i want to press 1 2 and 4 to automatically make the game switch to those speeds"), not in the console', () => {
+    expect(hotkeyFor(key('1'))).toBe('speed-1');
+    expect(hotkeyFor(key('2'))).toBe('speed-2');
+    expect(hotkeyFor(key('4'))).toBe('speed-4');
+    expect(hotkeyFor(key('3'))).toBeNull();
+    for (const k of ['1', '2', '4']) {
+      expect(hotkeyFor(key(k, { inTextField: true }))).toBeNull();
+      expect(hotkeyFor(key(k, { meta: true }))).toBeNull();
+    }
+  });
+
   it('gives nothing while typing in the console, with a modifier held (the browser keeps Cmd+P, Ctrl+T), or on auto-repeat', () => {
     // Space in the console types a space.
     for (const k of [' ', 't', 'p', 'Escape', 'Enter']) {

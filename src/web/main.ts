@@ -79,10 +79,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
       return null;
     },
     onTogglePause: () => togglePause(),
-    onSpeed(speed) {
-      session.controls.speed = speed;
-      panel.setSpeed(speed);
-    },
+    onSpeed: (speed) => setSpeed(speed),
   });
   root.replaceChildren(mapBox, legend(airport, () => map.fit()), panel.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
@@ -130,6 +127,12 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     refreshClock(session, panel);
   }
 
+  /** The speed buttons and the 1, 2, 4 keys (P.17). */
+  function setSpeed(speed: number): void {
+    session.controls.speed = speed;
+    panel.setSpeed(speed);
+  }
+
   window.addEventListener('keydown', (ev) => {
     const target = ev.target;
     const inTextField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
@@ -143,6 +146,9 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
       const lead = primary(selection);
       if (lead) panel.appendLines(requestCrossing(session, lead));
     } else if (key === 'push-to-talk') talk?.keyDown();
+    else if (key === 'speed-1') setSpeed(1);
+    else if (key === 'speed-2') setSpeed(2);
+    else if (key === 'speed-4') setSpeed(4);
     else key satisfies never;
   });
   // Push-to-talk ends on Space's release, or when the page loses focus mid-hold.
