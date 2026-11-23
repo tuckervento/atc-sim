@@ -25,12 +25,14 @@
   "KLM": { "name": "KLM Royal Dutch Airlines", "radio": "KLM" },
   "LOT": { "name": "LOT Polish Airlines", "radio": "Pollot" },
   "QTR": { "name": "Qatar Airways", "radio": "Qatari" },
+  "RPA": { "name": "Republic Airways", "radio": "Brickyard" },
   "SAS": { "name": "Scandinavian Airlines", "radio": "Scandinavian" },
   "SIA": { "name": "Singapore Airlines", "radio": "Singapore" },
   "SWR": { "name": "Swiss International Air Lines", "radio": "Swiss" },
   "TAP": { "name": "TAP Air Portugal", "radio": "Air Portugal" },
   "THY": { "name": "Turkish Airlines", "radio": "Turkish" },
   "UAE": { "name": "Emirates", "radio": "Emirates" },
+  "UAL": { "name": "United Airlines", "radio": "United" },
   "VIR": { "name": "Virgin Atlantic", "radio": "Virgin" },
   "WJA": { "name": "WestJet", "radio": "WestJet" }
 }
