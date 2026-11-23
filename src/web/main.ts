@@ -14,6 +14,7 @@ import { counterRows, scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseInterpParam, parseSeedParam } from './game/params.ts';
+import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
@@ -63,7 +64,7 @@ async function start(): Promise<void> {
 function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   const radio = voice?.on ? voice.voice : null;
   const session = createSession(airport, { seed, counters: scoreCounters(), ...(radio ? { radio: radio.radio } : {}) });
-  let selected: string | null = null;
+  let selection: Selection = emptySelection;
 
   const mapBox = document.createElement('div');
   mapBox.className = 'map';
@@ -72,7 +73,8 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
       const result = submit(session, text);
       if (!result.ok) return result.error;
       panel.appendLines(result.lines);
-      panel.setInput(selected ? withCallsign('', selected) : '');
+      const lead = primary(selection);
+      panel.setInput(lead ? withCallsign('', lead) : '');
       return null;
     },
     onTogglePause: () => togglePause(),
@@ -82,25 +84,31 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     },
   });
   root.replaceChildren(mapBox, legend(airport, () => map.fit()), panel.element);
-  const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), { onPick: select });
+  const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
+    onPick: (callsign, { shift }) => select(click(selection, callsign, shift)),
+  });
   panel.setSpeed(session.controls.speed);
   panel.appendLines(startupLines(session));
   if (voice !== null) panel.appendLines([infoLine(session, voice.on ? voice.voice.status : `Voice off: ${voice.reason}`)]);
   radio?.onProblem((message) => panel.appendLines([infoLine(session, `Voice: ${message}`)]));
   const talk = radio?.attach(session, (lines) => panel.appendLines(lines)) ?? null;
 
-  function select(callsign: string | null): void {
-    selected = callsign;
-    map.setSelected(callsign);
+  /** Takes a new selection: the map, the gates and the console follow it (the console, its primary). */
+  function select(next: Selection, prefill = true): void {
+    selection = next;
+    map.setSelected(colorsOf(next));
     highlightGates();
-    if (callsign) panel.setInput(withCallsign(panel.getInput(), callsign));
+    const lead = primary(next);
+    // Not for an aircraft that left: that is no click, and the console may hold a half-typed line.
+    if (prefill && lead !== null) panel.setInput(withCallsign(panel.getInput(), lead));
   }
 
-  /** The gates the selected arrival can be given (Q, BACKLOG: from any entrance serving its terminal). */
+  /** The gates the primary selected arrival can be given (Q, BACKLOG: from any entrance serving its terminal). */
   let gatesShownAt = 0;
   function highlightGates(): void {
     gatesShownAt = performance.now();
-    map.setHighlightedGates(selected === null ? [] : gatesFor(session.sim, selected));
+    const lead = primary(selection);
+    map.setHighlightedGates(lead === null ? [] : gatesFor(session.sim, lead));
   }
 
   function togglePause(): void {
@@ -117,10 +125,11 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     if (key === null) return;
     ev.preventDefault();
     if (key === 'toggle-pause') togglePause();
-    else if (key === 'deselect') select(null);
+    else if (key === 'deselect') select(clear(selection));
     else if (key === 'focus-console') panel.focusInput();
     else if (key === 'request-crossing') {
-      if (selected) panel.appendLines(requestCrossing(session, selected));
+      const lead = primary(selection);
+      if (lead) panel.appendLines(requestCrossing(session, lead));
     } else if (key === 'push-to-talk') talk?.keyDown();
     else key satisfies never;
   });
@@ -147,9 +156,10 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
       throw e;
     }
     const aircraft = drawnAircraft(session);
-    if (selected !== null && !aircraft.some((a) => a.callsign === selected)) select(null);
+    const pruned = prune(selection, new Set(aircraft.map((a) => a.callsign)));
+    if (pruned !== selection) select(pruned, false);
     // Gates come and go as aircraft park and leave: kept up to date about once a second.
-    if (selected !== null && now - gatesShownAt >= 1000) highlightGates();
+    if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
     map.setAircraft(aircraft);
     map.setCommittedExits(committedExits(session.sim));
     refreshClock(session, panel);

@@ -7,7 +7,7 @@ import { BLOCK_DX, BLOCK_DY, BLOCK_LINE_PX, dataBlockLayout, type DataBlock } fr
 import type { LabelKind, LabelLayer, MeasureLabel, PlacedLabel } from './labels.ts';
 import { aircraftBox, aircraftMarkerRadius, aircraftOutline, aircraftScale } from './outline.ts';
 import type { Scene, ScenePlace, SceneRunway } from './scene.ts';
-import { AIRCRAFT_FONT, LABEL_FONT, MIN_WIDTH_PX, PALETTE, roleColor, RUNWAY_USE_COLOR, SELECTED_COLOR } from './style.ts';
+import { AIRCRAFT_FONT, LABEL_FONT, MIN_WIDTH_PX, PALETTE, roleColor, RUNWAY_USE_COLOR } from './style.ts';
 import { worldToScreen, type Viewport } from './view.ts';
 
 /** Box padding around label text, px. */
@@ -44,8 +44,8 @@ export function drawMap(
   aircraft: MapAircraft[],
   /** The scene's labels (createLabelLayer over scene.labels), kept across frames. */
   labels: LabelLayer,
-  /** The selected aircraft's callsign, highlighted. */
-  selected: string | null = null,
+  /** The selected aircraft, each with the color of its ring and frame (game/selection.ts). */
+  selected: ReadonlyMap<string, string> = new Map(),
   /** Gates to highlight: those the selected arrival can be given (sim.ts gatesFor). */
   highlightGates: ReadonlySet<string> = new Set(),
   /** Committed arrivals' ways out (sim.ts committedExits): keeping them clear is the player's job. */
@@ -161,7 +161,8 @@ export function drawMap(
 
   aircraft.forEach((ac, i) => {
     const block = blocks[i];
-    if (ac.callsign === selected) drawSelection(ctx, ac, view, block);
+    const selectionColor = selected.get(ac.callsign);
+    if (selectionColor !== undefined) drawSelection(ctx, ac, view, block, selectionColor);
     drawAircraft(ctx, ac, view);
     if (block) drawDataBlock(ctx, ac, block);
   });
@@ -174,15 +175,15 @@ export function aircraftBlocks(ctx: CanvasRenderingContext2D, aircraft: readonly
   return aircraft.map((ac) => dataBlockLayout(ac, view, width));
 }
 
-/** The selected aircraft (PLAN 1.13): a ring round its shape and a frame round its data block, under both. */
-function drawSelection(ctx: CanvasRenderingContext2D, ac: MapAircraft, view: Viewport, block: DataBlock | undefined): void {
+/** A selected aircraft (PLAN 1.13, P.2): a ring round its shape and a frame round its data block, under both, in its color. */
+function drawSelection(ctx: CanvasRenderingContext2D, ac: MapAircraft, view: Viewport, block: DataBlock | undefined, color: string): void {
   const [x, y] = worldToScreen(view, ac.nose);
   const k = aircraftScale(ac, view);
   const rad = ((ac.headingDeg ?? 0) * Math.PI) / 180;
   // The shape's middle: half its length back from the nose (the nose itself with no heading).
   const back = ac.headingDeg === null ? 0 : (ac.lengthM * k) / 2;
   const [cx, cy] = [x - Math.sin(rad) * back, y + Math.cos(rad) * back];
-  ctx.strokeStyle = SELECTED_COLOR;
+  ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(cx, cy, (Math.max(ac.lengthM, ac.wingspanM) * k) / 2 + 5, 0, 2 * Math.PI);

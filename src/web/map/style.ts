@@ -15,8 +15,18 @@ export const RUNWAY_USE_COLOR: Record<RunwayRole, string> = {
  */
 export const DELAYED_COLOR = '#ff5fd2';
 
-/** The selected aircraft's ring and data-block frame: white, apart from every role color. */
-export const SELECTED_COLOR = '#ffffff';
+/**
+ * The ring and data-block frame of each selected aircraft (PLAN P.2), in the order they are given
+ * out (game/selection.ts). The first is the lone selection's white. None is near a role color
+ * (blue #4aa3ff, green #4cd07d, magenta #ff5fd2), the closed-taxiway red or the taxiway-sign yellow.
+ */
+export const SELECTION_PALETTE: readonly string[] = [
+  '#ffffff', // white
+  '#ff9f1c', // orange
+  '#a78bfa', // violet
+  '#2ee6d6', // aqua
+  '#c8a27a', // tan
+];
 
 const ROLE_COLOR: Record<AircraftRole, string> = {
   departure: RUNWAY_USE_COLOR.departures,
