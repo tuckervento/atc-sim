@@ -6,8 +6,8 @@ import klgaOverrides from '../../../data/airports/KLGA.overrides.json' with { ty
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
-import { drainEvents } from '../../sim/sim.ts';
-import { advance, createSession, drawnAircraft, requestCrossing, startupLines, submit, type Session } from './session.ts';
+import { drainEvents, step, type SimEvent } from '../../sim/sim.ts';
+import { advance, createSession, drawnAircraft, requestCrossing, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -100,5 +100,51 @@ describe('a session', () => {
         { tick: 0, time: '0:00', kind: 'unable', callsign: 'XYZ1', text: 'No aircraft XYZ1' },
       ],
     });
+  });
+});
+
+describe('startAtFirstCall (P.8)', () => {
+  const kjfk = loadAirport(kjfkBase, kjfkOverrides);
+  const isFirstCall = (e: SimEvent) => e.type === 'check-in' || e.type === 'clear-of-runway';
+
+  /** The tick of the first call to ground, found on a plain session stepped one tick at a time. */
+  function firstCallTick(seed: number): number {
+    const { sim } = createSession(kjfk, { seed });
+    for (let i = 0; i < 30 * 60 * 8; i++) {
+      step(sim, 1);
+      if (drainEvents(sim).some(isFirstCall)) return sim.world.tick;
+    }
+    throw new Error(`seed ${seed}: no first call`);
+  }
+
+  function fakeRadio(heard: SimEvent[][]): SessionRadio {
+    return { transmission: () => {}, events: (events) => void heard.push([...events]), notUnderstood: () => {} };
+  }
+
+  it('opens KJFK seeds 1-10 at the tick of the first call: the log\'s last line, the radio\'s only event, previous and current the same', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const heard: SimEvent[][] = [];
+      const session = createSession(kjfk, { seed, startAtFirstCall: true, radio: fakeRadio(heard) });
+      expect(session.sim.world.tick, `seed ${seed}`).toBe(firstCallTick(seed));
+      expect(heard, `seed ${seed}`).toHaveLength(1);
+      expect(heard[0], `seed ${seed}`).toHaveLength(1);
+      expect(isFirstCall(heard[0]![0]!), `seed ${seed}`).toBe(true);
+      const last = session.openingLines.at(-1);
+      expect(last?.kind, `seed ${seed}`).toBe('pilot');
+      expect(last?.tick, `seed ${seed}`).toBe(session.sim.world.tick);
+      expect(session.previous, `seed ${seed}`).toEqual(session.current);
+    }
+  }, 60_000);
+
+  it('opens a second session on the same seed at the same tick, with the same opening lines', () => {
+    const a = createSession(kjfk, { seed: 5, startAtFirstCall: true });
+    const b = createSession(kjfk, { seed: 5, startAtFirstCall: true });
+    expect(b.sim.world.tick).toBe(a.sim.world.tick);
+    expect(b.openingLines).toEqual(a.openingLines);
+  });
+
+  it('throws, naming the seed, when no call comes within 30 sim minutes (KLGA has no traffic)', () => {
+    const klga = loadAirport(klgaBase, klgaOverrides);
+    expect(() => createSession(klga, { seed: 7, startAtFirstCall: true })).toThrow(/seed 7: no call to ground within 30 sim minutes/);
   });
 });

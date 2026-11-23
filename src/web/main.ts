@@ -62,7 +62,7 @@ async function start(): Promise<void> {
 
 function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   const radio = voice?.on ? voice.voice : null;
-  const session = createSession(airport, { seed, counters: scoreCounters(), ...(radio ? { radio: radio.radio } : {}) });
+  const session = createSession(airport, { seed, startAtFirstCall: true, counters: scoreCounters(), ...(radio ? { radio: radio.radio } : {}) });
   let selected: string | null = null;
 
   const mapBox = document.createElement('div');
@@ -85,6 +85,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), { onPick: select });
   panel.setSpeed(session.controls.speed);
   panel.appendLines(startupLines(session));
+  panel.appendLines(session.openingLines);
   if (voice !== null) panel.appendLines([infoLine(session, voice.on ? voice.voice.status : `Voice off: ${voice.reason}`)]);
   radio?.onProblem((message) => panel.appendLines([infoLine(session, `Voice: ${message}`)]));
   const talk = radio?.attach(session, (lines) => panel.appendLines(lines)) ?? null;

@@ -26,7 +26,20 @@ export interface SessionOptions {
   counters?: Counters;
   /** The radio (voice.ts, Phase 2 PLAN 2.5): hears every event. Default none: the game is silent. */
   radio?: SessionRadio;
+  /**
+   * Open the session at the first pilot call to ground (P.8): the sim runs unseen until the first
+   * `check-in` or `clear-of-runway`, and the session opens on that tick, its log lines in
+   * `openingLines` and only that call told to the radio. Default off. Throws if no call comes
+   * within FIRST_CALL_LIMIT_S sim seconds.
+   */
+  startAtFirstCall?: boolean;
 }
+
+/** How long `startAtFirstCall` looks for the first call, sim seconds. */
+export const FIRST_CALL_LIMIT_S = 30 * 60;
+
+/** The events that are a pilot's first, unprompted call to ground (as the soak harness counts first contact). */
+const FIRST_CALL_TYPES: ReadonlySet<string> = new Set(['check-in', 'clear-of-runway']);
 
 /** What the radio is told. */
 export interface SessionRadio {
@@ -64,6 +77,8 @@ export interface Session {
   /** Each spawned flight's terminal, for its label: the sim's view doesn't carry it. */
   readonly terminals: Map<string, string | null>;
   readonly departureEnds: string[];
+  /** The log lines for what happened before the session opened (`startAtFirstCall`), oldest first; the page shows them at the start. Empty otherwise. */
+  readonly openingLines: LogLine[];
 }
 
 export function createSession(airport: Airport, options: SessionOptions): Session {
@@ -124,13 +139,35 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     current: [],
     alpha: 0,
     terminals,
+    openingLines: [],
     departureEnds: (config?.runways ?? []).filter((r) => r.roles.includes('departures')).map((r) => r.end),
   };
-  session.current = snapshot(session);
-  session.previous = session.current;
   // The counters see the sim from the start, before its first events.
   session.counters.observe([], sim);
+  if (options.startAtFirstCall === true) {
+    const call = runToFirstCall(session);
+    session.radio?.events([call], sim);
+  }
+  session.current = snapshot(session);
+  session.previous = session.current;
   return session;
+}
+
+/**
+ * Steps the sim a tick at a time until a tick's events include the first call to ground, draining
+ * each tick's events into the log and counters as `drain` does (but not to the radio), the lines
+ * into `openingLines`. Returns the call. Throws if none comes within FIRST_CALL_LIMIT_S.
+ */
+function runToFirstCall(session: Session): SimEvent {
+  const limit = FIRST_CALL_LIMIT_S * TICK_HZ;
+  for (let i = 0; i < limit; i++) {
+    step(session.sim, 1);
+    const { events, lines } = drain(session);
+    session.openingLines.push(...lines);
+    const call = events.find((e) => FIRST_CALL_TYPES.has(e.type));
+    if (call) return call;
+  }
+  throw new Error(`seed ${session.seed}: no call to ground within ${FIRST_CALL_LIMIT_S / 60} sim minutes at ${session.airport.id}`);
 }
 
 /**
