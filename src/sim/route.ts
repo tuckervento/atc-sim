@@ -219,15 +219,17 @@ export function resolveRoute(index: AirportIndex, taxi: Taxi, start: RouteStart)
 }
 
 /**
- * The name of the stub taxiway at ramp handoff node `node`: the one name its named taxiway edges
- * carry. Null where `node` isn't a handoff's, or its taxiway edges carry none or several names
- * (KJFK's NA, where NA and N meet): no one stub to say it's on.
+ * The stub taxiway names at ramp handoff node `node`, for an aircraft that came in along `lane`:
+ * the one name its named taxiway edges carry. Empty where `node` isn't a handoff's. Where several
+ * names meet (KJFK's NA: NA and N), the lane's own name if it's one of them (Q, 2026-11-23: the
+ * taxiway the lane leads into), else all of them.
  */
-function rampStubName(index: AirportIndex, node: NodeId): string | null {
-  if (!index.airport.rampHandoffs.some((h) => h.node === node)) return null;
-  const names = new Set(edgesAt(index, node).flatMap((e) => (e.kind === 'taxiway' && e.name !== undefined ? [e.name] : [])));
-  const [only] = names;
-  return names.size === 1 && only !== undefined ? only : null;
+function rampStubNames(index: AirportIndex, node: NodeId, lane: Edge): string[] {
+  if (!index.airport.rampHandoffs.some((h) => h.node === node)) return [];
+  const names = [...new Set(edgesAt(index, node).flatMap((e) => (e.kind === 'taxiway' && e.name !== undefined ? [e.name] : [])))];
+  // Several names meet here (NA: NA and N): the one the lane is named for, the taxiway it leads
+  // into (lane N into N). An unnamed lane there leads into both, which fork 11° either side of it.
+  return lane.name !== undefined && names.includes(lane.name) ? [lane.name] : names;
 }
 
 /** The route, its start and destination checked, to the destination's way in `wayIn`. */
@@ -238,9 +240,10 @@ function resolveVia(index: AirportIndex, taxi: Taxi, start: RouteStart, arrived:
   // stub out of the ramp may carry it (TEST's lane 7 and stub 7). Runway edges carry no name.
   // At a ramp handoff, arrived along a lane, it's the entrance's stub taxiway (P.5): whatever the
   // lane is called (or if it's unnamed), "taxi 31L via A" leaves by the stub as "via VV A" does.
-  const stub = arrived?.kind === 'rampLane' ? rampStubName(index, start.node) : null;
-  const current = stub ?? (arrived && arrived.kind !== 'runway' ? (arrived.name ?? null) : null);
-  const ctx: Context = { index, via: taxi.via, wayIn, start: start.node, current };
+  const stubs = arrived?.kind === 'rampLane' ? rampStubNames(index, start.node, arrived) : [];
+  const [stub] = stubs;
+  const current = stubs.length === 1 && stub !== undefined ? stub : (arrived && arrived.kind !== 'runway' ? (arrived.name ?? null) : null);
+  const ctx: Context = { index, via: taxi.via, wayIn, start: start.node, current, also: stubs.length > 1 ? stubs : [] };
 
   if (first.taxiway === current && first.turn !== null) {
     return { type: 'unable', reason: `already on taxiway ${current}, so it can't turn ${first.turn} onto it` };
@@ -270,11 +273,59 @@ function checkRoute(index: AirportIndex, via: RouteItem[]): string | null {
   for (const { taxiway } of via) {
     if (previous === taxiway) return `taxiway ${taxiway} is named twice in a row`;
     if (previous !== null && meetingNodes(index, previous, taxiway).length === 0 && connectorStarts(index, previous, taxiway).length === 0) {
-      return `taxiways ${previous} and ${taxiway} don't meet`;
+      return dontMeet(index, previous, taxiway);
     }
     previous = taxiway;
   }
   return null;
+}
+
+/**
+ * How far along a third taxiway two taxiways that don't meet may be joined by it (m), for the
+ * refusal to name it. [Builder], from KJFK: F joins B and Z over 109 m, B joins V and U over 56 m,
+ * A joins U and VA over about 250 m; the next nearest joiner of a pair of those is 700 m or more.
+ */
+export const JOIN_MAX_M = 300;
+
+/**
+ * "Taxiways a and b don't meet", and, where exactly one other taxiway meets both within JOIN_MAX_M
+ * along itself, which one and what to say (Q, 2026-11-23: keep naming it, but say what joins them).
+ */
+function dontMeet(index: AirportIndex, a: string, b: string): string {
+  const plain = `taxiways ${a} and ${b} don't meet`;
+  const names = new Set(index.airport.edges.flatMap((e) => (e.kind === 'taxiway' && e.name !== undefined && !e.closed ? [e.name] : [])));
+  const joiners = [...names].filter((c) => c !== a && c !== b && alongBetween(index, c, a, b) <= JOIN_MAX_M);
+  const [only] = joiners;
+  return joiners.length === 1 && only !== undefined ? `${plain}: ${only} joins them (via ${a} ${only} ${b})` : plain;
+}
+
+/** The shortest run along taxiway `c` from a node it shares with `a` to one it shares with `b` (m); Infinity if none. */
+function alongBetween(index: AirportIndex, c: string, a: string, b: string): number {
+  const starts = meetingNodes(index, c, a);
+  const ends = new Set(meetingNodes(index, c, b));
+  if (starts.length === 0 || ends.size === 0) return Infinity;
+  const edges = index.airport.edges.filter((e) => e.kind === 'taxiway' && e.name === c && !e.closed);
+  const dist = new Map<NodeId, number>(starts.map((n) => [n, 0]));
+  const queue: NodeId[] = [...starts];
+  let best = Infinity;
+  while (queue.length > 0) {
+    queue.sort((x, y) => (dist.get(x) ?? 0) - (dist.get(y) ?? 0));
+    const at = queue.shift();
+    if (at === undefined) break;
+    const d = dist.get(at) ?? 0;
+    if (d > JOIN_MAX_M) break;
+    if (ends.has(at)) best = Math.min(best, d);
+    for (const e of edges) {
+      if (e.from !== at && e.to !== at) continue;
+      const to = otherEnd(e, at);
+      const nd = d + edgeLength(index, e);
+      if (nd < (dist.get(to) ?? Infinity)) {
+        dist.set(to, nd);
+        queue.push(to);
+      }
+    }
+  }
+  return best;
 }
 
 /** Why an aircraft on taxiway `a` didn't get to taxiway `b`. */
@@ -282,7 +333,7 @@ function notReachedReason(index: AirportIndex, a: string, b: string): string {
   const names = (nodes: NodeId[]) => [...new Set(nodes.map((n) => junctionName(index, n)))].join(', ');
   const meet = meetingNodes(index, a, b);
   const connectors = connectorStarts(index, a, b);
-  if (meet.length === 0 && connectors.length === 0) return `taxiways ${a} and ${b} don't meet`;
+  if (meet.length === 0 && connectors.length === 0) return dontMeet(index, a, b);
   const where = [
     meet.length > 0 ? `at ${names(meet)}` : null,
     connectors.length > 0 ? `through unnamed connectors from ${names(connectors)}` : null,
@@ -330,6 +381,8 @@ interface Context {
   start: NodeId;
   /** The name of the taxiway the aircraft starts on, if any. */
   current: string | null;
+  /** More taxiways the lead-out may follow: the stubs at an entrance where several names meet (NA). */
+  also: string[];
 }
 
 interface Step {
@@ -356,34 +409,50 @@ interface Failed {
  * unnamed taxiway edges (a pad's lead-out, a connector), and turns onto the first item at the
  * first node where that taxiway begins.
  */
-function leadOut(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId[]): Outcome {
+function leadOut(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId[], skipped: Skipped | null = null, checkHere = true): Outcome {
   const first = ctx.via[0];
   if (!first) throw new Error('route has no items');
-  if (waysOnto(ctx.index, node, arrived, used, first.taxiway).length > 0) return turnOnto(ctx, 0, node, arrived, used);
+  if (skipped !== null && skipped.m > LOOK_AHEAD_M) return skipped.failure;
+  if (checkHere && waysOnto(ctx.index, node, arrived, used, first.taxiway).length > 0) {
+    // As for a later item (`walkItem`): a first junction that can't take it (the turn said isn't
+    // there, or it leads nowhere) doesn't end the walk; another node within LOOK_AHEAD_M may, and
+    // one that gets there CLEARLY_SHORTER times quicker than a way that does is taken (Q, 2026-11-23).
+    const turned = turnOnto(ctx, 0, node, arrived, used);
+    if (turned.kind === 'done' && skipped === null) {
+      const onward = leadOut(ctx, node, arrived, used, { failure: failed(0, used, 'no later junction'), m: 0 }, false);
+      return onward.kind === 'done' && clearlyShorter(ctx.index, [turned, onward]) === onward ? onward : turned;
+    }
+    if (turned.kind !== 'failed') return turned;
+    skipped = lookOn(skipped, turned, 0, used);
+  }
   const forward = edgesAt(ctx.index, node).filter(
     (e) =>
       e.kind === 'taxiway' &&
-      (e.name === undefined || e.name === ctx.current) &&
+      (e.name === undefined || e.name === ctx.current || ctx.also.includes(e.name)) &&
       e.id !== arrived?.id &&
       !used.includes(e.id),
   );
   if (forward.length === 0) {
+    if (skipped !== null) return skipped.failure;
     const reason =
       ctx.current === null
         ? `taxiway ${first.taxiway} can't be reached from ${junctionName(ctx.index, ctx.start)}`
         : notReachedReason(ctx.index, ctx.current, first.taxiway);
     return failed(-1, used, reason);
   }
-  return choose(
+  return choose(ctx.index, 
     node,
     first.taxiway,
     forward.map((edge) => {
       const runway = runwayAt(ctx.index, otherEnd(edge, node));
+      if (runway !== null && skipped !== null) return [edge, skipped.failure];
       if (runway !== null) {
         const where = ctx.current === null ? `from ${junctionName(ctx.index, ctx.start)}` : `on ${ctx.current}`;
-        return [edge, failed(-1, used, `reaching ${first.taxiway} means crossing runway ${runway} ${where}, which the route doesn't name`)];
+        // Outranks the lead-out's other dead ends (a side branch walked further): the crossing is what's in the way.
+        const crossing = failed(-1, used, `reaching ${first.taxiway} means crossing runway ${runway} ${where}, which the route doesn't name`);
+        return [edge, { ...crossing, progress: crossing.progress + 500_000 }];
       }
-      return travel(ctx.index, node, edge, used, -1, (to, now) => leadOut(ctx, to, edge, now));
+      return travel(ctx.index, node, edge, used, -1, (to, now) => leadOut(ctx, to, edge, now, skipped && { ...skipped, m: skipped.m + edgeLength(ctx.index, edge) }));
     }),
   );
 }
@@ -453,7 +522,7 @@ function turnOntoWays(ctx: Context, j: number, node: NodeId, ways: Way[], used: 
     const first = (way.steps[0]?.edge ?? way.onto).id;
     groups.set(first, [...(groups.get(first) ?? []), way]);
   }
-  return choose(
+  return choose(ctx.index, 
     node,
     item.taxiway,
     [...groups.values()].map((group): [Edge, Outcome] => {
@@ -461,7 +530,7 @@ function turnOntoWays(ctx: Context, j: number, node: NodeId, ways: Way[], used: 
       if (!way) throw new Error('empty group of ways');
       const first = way.steps[0]?.edge ?? way.onto;
       if (group.length === 1) return [first, follow(way)];
-      return [first, choose(way.node, item.taxiway, group.map((w): [Edge, Outcome] => [w.onto, follow(w)]))];
+      return [first, choose(ctx.index, way.node, item.taxiway, group.map((w): [Edge, Outcome] => [w.onto, follow(w)]))];
     }),
   );
 }
@@ -624,11 +693,16 @@ function walkItem(
       // a turn was said that it can't give and another node of the junction can (2.13).
       if (waysOnto(ctx.index, node, arrived, used, next.taxiway).length > 0) {
         const turned = turnOnto(ctx, i + 1, node, arrived, used, fork);
-        const sided = next.turn === null || arrived === null ? [] : sidedWays(ctx.index, node, arrived, used, next.taxiway, fork);
-        const lookOn = sided.length > 0 && !sided.some((s) => s.side === next.turn);
-        if (!lookOn) return turned;
-        if (turned.kind !== 'failed') throw new Error(`a turn ${next.turn} onto ${next.taxiway} with no way that side didn't fail`);
-        skipped ??= { failure: turned, m: 0 };
+        // Not only a said turn it can't give: a junction that leads nowhere doesn't end the walk
+        // either, when another node within LOOK_AHEAD_M completes the route (Q, 2026-11-23).
+        if (turned.kind === 'done' && skipped === null) {
+          // It turns here; but when a later node within LOOK_AHEAD_M gets there at least
+          // CLEARLY_SHORTER times quicker (this node's way round the ring, say), that one (Q, 2026-11-23).
+          const onward = walkItem(ctx, i, node, arrived, used, false, closedWayIn, fork, { failure: failed(i + 1, used, 'no later junction'), m: 0 });
+          return onward.kind === 'done' && clearlyShorter(ctx.index, [turned, onward]) === onward ? onward : turned;
+        }
+        if (turned.kind !== 'failed') return turned;
+        skipped = lookOn(skipped, turned, i + 1, used);
       }
     } else {
       // A closed way in doesn't end the walk: another one may come further on.
@@ -648,7 +722,7 @@ function walkItem(
   // More than one way on along the same name: a fork (a Y onto another taxiway, say). The turn
   // off a branch onto the next item is then judged from here (`Fork`).
   const here = forward.length > 1 && arrived !== null ? { node, arrived } : fork;
-  const outcome = choose(
+  const outcome = choose(ctx.index, 
     node,
     item.taxiway,
     forward.map((edge) =>
@@ -687,22 +761,61 @@ interface Skipped {
 }
 
 /**
+ * The look-ahead after a junction `turned` couldn't take route item `j`. The failure it ends with,
+ * if no later node completes the route, is the first junction's own (a side that isn't there), or a
+ * later node's if that one did turn onto `j` and the route failed beyond it: that explains better.
+ */
+function lookOn(skipped: Skipped | null, turned: Failed, j: number, used: EdgeId[]): Skipped {
+  if (skipped === null) return { failure: turned, m: 0 };
+  const gotOnto = turned.progress > failed(j, used, '').progress;
+  return gotOnto && turned.progress > skipped.failure.progress ? { ...skipped, failure: turned } : skipped;
+}
+
+/**
  * How far past the first junction with the next item a said turn is looked for (m). [Builder],
  * from KJFK: the 24 said sides a first node hid lay 5–59 m on (investigations/2.10-voice-play.md).
  */
 export const LOOK_AHEAD_M = 60;
 
 /**
+ * When more than one way completes a route, the shortest is taken if every other is at least this
+ * many times longer (Q, 2026-11-23: "shortest, if clearly shorter"). Else the route is ambiguous.
+ * Lengths are of the part where the ways differ: the stretch they share at the end is dropped.
+ */
+export const CLEARLY_SHORTER = 3;
+
+/** The one outcome of `outcomes` (all complete) that's clearly shorter than every other (`CLEARLY_SHORTER`), if there is one. */
+function clearlyShorter(index: AirportIndex, outcomes: Outcome[]): Outcome | null {
+  const paths: { outcome: Outcome; edges: Edge[] }[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.kind !== 'done') return null; // ambiguous further on: nothing to measure
+    paths.push({ outcome, edges: outcome.steps.map((s) => s.edge) });
+  }
+  // Drop the edges every way ends with.
+  let common = 0;
+  while (paths.every((p) => p.edges.length > common) && paths.every((p) => p.edges[p.edges.length - 1 - common]?.id === paths[0]?.edges[paths[0].edges.length - 1 - common]?.id)) common++;
+  const lengths = paths.map((p) => ({ outcome: p.outcome, m: p.edges.slice(0, p.edges.length - common).reduce((sum, e) => sum + edgeLength(index, e), 0) }));
+  lengths.sort((a, b) => a.m - b.m);
+  const [shortest, ...rest] = lengths;
+  return shortest && rest.every((r) => r.m >= CLEARLY_SHORTER * shortest.m) ? shortest.outcome : null;
+}
+
+/**
  * Combines the ways on from a node. If exactly one completes the route, it's that one (which
- * may itself be ambiguous further on). If several do, the route is ambiguous here, the first
+ * may itself be ambiguous further on). If several do, the shortest if clearly so
+ * (`CLEARLY_SHORTER`), else the route is ambiguous here, the first
  * place the pilot would have to ask. If none does, the failure that got furthest (the first of
  * equals).
  */
-function choose(node: NodeId, taxiway: string, options: [Edge, Outcome][]): Outcome {
+function choose(index: AirportIndex, node: NodeId, taxiway: string, options: [Edge, Outcome][]): Outcome {
   const completing = options.filter(([, o]) => o.kind !== 'failed');
   const [only] = completing;
   if (only && completing.length === 1) return only[1];
-  if (completing.length > 1) return { kind: 'ambiguous', node, taxiway, edges: completing.map(([e]) => e.id) };
+  if (completing.length > 1) {
+    const shorter = clearlyShorter(index, completing.map(([, o]) => o));
+    if (shorter !== null) return shorter;
+    return { kind: 'ambiguous', node, taxiway, edges: completing.map(([e]) => e.id) };
+  }
   let best: Failed | null = null;
   for (const [, o] of options) {
     if (o.kind === 'failed' && (best === null || o.progress > best.progress)) best = o;
