@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-23 (2.15 done: a name before a turn stays in the route; 2.11 next)_
+_Last updated: 2026-11-23 (2.11 done: Q's voice run; Phase 2's PLAN is complete)_
 
 ## Snapshot
 
-14 of 15 tasks done (2.13–2.15 added by Q). Left: 2.11 (Q's voice run).
+**15 of 15 tasks done: Phase 2's PLAN is complete** (2.13–2.15 added by Q). Q's voice run (2.11) understood 20 of 20, with a release-to-answer median of 1.77 s (p95 8.30 s). Q: "that was enjoyable ... requirements have been met".
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -64,6 +64,24 @@ parallel wave").
 
 ## Completed
 
+- [x] 2.11 — Q's voice run — done 2026-11-23 (Q, by voice in Chrome, KJFK seed 5; log
+  `voice-logs/session-2026-11-23T16-09-55.621Z.jsonl`, with everything through 2.15 in).
+  - **Q's verdict:** "done, that was enjoyable. still some improvements that can be made, but
+    requirements have been met". The counters met the acceptance, per Q.
+  - **`voice-report`:**
+    - 20 transmissions, **20 understood**, all answered on the air, all terse
+    - **release to answer: median 1.77 s** (target 2.0 s: ok), **p95 8.30 s** (target 3.0 s:
+      over)
+    - speech-to-text 0.11 / 0.19 s, interpreter 1.17 / 1.92 s, voice first byte 0.16 / 0.19 s
+    - **spend $0.1887** over 8.8 min, $1.29/hr (soft cap $5)
+  - The p95 is three slow answers, n 1, 2 and 17, at 5.5, 9.0 and 8.3 s; the rest took 1.3–3.5
+    s. Not investigated: a wait behind other lines on the radio, or a pause. 2.11 reports latency,
+    it doesn't gate on it.
+  - **From the rows** (investigation, facts 15 and 16):
+    - "left" now comes through as "left", no "lima"
+    - bare names still merge where no comma comes back: "alpha Juliet" → `AJ`, and "papa papa
+      alpha" → `PA` with the P lost
+    - a pause or "then" fixed both
 - [x] 2.15 — A taxiway named just before "left on" / "right on" is its own route item — done
   2026-11-23 (me, inline, in the main checkout; added by Q from 2.14's Chrome check). Verified by me:
   - **The change:** one sentence in the terse prompt's ROUTE bullet (`src/voice/prompt.ts`), with
@@ -524,6 +542,10 @@ parallel wave").
 
 ## Deviations & Decisions
 
+- 2026-11-23 — **2.11: `docs/phase2-voice-test.md` was never written.** 2.11's scope asked for it
+  as the steps handed to Q. Q ran the test from what had been set up along the way: the server
+  and dev app, KJFK seed 5, the manual test's departure and arrival. Q judged the requirements
+  met. Recorded rather than written after the fact.
 - 2026-11-23 — **2.15 tunes the interpreter prompt, which Phase 2's Non-Goals exclude** ("beyond
   2.10's bounded try"). It's at Q's request. Only the terse prompt, the game's, changed; the json
   prompt behind `?interp=json` is as 2.10 measured it.
@@ -876,9 +898,10 @@ parallel wave").
 
 ## Next Up
 
-- **2.11 — Q's voice run** (needs 2.6 and 2.7, done). Q's two 2.10 sessions (KJFK seed 5) cover
-  most of it. What's left is the manual test's departure and arrival by voice, and Q's verdict
-  on how it sounds. It can run now: the refused turns are fixed (2.13).
+_Phase 2's PLAN is complete: every task, 2.1 through 2.15, is done. Nothing is queued here. A new
+plan, `docs/plans/playtest/PLAN.md`, appeared on 2026-11-23; it's untracked and not this session's.
+Picking it up, or anything else, is Q's call. The items below are what's open from Phase 2._
+
 - **Follow-ups from Q's play** (`investigations/2.10-voice-play.md`; not in PLAN, so each is Q's
   to add). In Q's order ("more navigational issues than conversational"):
   1. ~~The refused turns~~: done as 2.13 (U/B and A/VA; C/C1 stays, Q). The soak's zaps went
