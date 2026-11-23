@@ -35,7 +35,7 @@ export function checkStillHolding(sim: Sim): void {
 }
 
 /** The runway destination it's stopped at, ground's, where tower would take it if handed off; null if it isn't. */
-function departureHold(sim: Sim, ac: Aircraft): Extract<ReachedDestination, { kind: 'runway' }> | null {
+export function departureHold(sim: Sim, ac: Aircraft): Extract<ReachedDestination, { kind: 'runway' }> | null {
   if (ac.controller !== 'ground' || ac.motion !== 'taxi' || ac.v !== 0) return null;
   const clearance = ac.clearance;
   const destination = clearance?.path.destination;

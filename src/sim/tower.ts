@@ -122,6 +122,7 @@ import {
   type Aircraft,
   type CrossingApproval,
   type CrossingTarget,
+  type DepartureHold,
   type PlannedExit,
   type Sim,
   type TowerArrival,
@@ -480,23 +481,29 @@ function acceptDepartures(sim: Sim): void {
     if (!clearance || destination?.kind !== 'runway' || !sim.tower.ends.get(destination.runwayEnd)?.departures) continue;
     if (ac.s !== nodeAt(ac.track, clearance.pathOffset + clearance.path.nodes.length - 1)) continue;
     ac.controller = 'tower';
-    tower.departures.push({ callsign: ac.callsign, runwayEnd: destination.runwayEnd, acceptedTick: sim.world.tick, lineupAt: null, linedUpTick: null, airborneByTick: null });
+    tower.departures.push({ callsign: ac.callsign, runwayEnd: destination.runwayEnd, acceptedTick: sim.world.tick, lineupAt: null, linedUpTick: null, airborneByTick: null, hold: null });
     emit(sim, { type: 'tower-accepted', tick: sim.world.tick, callsign: ac.callsign, runwayEnd: destination.runwayEnd });
   }
 }
 
 function decideDepartures(sim: Sim): void {
-  const headsTaken = new Set<RunwayEndDesignator>();
+  // Each runway end's first waiting departure: the only one that may line up.
+  const heads = new Map<RunwayEndDesignator, string>();
   for (const d of [...sim.world.tower.departures]) {
     const ac = aircraftOf(sim, d.callsign);
     if (ac.status === 'lined-up') {
       startRoll(sim, ac, d);
       continue;
     }
-    if (d.lineupAt !== null || headsTaken.has(d.runwayEnd)) continue;
-    // The first waiting departure for its runway end is the only one that may line up.
-    headsTaken.add(d.runwayEnd);
+    if (d.lineupAt !== null) continue;
+    const head = heads.get(d.runwayEnd);
+    if (head !== undefined) {
+      d.hold = { kind: 'behind', callsign: head };
+      continue;
+    }
+    heads.set(d.runwayEnd, d.callsign);
     if (sim.world.tick >= d.acceptedTick + TOWER_BEAT_S * TICK_HZ) lineUp(sim, ac, d);
+    else d.hold = { kind: 'beat' };
   }
 }
 
@@ -519,7 +526,11 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
     ...rollingAhead(sim, d).filter((a) => centerlineAt(end, a) - a.lengthM >= lineupCenterlineAt),
     ...rollingOut(sim, d.runwayEnd).filter((a) => a.s - a.lengthM >= lineupCenterlineAt),
   ].map((a) => a.callsign);
-  if (departureBlocked(sim, ac, end, [...areas], 'line-up', passed) !== null) return;
+  const blocked = departureBlocked(sim, ac, end, [...areas], 'line-up', passed);
+  if (blocked !== null) {
+    d.hold = blocked;
+    return;
+  }
 
   const place = placeOf(ac.track, ac.s);
   if (place.kind !== 'node') throw new Error(`${ac.callsign}: a waiting departure isn't on a node`);
@@ -542,9 +553,13 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const airborneBy = Math.ceil(rollStart + (perf.liftoffMps / perf.accelMps2) * TICK_HZ);
   const clearBy = rollStart + thresholdClearFromS(end, perf, lineupCenterlineAt, 0) * TICK_HZ;
   for (const a of sim.world.tower.arrivals) {
-    if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, [...areas], rollStart, airborneBy, clearBy)) return;
+    if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, [...areas], rollStart, airborneBy, clearBy)) {
+      d.hold = { kind: 'arrival', callsign: a.callsign };
+      return;
+    }
   }
 
+  d.hold = null;
   Object.assign(ac, { track, s, clearance: null, crossings: [], holdPosition: false, motion: 'controller', status: 'lining-up', blockedBy: null });
   d.lineupAt = lineupAt;
   d.airborneByTick = airborneBy;
@@ -552,44 +567,59 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
 }
 
 /** Why a departure can't line up or roll now (its path passes the `areas`), or null. */
-function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, areas: RunwayId[], start: 'line-up' | 'roll', passed: readonly string[] = []): string | null {
+function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, areas: RunwayId[], start: 'line-up' | 'roll', passed: readonly string[] = []): DepartureHold | null {
   // `passed`: traffic ahead it may line up and wait behind (lineUp). Rolling, nothing is passed:
   // a departure ahead is in the way until airborne (3-9-6a), an arrival until clear (3-9-6b).
   const d = sim.world.tower.departures.find((x) => x.callsign === ac.callsign);
   const onRunway = groundAircraftOn(sim, end.runway, ac.callsign, passed);
-  if (onRunway) return `${onRunway} on the runway`;
+  if (onRunway) return { kind: 'runway-occupied', callsign: onRunway };
   const movement = activeMovements(sim).find((m) => m.callsign !== ac.callsign && !passed.includes(m.callsign) && dependent(end.runway, areas, m.runway, m.areas));
-  if (movement) return `${movement.callsign} on the runway`;
+  if (movement) return { kind: 'runway-occupied', callsign: movement.callsign };
   if (start === 'roll' && d) {
     // Airborne ahead: at least the Category III distance (7110.65 3-9-6a).
     const at = centerlineAt(end, ac);
     const close = departuresAhead(sim, d).find((a) => a.airborne && centerlineAt(end, a) - at < SAME_RUNWAY_CAT_III_M);
-    if (close) return `${close.callsign} too close ahead`;
+    if (close) return { kind: 'too-close-ahead', callsign: close.callsign };
   }
-  if (sim.world.tower.approvals.some((a) => a.areas.includes(end.runway))) return 'crossing approved';
+  if (sim.world.tower.approvals.some((a) => a.areas.includes(end.runway))) return { kind: 'crossing-approved' };
   // A held crossing and the departures take turns (1.14; Q, 2026-11-17): it goes before a
   // departure that hasn't started to line up once one has rolled on this runway since it was held,
   // and not before. Otherwise each could wait out the other: at JFK's peak, 31R's gaps are too few
   // for crossings that always come first or always come last. One already on the runway goes first.
   const lastRoll = sim.world.tower.rolls.find((r) => r.runway === end.runway)?.tick ?? -1;
-  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick)) return 'crossing waiting';
+  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick)) return { kind: 'crossing-waiting' };
   return null;
 }
 
 function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const end = setupOf(sim, d.runwayEnd);
-  if (d.linedUpTick === null || sim.world.tick < d.linedUpTick + ROLL_DELAY_S * TICK_HZ) return;
-  if (sim.world.tick < spacingTick(sim, end.runway, ac)) return;
+  if (d.linedUpTick === null || sim.world.tick < d.linedUpTick + ROLL_DELAY_S * TICK_HZ) {
+    d.hold = { kind: 'rolling' };
+    return;
+  }
+  const spacing = spacingTick(sim, end.runway, ac);
+  if (sim.world.tick < spacing) {
+    d.hold = { kind: 'spacing', untilTick: spacing };
+    return;
+  }
   const areas = movementAreas(sim, ac);
-  if (departureBlocked(sim, ac, end, areas, 'roll') !== null) return;
+  const blocked = departureBlocked(sim, ac, end, areas, 'roll');
+  if (blocked !== null) {
+    d.hold = blocked;
+    return;
+  }
   // Rolling now, it must leave each arrival its separation (departureFits, with no margin: from
   // here the roll is certain); if not, it waits (and that one goes around).
   const perf = takeoffOf(ac);
   const airborneTick = sim.world.tick + (perf.liftoffMps / perf.accelMps2) * TICK_HZ;
   const clearTick = sim.world.tick + thresholdClearS(end, ac) * TICK_HZ;
   for (const a of sim.world.tower.arrivals) {
-    if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, areas, sim.world.tick, airborneTick, clearTick, 0)) return;
+    if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, areas, sim.world.tick, airborneTick, clearTick, 0)) {
+      d.hold = { kind: 'arrival', callsign: a.callsign };
+      return;
+    }
   }
+  d.hold = null;
   ac.status = 'taking-off';
   const rolls = sim.world.tower.rolls.filter((r) => r.runway !== end.runway);
   sim.world.tower.rolls = [...rolls, { runway: end.runway, tick: sim.world.tick, type: ac.type }];
@@ -714,6 +744,7 @@ export function requestCrossing(sim: Sim, ac: Aircraft, runway: string | null): 
     tick: sim.world.tick,
     answerTick: sim.world.tick + TOWER_BEAT_S * TICK_HZ,
     held: false,
+    reason: null,
     target: crossingTarget(sim, ac, runway),
   });
 }
@@ -745,9 +776,13 @@ function answerRequests(sim: Sim): void {
       }
       emit(sim, { ...base, type: 'crossing-approved', runways, designators: designators(sim, runways), taxiway, holdShort });
       drop();
-    } else if (!request.held) {
-      request.held = true;
-      emit(sim, { ...base, type: 'crossing-held', runways, designators: designators(sim, runways), reason: blocked });
+    } else {
+      // Kept up to date while held, for the player's panel (waiting.ts); the call is made once.
+      request.reason = blocked;
+      if (!request.held) {
+        request.held = true;
+        emit(sim, { ...base, type: 'crossing-held', runways, designators: designators(sim, runways), reason: blocked });
+      }
     }
   }
 }
@@ -1100,7 +1135,7 @@ function centerlineAt(end: RunwayEndSetup, ac: Aircraft): number {
 }
 
 /** How the runways are said: the end in use in the configuration, else the first end. */
-function designators(sim: Sim, runways: RunwayId[]): string[] {
+export function designators(sim: Sim, runways: RunwayId[]): string[] {
   return runways.map((id) => {
     const inUse = [...sim.tower.ends.values()].find((e) => e.runway === id);
     return inUse?.end ?? sim.index.runways.get(id)?.ends[0].designator ?? id;

@@ -271,7 +271,34 @@ export interface TowerDeparture {
   linedUpTick: number | null;
   /** Tower's estimate, when it started lining up, of the tick it lifts off. */
   airborneByTick: number | null;
+  /**
+   * Why tower last left it waiting, to line up or to roll (tower.ts `decideDepartures`); null
+   * before tower has looked, or once it's moving. Only shown to the player (waiting.ts): nothing in
+   * the sim reads it.
+   */
+  hold: DepartureHold | null;
 }
+
+/** Why tower holds a departure at its line or lined up (waiting.ts). */
+export type DepartureHold =
+  /** Not the first in line for its runway end. */
+  | { kind: 'behind'; callsign: string }
+  /** Tower's beat after taking it. */
+  | { kind: 'beat' }
+  /** Another aircraft on (or moving on) the runway. */
+  | { kind: 'runway-occupied'; callsign: string }
+  /** A departure airborne ahead, too close yet (7110.65 3-9-6a). */
+  | { kind: 'too-close-ahead'; callsign: string }
+  /** A crossing tower approved over the runway, not yet done. */
+  | { kind: 'crossing-approved' }
+  /** A held crossing whose turn it is (the departures and crossings take turns). */
+  | { kind: 'crossing-waiting' }
+  /** Departure or wake spacing behind the last roll, until `untilTick`. */
+  | { kind: 'spacing'; untilTick: number }
+  /** An arrival on final it doesn't fit ahead of. */
+  | { kind: 'arrival'; callsign: string }
+  /** Lined up, in the pause before the roll. */
+  | { kind: 'rolling' };
 
 /** Where a crossing request is for: the hold line it's at, or will next stop at. */
 export interface CrossingTarget {
@@ -294,6 +321,8 @@ export interface CrossingRequestState {
   answerTick: number;
   /** Answered "hold": tower calls back when the crossing is clear. */
   held: boolean;
+  /** While held, why: tower's latest reason (`crossingBlocked`). Only shown to the player (waiting.ts). */
+  reason: string | null;
   /** Where it's for, or why tower will say unable. */
   target: CrossingTarget | { unable: string };
 }
@@ -437,6 +466,8 @@ export interface Aircraft {
    * null otherwise: it moves, is handed off, or isn't there (still-holding.ts).
    */
   awaitingHandoffSince: number | null;
+  /** The tick it last stopped; null while it moves (waiting.ts `trackStopped`). Only shown to the player. */
+  stoppedSince: number | null;
 }
 
 /** A taxi clearance and the path it resolved to. */

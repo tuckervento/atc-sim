@@ -44,6 +44,7 @@ import { checkRules, initialRulesState } from './rules.ts';
 import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts';
 import { dropMovement, initialReservations, updateReservations } from './reservations.ts';
 import { checkStillHolding } from './still-holding.ts';
+import { trackStopped } from './waiting.ts';
 import { occupancyOf } from './traffic.ts';
 import { runwayAreas, runwaysOccupied } from './occupancy.ts';
 import { createRng, nextInRange } from './rng.ts';
@@ -58,6 +59,8 @@ export { GRIDLOCK_S } from './rules.ts';
 export { PEAK_WINDOW_S, type Rates, type ScoreView } from './score.ts';
 export { TICK_HZ, TICK_S } from './movement.ts';
 export { canDepartFrom, gatesFor } from './ramp.ts';
+export { waitingOf, type Waiting, type WaitReason } from './waiting.ts';
+export type { DepartureHold } from './world.ts';
 export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions } from './ramp.ts';
 export type { ArrivalFlight, ArrivalStream, TowerOptions } from './tower.ts';
 export type { Advisories, AircraftStatus, Controller, CrossingClearance, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
@@ -194,6 +197,7 @@ export function addAircraft(sim: Sim, spec: AircraftSpec): void {
     runways: [],
     advisories,
     awaitingHandoffSince: null,
+    stoppedSince: null,
   };
   aircraft.runways = runwaysOccupied(sim.runwayAreas, aircraft);
   sim.world.aircraft.push(aircraft);
@@ -292,6 +296,7 @@ function advance(sim: Sim): void {
   rampMove(sim);
   updateRunways(sim);
   checkStillHolding(sim);
+  trackStopped(sim);
   const events = sim.events.slice(firstEvent);
   if (sim.world.session.state === 'running') recordScore(sim.world.score, events);
   checkRules(sim, events);
@@ -365,6 +370,8 @@ export interface AircraftView {
   wingspanM: number;
   role: Role;
   airline: string | null;
+  /** Its terminal: a departure's, or the one an arrival is bound for. null: none known. */
+  terminal: TerminalId | null;
   controller: Controller;
   /** On final or after takeoff (world.ts). */
   airborne: boolean;
@@ -465,6 +472,7 @@ function view(sim: Sim, ac: Aircraft): AircraftView {
     wingspanM: ac.wingspanM,
     role: ac.role,
     airline: ac.airline,
+    terminal: ac.terminal,
     controller: ac.controller,
     airborne: ac.airborne,
     final: finalOf(sim, ac),

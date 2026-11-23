@@ -1,0 +1,94 @@
+// What an aircraft is waiting on, and since when (playtest PLAN P.1): for the player's panel
+// (Q's note: "waiting for runway crossing permission, can't go forward, awaiting instructions,
+// awaiting gate assignment, awaiting takeoff slot").
+//
+// Read only. Everything here is derived from state the sim keeps anyway, plus three records kept
+// only for it, which nothing in the sim reads:
+// - `Aircraft.stoppedSince` (`trackStopped`, run after movement each tick): when it last stopped
+// - `TowerDeparture.hold`: why tower hasn't lined it up or rolled it, set where tower decides
+// - `CrossingRequestState.reason`: why tower holds a crossing, kept up to date while held
+//
+// An aircraft is waiting only while it's stopped: `v === 0`, or stopped for traffic (which may
+// creep up a little, movement.ts `statusOf`). `sinceTick` is when it stopped, the same for every
+// reason at that stop: a crossing requested, then held, is one wait.
+
+import type { HoldShortTarget } from './commands.ts';
+import type { RunwayEndDesignator, TerminalId } from '../airport/types.ts';
+import { departureHold } from './still-holding.ts';
+import { nextStop, nodeAt } from './stops.ts';
+import { designators } from './tower.ts';
+import type { Aircraft, DepartureHold, Sim } from './world.ts';
+
+/** What an aircraft is waiting on. In precedence order: the first that applies is the one. */
+export type WaitReason =
+  /** Told to hold position. */
+  | { kind: 'hold-position' }
+  /** Stopped for the aircraft ahead or at a junction (traffic.ts). */
+  | { kind: 'traffic'; behind: string }
+  /** At a runway hold line it has no crossing clearance for: no request, asked, or held by tower (with tower's reason). */
+  | { kind: 'crossing'; runways: string[]; state: 'not-requested' | 'requested' | 'held'; reason: string | null }
+  /** At one of its clearance's hold-shorts, until "continue". */
+  | { kind: 'hold-short'; target: HoldShortTarget }
+  /** Tower's, at its departure line or lined up, waiting to line up or roll. `hold`: tower's reason; null before tower has looked. */
+  | { kind: 'departure-queue'; runwayEnd: RunwayEndDesignator; hold: DepartureHold | null }
+  /** At a ramp entrance, handed to ramp, with no gate it can take. */
+  | { kind: 'gate'; terminal: TerminalId | null }
+  /** At its departure hold or ramp entrance, not yet handed to tower or ramp. */
+  | { kind: 'handoff'; facility: 'tower' | 'ramp' }
+  /** Ground's, with no clearance or at the end of one. */
+  | { kind: 'instructions' };
+
+export type Waiting = WaitReason & { sinceTick: number };
+
+/** What `callsign` is waiting on now, and since when; null while it moves or waits on nothing. Throws if there's no such aircraft. */
+export function waitingOf(sim: Sim, callsign: string): Waiting | null {
+  const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
+  if (!ac) throw new Error(`no aircraft ${callsign}`);
+  if (ac.stoppedSince === null) return null;
+  const reason = reasonOf(sim, ac);
+  return reason && { ...reason, sinceTick: ac.stoppedSince };
+}
+
+function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
+  if (ac.holdPosition) return { kind: 'hold-position' };
+  if (ac.status === 'stopped-for-traffic') {
+    if (ac.blockedBy === null) throw new Error(`${ac.callsign}: stopped for traffic, but blocked by no one`);
+    return { kind: 'traffic', behind: ac.blockedBy };
+  }
+  if (ac.status === 'holding-short') {
+    const stop = nextStop(sim.index, ac);
+    if (stop.kind === 'runway-hold') return crossingWait(sim, ac, stop.runways);
+    if (stop.kind === 'clearance-hold') return { kind: 'hold-short', target: stop.target };
+    throw new Error(`${ac.callsign}: holding short, but its next stop is ${stop.kind}`);
+  }
+  const departure = sim.world.tower.departures.find((d) => d.callsign === ac.callsign);
+  if (departure) return { kind: 'departure-queue', runwayEnd: departure.runwayEnd, hold: departure.hold };
+  if (sim.world.ramp.waiting.some((w) => w.callsign === ac.callsign)) return { kind: 'gate', terminal: ac.terminal };
+  if (ac.controller !== 'ground') return null;
+  if (departureHold(sim, ac) !== null && ac.advisories.handoff?.facility !== 'tower') return { kind: 'handoff', facility: 'tower' };
+  if (atRampEntrance(ac) && ac.advisories.handoff?.facility !== 'ramp') return { kind: 'handoff', facility: 'ramp' };
+  if (ac.status === 'idle' || ac.status === 'arrived') return { kind: 'instructions' };
+  return null;
+}
+
+function crossingWait(sim: Sim, ac: Aircraft, runways: Parameters<typeof designators>[1]): WaitReason {
+  const request = sim.world.tower.requests.find((r) => r.callsign === ac.callsign);
+  const state = request === undefined ? 'not-requested' : request.held ? 'held' : 'requested';
+  return { kind: 'crossing', runways: designators(sim, runways), state, reason: request?.held ? request.reason : null };
+}
+
+/** Ground's, stopped at the end of a taxi to a ramp entrance. */
+function atRampEntrance(ac: Aircraft): boolean {
+  const clearance = ac.clearance;
+  if (ac.motion !== 'taxi' || ac.v !== 0 || clearance?.path.destination.kind !== 'ramp') return false;
+  return ac.s === nodeAt(ac.track, clearance.pathOffset + clearance.path.nodes.length - 1);
+}
+
+/** After movement each tick: when each aircraft stopped, or null while it moves (`waitingOf`). */
+export function trackStopped(sim: Sim): void {
+  for (const ac of sim.world.aircraft) {
+    const stopped = ac.v === 0 || ac.status === 'stopped-for-traffic';
+    if (!stopped) ac.stoppedSince = null;
+    else ac.stoppedSince ??= sim.world.tick;
+  }
+}
