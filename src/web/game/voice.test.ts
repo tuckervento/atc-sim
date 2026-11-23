@@ -389,3 +389,99 @@ describe('say-again replays the audio already heard (2.12)', () => {
     ]);
   });
 });
+
+describe('no arrival call once already handed off (P.14)', () => {
+  const atHold: SimEvent = { type: 'arrived', tick: 300, callsign: 'DAL4', destination: { kind: 'runway', runwayEnd: '27', departureLine: 'line27', holdShort: 'hA9' } };
+  const atEntrance: SimEvent = { type: 'arrived', tick: 300, callsign: 'JBU11', destination: { kind: 'ramp', terminal: 'T1', rampHandoff: 'rh7' } };
+  const logOf = (event: SimEvent) =>
+    logEvents(initialLog(), [event], { tickHz: TICK_HZ, gateLabel: (id) => id, holdLine: () => ({ runways: ['27'], taxiway: 'A' }), entranceName: () => '7' }).lines.map((l) => l.text);
+
+  it("a departure handed to tower before its hold doesn't call holding short on the air; the log still has it", () => {
+    const v = scene();
+    v.type('DAL4 monitor tower');
+    v.wait(10);
+    const before = v.speaker.trace.length;
+    v.speaker.events([atHold], v.sim);
+    v.wait(15);
+    expect(v.speaker.trace.slice(before)).toEqual([]);
+    expect(v.sink.loaded).toHaveLength(before);
+    expect(logOf(atHold)).toHaveLength(1);
+  });
+
+  it('a departure not handed off calls holding short as today', () => {
+    const v = scene();
+    v.speaker.events([atHold], v.sim);
+    v.wait(15);
+    expect(v.aired()).toEqual([expect.stringMatching(/^\w+: Ground, Delta four, holding short (of )?two seven/)]);
+  });
+
+  it("an arrival handed to ramp before its entrance doesn't call on the air; the log still has it", () => {
+    const v = scene();
+    v.type('JBU11 contact ramp');
+    v.wait(10);
+    const before = v.speaker.trace.length;
+    v.speaker.events([atEntrance], v.sim);
+    v.wait(15);
+    expect(v.speaker.trace.slice(before)).toEqual([]);
+    expect(v.sink.loaded).toHaveLength(before);
+    expect(logOf(atEntrance)).toHaveLength(1);
+  });
+
+  it('an arrival not handed off calls at its ramp entrance as today', () => {
+    const v = scene();
+    v.speaker.events([atEntrance], v.sim);
+    v.wait(15);
+    expect(v.aired()).toEqual([expect.stringMatching(/^\w+: Ground, JetBlue eleven, at (the )?/)]);
+  });
+
+  it("a handoff to the other facility doesn't silence the call", () => {
+    const v = scene();
+    v.type('DAL4 monitor ramp');
+    v.wait(10);
+    const before = v.speaker.trace.length;
+    v.speaker.events([atHold], v.sim);
+    v.wait(15);
+    expect(v.speaker.trace.slice(before)).toHaveLength(1);
+  });
+});
+
+describe("calling a pilot drops their queued calls (P.16)", () => {
+  const holding = (callsign: string): SimEvent => ({ type: 'holding-short', tick: 300, callsign, node: 'aJ', holdShort: null, runways: [], target: { kind: 'taxiway', name: 'B' } });
+
+  it("a queued call from DAL4 is dropped when the player calls DAL4; the readback still airs, another flight's queued call stays, and the log is unchanged", () => {
+    const v = scene();
+    v.speaker.events([holding('JBU11')], v.sim); // airing
+    v.speaker.events([holding('DAL4'), holding('BAW2')], v.sim); // queued behind it
+    v.type('DAL4 hold');
+    v.wait(30);
+    expect(v.aired().map((t) => t.replace(/^\w+: /, ''))).toEqual([
+      'Ground, JetBlue eleven, holding short of Bravo.',
+      expect.stringMatching(/Delta four\.$/),
+      'Ground, Speedbird two, holding short of Bravo.',
+    ]);
+    // The log is the event log's business: it still shows the call.
+    const log = logEvents(initialLog(), [holding('DAL4')], { tickHz: TICK_HZ, gateLabel: (id) => id }).lines;
+    expect(log).toHaveLength(1);
+  });
+
+  it("a call from DAL4 already airing isn't cut when the player calls DAL4", () => {
+    const v = scene();
+    v.speaker.events([holding('DAL4')], v.sim); // airing at once
+    expect(v.speaker.trace).toHaveLength(1);
+    v.type('DAL4 hold');
+    v.wait(30);
+    expect(v.speaker.trace.map((t) => [t.text.startsWith('Ground, Delta four'), t.cut, t.end !== null])).toEqual([
+      [true, null, true],
+      [false, null, true],
+    ]);
+  });
+
+  it("a crossing request (T) is a call to the pilot too: DAL4's queued call is dropped", () => {
+    const v = scene();
+    v.speaker.events([holding('JBU11')], v.sim);
+    v.speaker.events([holding('DAL4')], v.sim);
+    v.type('DAL4 request-crossing');
+    v.wait(30);
+    expect(v.aired()).toHaveLength(1);
+  });
+});

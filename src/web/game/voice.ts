@@ -5,7 +5,8 @@
 // - Calls: a frame's events that eventLine gives a line for go on the air as they come: pilots'
 //   check-ins, clear-of-runway and holding-short calls. Tower never speaks: its crossing answers
 //   are text in the event log only (P.12).
-// - Answers: a typed command opens one reply, ahead of any call (radio.ts):
+// - Answers: a typed command opens one reply, ahead of any call (radio.ts), and drops the addressed
+//   flight's calls still waiting (P.16):
 //   - what applied is read back, followed by any unable or "left or right", as one line
 //   - say-again: the pilot repeats the last line they had on the air
 //   - "? say-again" (no callsign): whoever called last repeats their call; nothing if no one has
@@ -131,8 +132,16 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
     return line.callsign === null ? pick(rng, PILOT_VOICES) : pilotVoice(line.callsign);
   };
 
+  /** An arrival call from a flight already handed to the facility it's arriving at is log text only (P.14). */
+  const alreadyHandedOff = (event: SimEvent): boolean => {
+    if (event.type !== 'arrived') return false;
+    const facility = views.find((v) => v.callsign === event.callsign)?.advisories.handoff?.facility;
+    return (event.destination.kind === 'runway' && facility === 'tower') || (event.destination.kind === 'ramp' && facility === 'ramp');
+  };
+
   const speakCalls = (events: readonly SimEvent[]) => {
     for (const event of events) {
+      if (alreadyHandedOff(event)) continue;
       const line = eventLine(event, ctx);
       if (line === null) continue;
       calls.add(line);
@@ -182,6 +191,9 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
     },
     transmission(events, sim, given?: Reply) {
       look(sim);
+      // The player called these flights: their calls still waiting are moot (P.16). Before the
+      // batch's own calls and the readback go in. A crossing request has no answer, but names its flight.
+      for (const callsign of new Set(events.flatMap((e) => (e.callsign === null ? [] : [e.callsign])))) radio.dropQueued(callsign);
       const answer = events.filter((e) => ANSWER_TYPES.has(e.type));
       speakCalls(events.filter((e) => !ANSWER_TYPES.has(e.type)));
       if (answer.length === 0) {

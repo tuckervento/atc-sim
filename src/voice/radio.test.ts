@@ -216,4 +216,32 @@ describe('Radio', () => {
     expect(sink.plays().slice(-1)).toEqual([`${2000 + LINE_GAP_MS} play Hold position, Delta four.`]);
     expect(() => radio.keyUp()).toThrow('keyUp without keyDown');
   });
+
+  it("drops a speaker's queued calls (P.16): they never play, are released unplayed, and others' stay", () => {
+    const { clock, sink, radio } = setup();
+    radio.say(pilot('UAL1', 'Ground, United one, ready.'), GARY); // airing at once
+    radio.say(pilot('DAL4', 'Ground, Delta four, holding short.'), GARY);
+    radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
+    radio.say(pilot('DAL4', 'Ground, Delta four, clear.'), GARY);
+    radio.dropQueued('DAL4');
+    sink.finishAt(clock, 2000);
+    clock.advanceTo(2000 + LINE_GAP_MS);
+    sink.finishAt(clock, 4500);
+    clock.advanceTo(60000);
+    expect(sink.plays()).toEqual(['0 play Ground, United one, ready.', `${2000 + LINE_GAP_MS} play Ground, JetBlue eleven, ready.`]);
+    expect(sink.log.filter((l) => / release /.test(l))).toEqual(
+      expect.arrayContaining(['0 release Ground, Delta four, holding short.', '0 release Ground, Delta four, clear.']),
+    );
+  });
+
+  it("doesn't cut a call already airing when its speaker's queue is dropped", () => {
+    const { clock, sink, radio } = setup();
+    radio.say(pilot('DAL4', 'Ground, Delta four, holding short.'), GARY); // airing at once
+    radio.say(pilot('DAL4', 'Ground, Delta four, clear.'), GARY);
+    radio.dropQueued('DAL4');
+    expect(sink.playing).not.toBeNull();
+    sink.finishAt(clock, 2000);
+    clock.advanceTo(60000);
+    expect(sink.plays()).toEqual(['0 play Ground, Delta four, holding short.']);
+  });
 });
