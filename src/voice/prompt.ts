@@ -139,7 +139,7 @@ function idSaid(id: string): string {
 }
 
 /** Distinct names of the airport's edges of one kind, sorted. */
-function edgeNames(airport: Airport, kind: 'taxiway' | 'rampLane'): string[] {
+export function edgeNames(airport: Airport, kind: 'taxiway' | 'rampLane'): string[] {
   return [...new Set(airport.edges.flatMap((e) => (e.kind === kind && e.name !== undefined ? [e.name] : [])))].sort(byId);
 }
 

@@ -108,7 +108,10 @@ export class Transmitter {
     const terse = options.interp === 'terse';
     this.prompt = (terse ? terseStaticPrompt : staticPrompt)(options.session.airport);
     this.schema = terse ? null : TRANSMISSION_SCHEMA;
-    this.read = terse ? readTerse : readAnswer;
+    // Terse answers have their route names checked against the airport (P.9). JSON answers aren't:
+    // their schema leaves names free too, but the JSON path is the older one and isn't changed here.
+    const airport = options.session.airport;
+    this.read = terse ? (text, onFrequency) => readTerse(text, onFrequency, airport) : readAnswer;
     this.hints = sttHints(options.session.airport);
     // An answer that ends with no first sample: its audio never came out (the sink reported why).
     options.radio.onEvent((e) => {

@@ -14,8 +14,10 @@
 // the answer was JSON and named a flight on frequency, so that pilot asks to say again.
 // Otherwise it's null, and "station calling Ground" says it.
 
+import type { Airport } from '../airport/types.ts';
 import type { Destination, HoldShortTarget, Instruction, RouteItem, Transmission, TurnFix } from '../sim/commands.ts';
 import { KEYWORDS, parseTerse } from '../sim/terse.ts';
+import { checkRouteNames } from './route-names.ts';
 
 export type Interpretation =
   | { ok: true; command: Transmission; terse: string }
@@ -243,7 +245,7 @@ export function readAnswer(text: string, onFrequency: ReadonlySet<string>): Inte
  * through readAnswer's own checks, so it's held to exactly the JSON answer's rules. A line that
  * doesn't parse names its pilot when its first word is a flight on frequency.
  */
-export function readTerse(text: string, onFrequency: ReadonlySet<string>): Interpretation {
+export function readTerse(text: string, onFrequency: ReadonlySet<string>, airport?: Airport): Interpretation {
   const line = text.trim();
   if (line === '') return { ok: false, callsign: null, reason: 'no answer text' };
   const first = line.split(/\s/, 1)[0] ?? '';
@@ -252,7 +254,11 @@ export function readTerse(text: string, onFrequency: ReadonlySet<string>): Inter
   const parsed = parseTerse(line);
   if (!parsed.ok) return notUnderstood(`terse answer doesn't parse: ${parsed.error.message}`);
   if (parsed.command.type !== 'transmission') return notUnderstood(`terse answer is a ${parsed.command.type}, not a transmission`);
-  return readAnswer(JSON.stringify(parsed.command), onFrequency);
+  const read = readAnswer(JSON.stringify(parsed.command), onFrequency);
+  if (airport === undefined || !read.ok) return read;
+  const checked = checkRouteNames(airport, read.command);
+  if (!checked.ok) return notUnderstood(checked.reason);
+  return { ok: true, command: checked.command, terse: toTerse(checked.command) };
 }
 
 // ---- terse rendering ---------------------------------------------------------------------

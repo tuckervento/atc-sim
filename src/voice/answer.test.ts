@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
+import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
+import { loadAirport } from '../airport/load.ts';
 import { readAnswer, readTerse } from './answer.ts';
 
 const ON_FREQUENCY = new Set(['DLH405', 'DAL4']);
@@ -134,5 +137,28 @@ describe('readTerse (2.10)', () => {
 
   it('reads "? say-again" as the unknown station', () => {
     expect(readTerse('? say-again', ON_FREQUENCY)).toEqual({ ok: true, command: { type: 'transmission', callsign: null, instructions: [{ type: 'say-again' }] }, terse: '? say-again' });
+  });
+});
+
+describe('readTerse with the airport (P.9)', () => {
+  const kjfk = loadAirport(kjfkBase, kjfkOverrides);
+
+  it('splits a name run together that is no taxiway but is two that meet (2.10 fact 3: "bravo juliet" read as BJ)', () => {
+    expect(readTerse('DLH405 taxi 31L via L:BJ Z', ON_FREQUENCY, kjfk)).toMatchObject({ ok: true, terse: 'DLH405 taxi 31L via L:B J Z' });
+  });
+
+  it('splits "charlie charlie one" read as CC1 into C C1, in a correction too', () => {
+    expect(readTerse('DLH405 taxi 31L via A CC1', ON_FREQUENCY, kjfk)).toMatchObject({ ok: true, terse: 'DLH405 taxi 31L via A C C1' });
+    expect(readTerse('DLH405 neg via R:CC1', ON_FREQUENCY, kjfk)).toMatchObject({ ok: true, terse: 'DLH405 neg via R:C C1' });
+  });
+
+  it('refuses an invented name that splits no way, keeping the pilot when on frequency (QQ is "Q Q" only if a name could follow itself; ZX9 has no known parts)', () => {
+    expect(readTerse('DLH405 taxi 31L via A QQ B', ON_FREQUENCY, kjfk)).toEqual({ ok: false, callsign: 'DLH405', reason: 'no taxiway QQ at KJFK' });
+    // A pilot off frequency isn't named.
+    expect(readTerse('UAE202 taxi 31L via ZX9', ON_FREQUENCY, kjfk)).toEqual({ ok: false, callsign: null, reason: 'no taxiway ZX9 at KJFK' });
+  });
+
+  it('refuses a name that splits two ways (EEE is E EE or EE E at KJFK, both meeting)', () => {
+    expect(readTerse('DLH405 taxi 31L via EEE', ON_FREQUENCY, kjfk)).toEqual({ ok: false, callsign: 'DLH405', reason: 'no taxiway EEE at KJFK' });
   });
 });
