@@ -6,12 +6,26 @@
 // Where the audio comes from is injected (`source`): 2.5 points it at the voice server's
 // `speak`. A clip's audio is fetched when the radio queues it (`load`), kept while the line
 // waits its turn and if pause cuts it (it plays again from the start), and dropped on `release`.
+//
+// Lines already heard (2.12): a say-again's reply is the pilot's last line again, word for word,
+// in the same voice. So the finished audio of each line that played through without an error is
+// kept past `release`, one line per speaker and callsign (what a say-again repeats), for the
+// KEPT_LINES speakers heard most recently. A clip whose voice and text match a kept line exactly
+// plays that audio, with no request to the source. A line that failed, or was released before it
+// played through, isn't kept, so the next one like it is fetched as before.
 
 import type { AudioSink, Clip } from '../../voice/radio.ts';
 import { VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 
 /** Scheduling margin for a line's first chunk (the spike's LEAD_S). */
 const LEAD_S = 0.005;
+
+/**
+ * How many speakers' last lines are kept ([Builder], 2.12): at ~3 s of 24 kHz Float32 a line is
+ * ~290 KB, so ~4.6 MB at most. Meant to cover every flight on ground's frequency at once, with
+ * tower's lines; an estimate, not measured.
+ */
+export const KEPT_LINES = 16;
 
 /** The parts of an AudioContext the sink uses, so tests can pass a fake. */
 export interface AudioContextLike {
@@ -59,8 +73,24 @@ interface Entry {
   clip: Clip;
   chunks: Float32Array<ArrayBuffer>[];
   done: boolean;
+  /** The source ended with an error. */
+  failed: boolean;
+  /** It has played to its end at least once. */
+  playedThrough: boolean;
+  /** Its audio is a kept line's, not fetched. */
+  replayed: boolean;
   playing: Playing | null;
 }
+
+/** A line heard to its end, kept for its speaker. */
+interface Kept {
+  voice: string;
+  text: string;
+  chunks: readonly Float32Array<ArrayBuffer>[];
+}
+
+/** One kept line per speaker: tower's lines and a pilot's are kept apart. */
+const speakerKey = (clip: Clip) => `${clip.line.speaker} ${clip.line.callsign ?? ''}`;
 
 /** PCM16LE bytes as samples in [-1, 1). */
 function toFloat(pcm: Uint8Array): Float32Array<ArrayBuffer> {
@@ -87,9 +117,16 @@ export interface SinkOptions {
   onFirstSample?(clip: Clip, pageMs: number): void;
 }
 
+export interface WebAudioSink extends AudioSink {
+  /** Whether a loaded clip plays a kept line's audio (true) or fetched its own (false), for the trace. */
+  replayed(clipId: number): boolean;
+}
+
 /** `report`: a clip's audio failed. The line still ends, so the radio moves on, but it's said. */
-export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (clip: Clip, error: string) => void, options: SinkOptions = {}): AudioSink {
+export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (clip: Clip, error: string) => void, options: SinkOptions = {}): WebAudioSink {
   const entries = new Map<number, Entry>();
+  /** By speakerKey, least recently heard first. */
+  const kept = new Map<string, Kept>();
 
   const entry = (id: number): Entry => {
     const e = entries.get(id);
@@ -101,6 +138,7 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
     const p = e.playing;
     if (p === null || !e.done || p.scheduled < e.chunks.length || p.live > 0) return;
     e.playing = null;
+    e.playedThrough = true;
     p.ended();
   };
 
@@ -142,7 +180,12 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
 
   return {
     load(clip) {
-      const e: Entry = { clip, chunks: [], done: false, playing: null };
+      const heard = kept.get(speakerKey(clip));
+      if (heard !== undefined && heard.voice === clip.voice.name && heard.text === clip.line.text) {
+        entries.set(clip.id, { clip, chunks: [...heard.chunks], done: true, failed: false, playedThrough: false, replayed: true, playing: null });
+        return;
+      }
+      const e: Entry = { clip, chunks: [], done: false, failed: false, playedThrough: false, replayed: false, playing: null };
       entries.set(clip.id, e);
       source(
         clip,
@@ -153,7 +196,10 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
         },
         (error) => {
           if (entries.get(clip.id) !== e) return;
-          if (error !== null) report(clip, error);
+          if (error !== null) {
+            e.failed = true;
+            report(clip, error);
+          }
           e.done = true;
           finishIfDone(e);
         },
@@ -174,6 +220,17 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
       if (e === undefined) return;
       stop(e);
       entries.delete(id);
+      if (!e.playedThrough || e.failed) return;
+      const key = speakerKey(e.clip);
+      kept.delete(key); // re-set below, so it's the most recently heard
+      kept.set(key, { voice: e.clip.voice.name, text: e.clip.line.text, chunks: e.chunks });
+      for (const oldest of kept.keys()) {
+        if (kept.size <= KEPT_LINES) break;
+        kept.delete(oldest);
+      }
+    },
+    replayed(id) {
+      return entry(id).replayed;
     },
   };
 }

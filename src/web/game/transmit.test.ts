@@ -100,7 +100,7 @@ function setup() {
   const clock = new FakeClock();
   const sink = new FakeSink(clock);
   const radio = new Radio(sink, clock);
-  const speaker = createSpeaker({ airport: TEST, seed: 1, radio });
+  const speaker = createSpeaker({ airport: TEST, seed: 1, radio, replayed: () => false }); // the FakeSink fetches every clip
   const session = createSession(TEST, { seed: 1, radio: speaker });
   addAircraft(session.sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
   addAircraft(session.sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });

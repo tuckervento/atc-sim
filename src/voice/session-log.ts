@@ -5,7 +5,9 @@
 // - `session`: the connection opened (server)
 // - `request`: one paid call finished or failed, with its timings and cost (server)
 // - `transmission`: one spoken transmission, from what was heard to the answer's first sample (browser)
-// - `line`: one airing of a radio line (browser): a line cut by pause and replayed is two
+// - `line`: one airing of a radio line (browser): a line cut by pause and replayed is two. A line
+//   already heard, replayed from the browser's kept audio (2.12), is marked: it sent no speak
+//   request, so it has no request row and costs nothing
 // - `withheld`: a row that held an API key, not written (server)
 //
 // The browser's rows arrive as `log` messages and are checked field by field (parseLogRow), so
@@ -62,6 +64,8 @@ export interface LineRow {
   start: number;
   end: number | null;
   cut: number | null;
+  /** Its audio was a line already heard, kept in the browser (2.12), not a speak request. */
+  replayed: boolean;
 }
 
 /** The rows the browser sends. */
@@ -161,6 +165,7 @@ const lineRow = shape({
   start: num,
   end: orNull(num),
   cut: orNull(num),
+  replayed: bool,
 });
 
 /** A browser's row, checked field by field: throws naming the first field that's wrong. */

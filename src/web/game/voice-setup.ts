@@ -11,9 +11,10 @@
 //
 // Chrome keeps an AudioContext suspended until the page gets a click or a key, so audio starts on
 // the first one. Dev aids: `window.atcRadioTrace`, every line aired (and a `console.debug` per
-// line); `window.atcTransmitSpeech(text, voice)`, a controller transmission synthesized with one
-// of the server's voices and sent as if spoken into the mic, for checks without a microphone
-// (Phase 0's 0.6 method).
+// line), each marked replayed or fetched (2.12); `window.atcRadioSpeaks`, every speak request the
+// radio's lines sent, so a replayed line can be seen to send none; `window.atcTransmitSpeech(text,
+// voice)`, a controller transmission synthesized with one of the server's voices and sent as if
+// spoken into the mic, for checks without a microphone (Phase 0's 0.6 method).
 
 import type { Airport } from '../../airport/types.ts';
 import type { RadioLine } from '../../voice/lines.ts';
@@ -21,7 +22,7 @@ import { MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 import { Radio, type Clock } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
-import { webAudioSink } from './radio-audio.ts';
+import { webAudioSink, type PcmSource } from './radio-audio.ts';
 import type { Session, SessionRadio } from './session.ts';
 import { Transmitter } from './transmit.ts';
 import { createSpeaker, type TraceEntry } from './voice.ts';
@@ -38,6 +39,8 @@ declare global {
   interface Window {
     /** Dev only: every line the radio has aired. */
     atcRadioTrace?: readonly TraceEntry[];
+    /** Dev only: every speak request for a radio line, in order (atcTransmitSpeech's own aren't in it). */
+    atcRadioSpeaks?: ReadonlyArray<{ clip: number; voice: string; text: string }>;
     /** Dev only: `text` said in `voice` and sent as a transmission; resolves at the key's release. */
     atcTransmitSpeech?: (text: string, voice?: string) => Promise<void>;
   }
@@ -104,15 +107,21 @@ export async function startVoice(airport: Airport, seed: number): Promise<VoiceS
     clearTimer: (id) => window.clearTimeout(id as number),
   };
   let transmitter: Transmitter | null = null;
-  const sink = webAudioSink(audio, client.speak, (clip, error) => problem(`${clip.line.callsign ?? 'Radio'}: the line "${clip.line.text}" failed: ${error}`), {
+  const speaks: Array<{ clip: number; voice: string; text: string }> = [];
+  window.atcRadioSpeaks = speaks;
+  const speak: PcmSource = (clip, onPcm, onEnd) => {
+    speaks.push({ clip: clip.id, voice: clip.voice.name, text: clip.line.text });
+    client.speak(clip, onPcm, onEnd);
+  };
+  const sink = webAudioSink(audio, speak, (clip, error) => problem(`${clip.line.callsign ?? 'Radio'}: the line "${clip.line.text}" failed: ${error}`), {
     onFirstSample: (clip, pageMs) => transmitter?.firstSample(clip, pageMs),
   });
   const radio = new Radio(sink, clock);
   radio.onEvent((e) => console.debug(`radio ${e.type} ${Math.round(e.at)} ms ${e.clip.voice.name}: ${e.clip.line.text}`));
-  const speaker = createSpeaker({ airport, seed, radio });
+  const speaker = createSpeaker({ airport, seed, radio, replayed: (id) => sink.replayed(id) });
   window.atcRadioTrace = speaker.trace;
   // The session log (2.7): the server writes these with its own rows, one file per connection.
-  speaker.onAired((e) => client.log({ kind: 'line', clip: e.clip, speaker: e.speaker, callsign: e.callsign, voice: e.voice, text: e.text, start: e.start, end: e.end, cut: e.cut }));
+  speaker.onAired((e) => client.log({ kind: 'line', clip: e.clip, speaker: e.speaker, callsign: e.callsign, voice: e.voice, text: e.text, start: e.start, end: e.end, cut: e.cut, replayed: e.replayed }));
 
   return {
     on: true,

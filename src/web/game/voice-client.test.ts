@@ -159,7 +159,7 @@ describe('the voice client', () => {
     const client = await connecting;
     const problems: string[] = [];
     client.onProblem((m) => problems.push(m));
-    const row: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Gary', text: 'One.', start: 0, end: 900, cut: null };
+    const row: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Gary', text: 'One.', start: 0, end: 900, cut: null, replayed: false };
     client.log(row);
     expect(socket.sent).toEqual([{ type: 'log', row }]);
     socket.onclose?.({} as CloseEvent);

@@ -6,6 +6,7 @@ import { addAircraft, applyCommand, createSim, drainEvents, step, TICK_HZ, type 
 import { parseTerse } from '../../sim/terse.ts';
 import { Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
 import { TOWER_VOICE } from '../../voice/voice-assign.ts';
+import { webAudioSink, type AudioBufferLike, type AudioContextLike, type BufferSourceLike, type PcmSource, type WebAudioSink } from './radio-audio.ts';
 import { advance, createSession, type Session } from './session.ts';
 import { createSpeaker, type TraceEntry, type Speaker } from './voice.ts';
 
@@ -56,13 +57,73 @@ class FakeSink implements AudioSink {
   }
   stop(): void {}
   release(): void {}
+  /** It fetches every clip. */
+  replayed(_clipId: number): boolean {
+    return false;
+  }
 }
+
+/** A Web Audio context that keeps each node's samples, and finishes nodes when told (2.12). */
+class RecordingContext implements AudioContextLike {
+  readonly currentTime = 10;
+  readonly destination = {} as AudioNode;
+  readonly nodes: Array<BufferSourceLike & { samples: Float32Array; done: boolean }> = [];
+  createBuffer(_channels: number, length: number, sampleRate: number): AudioBufferLike & { samples: Float32Array } {
+    const buffer = {
+      duration: length / sampleRate,
+      samples: new Float32Array(0),
+      copyToChannel(source: Float32Array<ArrayBuffer>) {
+        buffer.samples = Float32Array.from(source);
+      },
+    };
+    return buffer;
+  }
+  createBufferSource(): BufferSourceLike {
+    const node = {
+      buffer: null as (AudioBufferLike & { samples?: Float32Array }) | null,
+      onended: null as ((ev: Event) => unknown) | null,
+      get samples() {
+        return node.buffer?.samples ?? new Float32Array(0);
+      },
+      done: false,
+      connect() {},
+      start() {},
+      stop() {},
+    };
+    this.nodes.push(node);
+    return node;
+  }
+  /** The browser plays every started node to its end. */
+  finishAll(): void {
+    for (const n of this.nodes.filter((x) => !x.done)) {
+      n.done = true;
+      n.onended?.(new Event('ended'));
+    }
+  }
+}
+
+/** A voice source the test feeds by hand, keeping every request. */
+function handSource() {
+  const requests: Array<{ clip: Clip; onPcm: (p: Uint8Array) => void; onEnd: (e: string | null) => void }> = [];
+  const source: PcmSource = (clip, onPcm, onEnd) => void requests.push({ clip, onPcm, onEnd });
+  return { source, requests };
+}
+
+/** PCM16LE whose samples differ, so a replay can be compared sample for sample. */
+function speech(samples: number, seed: number): Uint8Array {
+  const out = new Int16Array(samples);
+  for (let i = 0; i < samples; i++) out[i] = ((i * 37 + seed * 101) % 20000) - 10000;
+  return new Uint8Array(out.buffer);
+}
+
+/** Every sample the nodes played, in order. */
+const played = (nodes: ReadonlyArray<{ samples: Float32Array }>) => Float32Array.from(nodes.flatMap((n) => [...n.samples]));
 
 function voiced(seed: number): { session: Session; speaker: Speaker; sink: FakeSink; clock: FakeClock; radio: Radio } {
   const clock = new FakeClock();
   const sink = new FakeSink(clock, 2000);
   const radio = new Radio(sink, clock);
-  const speaker = createSpeaker({ airport: TEST, seed, radio });
+  const speaker = createSpeaker({ airport: TEST, seed, radio, replayed: (id) => sink.replayed(id) });
   const session = createSession(TEST, { seed, radio: speaker });
   return { session, speaker, sink, clock, radio };
 }
@@ -76,11 +137,13 @@ function run(v: { session: Session; clock: FakeClock }, simSeconds: number): voi
 }
 
 /** A bare TEST sim, no traffic: DAL4 and JBU11 on ground's frequency, BAW2 at a gate (ramp's). */
-function scene() {
+/** `audio`: the radio's sink instead of the FakeSink (whose `loaded` then stays empty). */
+function scene(audio?: WebAudioSink) {
   const clock = new FakeClock();
   const sink = new FakeSink(clock, 2000);
-  const radio = new Radio(sink, clock);
-  const speaker = createSpeaker({ airport: TEST, seed: 1, radio });
+  const radioSink = audio ?? sink;
+  const radio = new Radio(radioSink, clock);
+  const speaker = createSpeaker({ airport: TEST, seed: 1, radio, replayed: (id) => radioSink.replayed(id) });
   const sim = createSim(indexAirport(TEST), { seed: 1 });
   addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
   addAircraft(sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
@@ -217,5 +280,87 @@ describe('the sim speaks', () => {
       [1, v.speaker.trace[0]?.text, false, true],
     ]);
     expect(aired).toEqual(v.speaker.trace);
+  });
+});
+
+describe('say-again replays the audio already heard (2.12)', () => {
+  /** The TEST scene on a Web Audio sink with a fake context and a hand-fed source. */
+  function heard() {
+    const ctx = new RecordingContext();
+    const { source, requests } = handSource();
+    const sink = webAudioSink(ctx, source, (c, e) => {
+      throw new Error(`clip ${c.id} failed: ${e}`);
+    });
+    const v = scene(sink);
+    /** Streams the latest request's audio to its end, in two chunks, and plays it through. */
+    const answer = (seed: number) => {
+      const r = requests.at(-1);
+      if (r === undefined) throw new Error('no request to answer');
+      r.onPcm(speech(2400, seed));
+      r.onPcm(speech(1200, seed + 1));
+      r.onEnd(null);
+      ctx.finishAll();
+    };
+    return { ...v, ctx, requests, answer };
+  }
+
+  it('a say-again whose reply is the repeat alone plays the aired audio, sample for sample, and makes no request', () => {
+    const v = heard();
+    v.type('DAL4 taxi 27 via A');
+    v.answer(1);
+    const first = played(v.ctx.nodes);
+    expect(first.length).toBe(3600);
+    v.wait(1);
+    v.type('DAL4 say-again');
+    v.wait(1);
+    expect(v.requests.map((r) => r.clip.line.text)).toEqual([v.speaker.trace[0]?.text]);
+    const again = v.ctx.nodes.slice(2);
+    expect(again).toHaveLength(2);
+    expect(played(again)).toEqual(first);
+    v.ctx.finishAll();
+    v.wait(1);
+    expect(v.speaker.trace.map((t) => [t.text, t.voice, t.end !== null])).toEqual([
+      [v.speaker.trace[0]?.text, v.speaker.trace[0]?.voice, true],
+      [v.speaker.trace[0]?.text, v.speaker.trace[0]?.voice, true],
+    ]);
+  });
+
+  it('a readback that only ends with the repeat (say-again plus another instruction) fetches: its text differs', () => {
+    const v = heard();
+    v.type('DAL4 taxi 27 via A');
+    v.answer(1);
+    v.wait(1);
+    v.type('DAL4 hold, say-again');
+    const taxi = v.speaker.trace[0]?.text ?? '';
+    const texts = v.requests.map((r) => r.clip.line.text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toBe(taxi);
+    expect(texts[1]).toMatch(/^.*holding.*, Delta four\. /i);
+    expect(texts[1]?.endsWith(` ${taxi}`)).toBe(true);
+    v.answer(5);
+    v.wait(1);
+    expect(v.speaker.trace).toHaveLength(2);
+  });
+
+  it('the trace says whether each airing was replayed or fetched; a replay cut by pause is replayed both times', () => {
+    const v = heard();
+    v.type('DAL4 taxi 27 via A');
+    v.answer(1);
+    v.wait(1);
+    v.type('DAL4 say-again');
+    v.wait(1);
+    v.radio.pause();
+    v.radio.resume();
+    v.wait(1);
+    v.ctx.finishAll();
+    v.type('DAL4 hold');
+    v.wait(1);
+    v.answer(9);
+    expect(v.speaker.trace.map((t) => [t.clip, t.replayed, t.end !== null, t.cut !== null])).toEqual([
+      [1, false, true, false],
+      [2, true, false, true],
+      [2, true, true, false],
+      [3, false, true, false],
+    ]);
   });
 });
