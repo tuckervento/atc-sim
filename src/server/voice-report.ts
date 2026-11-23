@@ -4,7 +4,9 @@
 // - speech-to-text, the interpreter and the voices' first byte: the server's request rows (every
 //   successful request, so the voices include pilots' own calls, not just answers)
 // - end to end: the browser's transmission rows, release to the answer's first sample out (§6.3)
-// - spend: what the meter charged each request; the server's warm-up isn't in any session
+// - spend: what the meter charged each request; the server's warm-up isn't in any session. A line
+//   replayed from audio already heard (2.12) sent no request, so it's counted among the airings
+//   and nowhere else: no spend, no voice first byte
 // - $/hr: over the log's wall time, first row to last, pause included
 
 import type { LogRow, RequestRow } from '../voice/session-log.ts';
@@ -64,7 +66,9 @@ export function voiceReport(rows: readonly LogRow[], name: string): string {
   const lines = rows.filter((r) => r.kind === 'line');
   const pilot = lines.filter((l) => l.speaker === 'pilot').length;
   const cut = lines.filter((l) => l.cut !== null).length;
-  out.push(`Radio airings: ${lines.length} (pilot ${pilot}, tower ${lines.length - pilot}), ${cut} cut by pause.`, '');
+  // Logs from before 2.12 have no mark on their lines, and replayed none.
+  const replayed = lines.filter((l) => l.replayed === true).length;
+  out.push(`Radio airings: ${lines.length} (pilot ${pilot}, tower ${lines.length - pilot}), ${cut} cut by pause, ${replayed} replayed from audio already heard.`, '');
 
   const requests = rows.filter((r): r is RequestRow & { at: string } => r.kind === 'request');
   const ok = requests.filter((r) => 'timings' in r);

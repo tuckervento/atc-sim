@@ -55,7 +55,7 @@ const transmission: TransmissionRow = {
   interpreter: { ms: 1400, serverMs: 1200, newConnection: false, usd: 0.0001 },
   error: null,
 };
-const line: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Holding position, Delta four.', start: 2800, end: 4600, cut: null };
+const line: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Holding position, Delta four.', start: 2800, end: 4600, cut: null, replayed: false };
 
 /** Every way audio could hide in a row, for each line of a JSONL file; empty when there's none. */
 function audioIn(file: string): string[] {

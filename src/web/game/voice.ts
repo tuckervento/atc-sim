@@ -17,7 +17,8 @@
 // - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest
 //   neighbours on ground's frequency.
 // - The trace: every airing of a line, with its clock times, for the dev page to show; and, as
-//   each airing ends or is cut, for the session log (2.7).
+//   each airing ends or is cut, for the session log (2.7). Each says whether its audio was a line
+//   already heard, replayed by the sink (2.12, radio-audio.ts), or fetched.
 
 import type { Airport } from '../../airport/types.ts';
 import { isAircraftType, type AircraftTypeCode } from '../../sim/aircraft-types.ts';
@@ -46,6 +47,8 @@ export interface TraceEntry {
   start: number;
   end: number | null;
   cut: number | null;
+  /** Its audio was a line already heard, kept by the sink (2.12): no request, so no spend. */
+  replayed: boolean;
 }
 
 export interface Speaker extends SessionRadio {
@@ -59,8 +62,9 @@ export interface Speaker extends SessionRadio {
 /** The events applyCommand emits: a command's answer. Everything else comes from the sim's ticks. */
 export const ANSWER_TYPES: ReadonlySet<SimEvent['type']> = new Set(['command-applied', 'unable', 'ambiguous', 'not-on-frequency', 'unknown-callsign', 'say-again-callsign']);
 
-export function createSpeaker(options: { airport: Airport; seed: number; radio: Radio }): Speaker {
-  const { airport, seed, radio } = options;
+/** `replayed`: whether the radio's sink plays a loaded clip from a line already heard (WebAudioSink's). */
+export function createSpeaker(options: { airport: Airport; seed: number; radio: Radio; replayed: (clipId: number) => boolean }): Speaker {
+  const { airport, seed, radio, replayed } = options;
   const rng = seededRng(seed);
   const voices = new VoiceAssigner(seededRng(seed + 1));
   /** Aircraft types as last seen: a line can name a flight in the batch it left the sim. */
@@ -89,7 +93,7 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
   radio.onEvent((e) => {
     const { line, voice } = e.clip;
     if (e.type === 'start') {
-      trace.push({ clip: e.clip.id, speaker: line.speaker, callsign: line.callsign, voice: voice.name, text: line.text, start: e.at, end: null, cut: null });
+      trace.push({ clip: e.clip.id, speaker: line.speaker, callsign: line.callsign, voice: voice.name, text: line.text, start: e.at, end: null, cut: null, replayed: replayed(e.clip.id) });
       if (line.speaker === 'pilot' && line.callsign !== null) {
         lastLine.set(line.callsign, { line, voice });
         if (calls.has(line)) lastCall = { line, voice };

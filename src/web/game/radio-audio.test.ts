@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Clip } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
-import { webAudioSink, type AudioBufferLike, type AudioContextLike, type BufferSourceLike, type PcmSource } from './radio-audio.ts';
+import { KEPT_LINES, webAudioSink, type AudioBufferLike, type AudioContextLike, type BufferSourceLike, type PcmSource } from './radio-audio.ts';
 
 // A real AudioContext fits the sink's interface (checked by the typecheck, never run).
 export const fits: (ctx: AudioContext) => AudioContextLike = (ctx) => ctx;
@@ -51,8 +51,25 @@ function expectStarts(nodes: FakeNode[], times: number[]): void {
 /** A source the test feeds by hand. */
 function handSource() {
   const streams = new Map<number, { onPcm: (p: Uint8Array) => void; onEnd: (e: string | null) => void }>();
-  const source: PcmSource = (c, onPcm, onEnd) => streams.set(c.id, { onPcm, onEnd });
-  return { source, stream: (id: number) => streams.get(id) as { onPcm: (p: Uint8Array) => void; onEnd: (e: string | null) => void } };
+  /** Every clip asked of the source, in order. */
+  const requested: number[] = [];
+  const source: PcmSource = (c, onPcm, onEnd) => {
+    requested.push(c.id);
+    streams.set(c.id, { onPcm, onEnd });
+  };
+  return { source, requested, stream: (id: number) => streams.get(id) as { onPcm: (p: Uint8Array) => void; onEnd: (e: string | null) => void } };
+}
+
+/** Loads `c`, streams it to its end, plays it through and releases it, as the radio does a line that aired. */
+function hear(sink: ReturnType<typeof webAudioSink>, ctx: FakeContext, stream: ReturnType<typeof handSource>['stream'], c: Clip): void {
+  sink.load(c);
+  stream(c.id).onPcm(pcm(2400));
+  stream(c.id).onEnd(null);
+  let ended = 0;
+  sink.play(c.id, () => ended++);
+  for (const n of ctx.nodes) n.finish();
+  expect(ended).toBe(1);
+  sink.release(c.id);
 }
 
 describe('webAudioSink', () => {
@@ -140,5 +157,102 @@ describe('webAudioSink', () => {
     sink.play(1, () => {});
     expect(firsts).toEqual(['1 5005.000', '1 5005.000']);
   });
-});
 
+  describe('lines already heard (2.12)', () => {
+    it('the same text in another voice fetches', () => {
+      const ctx = new FakeContext();
+      const { source, requested, stream } = handSource();
+      const sink = webAudioSink(ctx, source, () => {});
+      hear(sink, ctx, stream, clip);
+      sink.load({ ...clip, id: 2, voice: voiceNamed('Rob') });
+      expect(requested).toEqual([1, 2]);
+      expect(sink.replayed(2)).toBe(false);
+    });
+
+    it("a line that failed, or was released before it played through, isn't reused", () => {
+      const ctx = new FakeContext();
+      const { source, requested, stream } = handSource();
+      const sink = webAudioSink(ctx, source, () => {});
+      // Failed after some audio: it still ends, and is released.
+      sink.load(clip);
+      stream(1).onPcm(pcm(2400));
+      stream(1).onEnd('voice: socket closed');
+      sink.play(1, () => {});
+      for (const n of ctx.nodes) n.finish();
+      sink.release(1);
+      sink.load({ ...clip, id: 2 });
+      expect(requested).toEqual([1, 2]);
+      // Released mid-stream.
+      stream(2).onPcm(pcm(2400));
+      sink.release(2);
+      sink.load({ ...clip, id: 3 });
+      expect(requested).toEqual([1, 2, 3]);
+      // Streamed to its end, but released before it played.
+      stream(3).onPcm(pcm(2400));
+      stream(3).onEnd(null);
+      sink.release(3);
+      sink.load({ ...clip, id: 4 });
+      expect(requested).toEqual([1, 2, 3, 4]);
+      expect(sink.replayed(4)).toBe(false);
+    });
+
+    it(`keeps one line per speaker, for the ${KEPT_LINES} speakers heard most recently`, () => {
+      const ctx = new FakeContext();
+      const { source, requested, stream } = handSource();
+      const sink = webAudioSink(ctx, source, () => {});
+      const said = (id: number, callsign: string, text: string): Clip => ({ id, line: { speaker: 'pilot', callsign, text }, voice: voiceNamed('Gary') });
+      // A newer line from the same speaker takes the older one's place.
+      hear(sink, ctx, stream, said(1, 'DAL4', 'One.'));
+      hear(sink, ctx, stream, said(2, 'DAL4', 'Two.'));
+      sink.load(said(3, 'DAL4', 'One.'));
+      expect(sink.replayed(3)).toBe(false);
+      sink.release(3);
+      // DAL4's "Two." and KEPT_LINES more speakers: DAL4's is the one dropped.
+      for (let k = 0; k < KEPT_LINES; k++) hear(sink, ctx, stream, said(10 + k, `N${k}`, `Line ${k}.`));
+      const before = requested.length;
+      sink.load(said(100, 'DAL4', 'Two.'));
+      sink.load(said(101, 'N0', 'Line 0.'));
+      expect(requested.slice(before)).toEqual([100]);
+      expect([sink.replayed(100), sink.replayed(101)]).toEqual([false, true]);
+    });
+
+    it('a replayed clip reports its first sample, and pause and resume behave as for a fetched clip', () => {
+      const ctx = new FakeContext();
+      Object.assign(ctx, { getOutputTimestamp: () => ({ contextTime: ctx.currentTime, performanceTime: ctx.currentTime * 1000 }) });
+      const { source, requested, stream } = handSource();
+      const firsts: string[] = [];
+      const sink = webAudioSink(ctx, source, () => {}, { onFirstSample: (c, ms) => firsts.push(`${c.id} ${ms.toFixed(3)}`) });
+      sink.load(clip);
+      stream(1).onPcm(pcm(2400));
+      stream(1).onPcm(pcm(2400));
+      stream(1).onEnd(null);
+      sink.play(1, () => {});
+      for (const n of ctx.nodes) n.finish();
+      sink.release(1);
+      const fetched = ctx.nodes.length;
+
+      const again: Clip = { ...clip, id: 2 };
+      sink.load(again);
+      expect(requested).toEqual([1]);
+      expect(sink.replayed(2)).toBe(true);
+      ctx.currentTime = 20;
+      let ended = 0;
+      sink.play(2, () => ended++);
+      expect(firsts).toEqual(['1 10005.000', '2 20005.000']);
+      expectStarts(ctx.nodes.slice(fetched), [20.005, 20.105]);
+      // Pause: every node stops at once, with no ended.
+      sink.stop(2);
+      expect(ctx.nodes.slice(fetched).map((n) => n.stopped)).toEqual([true, true]);
+      ctx.nodes[fetched]?.finish();
+      expect(ended).toBe(0);
+      // Resume: from its start, its first sample reported again, ended once.
+      ctx.currentTime = 50;
+      sink.play(2, () => ended++);
+      expect(firsts).toEqual(['1 10005.000', '2 20005.000', '2 50005.000']);
+      expectStarts(ctx.nodes.slice(fetched + 2), [50.005, 50.105]);
+      for (const n of ctx.nodes.slice(fetched + 2)) n.finish();
+      expect(ended).toBe(1);
+      expect(requested).toEqual([1]);
+    });
+  });
+});

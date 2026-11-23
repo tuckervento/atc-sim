@@ -23,7 +23,7 @@ const transmission: TransmissionRow = {
   error: null,
 };
 
-const line: LineRow = { kind: 'line', clip: 3, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 500, end: 3100, cut: null };
+const line: LineRow = { kind: 'line', clip: 3, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 500, end: 3100, cut: null, replayed: false };
 
 describe('parseLogRow', () => {
   it('accepts a transmission row and a line row, deep-equal', () => {
@@ -42,5 +42,13 @@ describe('parseLogRow', () => {
     expect(() => parseLogRow({ ...transmission, stt: { ...transmission.stt, samples: [1, 2] } })).toThrow(/samples/);
     expect(() => parseLogRow({ ...transmission, answer: [{ event: 'unable', text: 7 }] })).toThrow(/answer/);
     expect(() => parseLogRow([line])).toThrow(/object/);
+  });
+
+  it("carries a line's replayed mark (2.12): a line already heard, with no request; a line row without one, or not true or false, is refused", () => {
+    const replayed: LineRow = { ...line, clip: 4, start: 4000, end: 6600, replayed: true };
+    expect(parseLogRow(copy(replayed))).toEqual(replayed);
+    const { replayed: _replayed, ...unmarked } = line;
+    expect(() => parseLogRow(unmarked)).toThrow('row.replayed is missing');
+    expect(() => parseLogRow({ ...line, replayed: 'yes' })).toThrow('row.replayed must be true or false');
   });
 });
