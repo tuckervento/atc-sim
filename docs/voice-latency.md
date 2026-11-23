@@ -154,3 +154,25 @@ Nova-3 now runs with `punctuate=true`, so a pause can come back as a comma (Q's 
   - Read as `ANA7953 taxi ramp via C1 U1 L:A R:VA`: U was dropped, and the sim refused it.
   - The C1/U1 merge is gone, but U1 followed by U is a new problem, under investigation.
 
+## A name before a turn (2.15, Q 2026-11-23)
+
+After 2.14, Nova-3 still sometimes leaves out the comma before a turn. "…Uniform one, uniform
+left on alpha…" was read as `C1 U1 L:A R:VA`, with U dropped. The terse prompt's ROUTE bullet
+now says a taxiway named just before "left on" / "right on" is its own route item, with an
+invented example ("via Sierra left on Mike, Quebec" is via S L:M Q).
+
+| | 2.14 (punctuation) | 2.15 (punctuation and the rule) |
+|---|---|---|
+| Interpreter alone, the as-heard transcript, 3 calls | 0 of 3 | **3 of 3** |
+| Regression, exact | 28 of 33 | **29 of 33** |
+| Regression, turns | 7/8 (line 10's slid) | **8/8** |
+| Route taxiways | 15/15 | 13/15 (22's unparseable answer, 29) |
+| Speech-to-text / interpreter median | 113 / 976 ms | 123 / 966 ms |
+| Spend | $0.0364 | $0.0361 + $0.0008 |
+
+- **The misses:**
+  - 19 (drops `at KE`) and 23 (`monitor ramp` from "let me know…") repeat.
+  - 22's answer didn't parse (`hs?`).
+  - 29 dropped `via A J` this time; the 2.14 run got it.
+- None of them is a name before a turn.
+

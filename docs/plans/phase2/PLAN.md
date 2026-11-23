@@ -403,6 +403,21 @@ they do today.
     - One Chrome check: a list of taxiway names with no "then" between them.
     - Q decides from the numbers.
 
+- [ ] **2.15 — A taxiway named just before "left on" / "right on" is its own route item**
+  (added by Q 2026-11-23, from 2.14's Chrome check: `investigations/2.10-voice-play.md`, fact 14)
+  - Scope: `src/voice/prompt.ts`, the terse rules only.
+    - **The problem:** Nova-3 can leave out the comma before a turn ("uniform left on alpha"),
+      and the interpreter then drops the taxiway before it.
+    - **The fix:** one sentence in the ROUTE bullet, with an invented example ("via Sierra left
+      on Mike, Quebec" is via S L:M Q).
+    - **Prompt tuning, a deviation from the Non-Goals,** at Q's request. The json prompt
+      (`?interp=json`) is unchanged.
+  - Depends on: 2.14
+  - Acceptance:
+    - `prompt.test.ts` pins the rule, failing before and passing after.
+    - The interpreter-only probe on the as-heard transcript goes from 0 of 3 to 3 of 3.
+    - One regression run scores at least 28 of 33 (2.14's run).
+
 ## Parallelizable Tracks
 
 - 2.1, 2.2 and 2.4 have no dependencies and touch separate folders, so they can run at once,

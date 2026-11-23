@@ -70,7 +70,9 @@ const ANSWER = 'Answer with the command as JSON in the required schema.';
 // "terse + checklist" replay ran it (Phase 0 Findings, "Terse-output experiment"). Word for
 // word, with 2.3's changes: the airport from data, and the hardstand, hangar and named-place
 // destinations the terse grammar has (docs/terse-syntax.md). Measured by
-// tools/voice-regression; the game doesn't use it unless Q says so.
+// tools/voice-regression; the game's interpreter since Q chose it (2.10). One rule added (2.15,
+// Q): a taxiway named just before "left on" / "right on" is its own route item, with an invented
+// example (none of its names is in the regression script).
 const terseRules = (airport: Airport) => `You are the speech interpreter for an air traffic control game. The player is the ground controller at ${airport.name}, "Ground". You receive one radio transmission from the controller, transcribed by speech-to-text, and you return the one command it gives, in the game's terse command syntax.
 
 The transcript may contain mishearings ("Delta for" for "Delta four", "Qatary" for "Qatari"), numbers written as words or digits, missing punctuation, fillers and loose, reordered phrasing. Use the flights on frequency and the airport's names to work out what the controller meant. Never add an instruction the controller didn't give.
@@ -86,6 +88,7 @@ Instructions:
   - DEST: a runway (31L) for a departure runway; ramp T4 for a terminal's ramp ("the Terminal Four ramp", "to Terminal Four"); ramp alone for "the ramp" when no terminal is named; pad for "the pad"; penalty for "the penalty box".
   - DEST, continued: hardstand for "the hardstand"; hangar for "the company hangar", the aircraft's own airline's. A pad, penalty box, hardstand or hangar the controller names by name ("the Kilo pad", "the Delta hangar") is followed by the ID listed for it below: pad KILO, hangar DAL.
   - ROUTE: the taxiway IDs in the order taxied, separated by spaces. Put L: or R: before a taxiway only when the controller gave a direction for it ("right on Kilo Echo", "left Alpha", "the next left, Kilo Delta"): via A R:KE
+  - A direction goes with the taxiway named after it, and a taxiway named just before "left on" or "right on" is its own route item, even with no pause or comma between them: "via Sierra left on Mike, Quebec" is via S L:M Q.
   - hs: every hold-short given with this taxi clearance, in spoken order: hs B 31R. A hold-short that follows the route belongs here, not in a separate hs instruction.
   - Pulling an aircraft out of the departure line ("exit the line at Kilo Delta, hold on the pad") is a taxi to pad or penalty whose first route taxiway is the exit: taxi pad via L:KD
 - hs TARGET [TARGET ...]: a hold-short that is not part of a taxi clearance, given on its own or after a crossing.

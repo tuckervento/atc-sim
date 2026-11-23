@@ -74,6 +74,10 @@ describe.each(Object.keys(AIRPORTS))('terseStaticPrompt at %s (2.10)', (id) => {
     expect(prompt).not.toContain('{"type": "transmission"');
   });
 
+  it('keeps a taxiway named just before "left on" / "right on" in the route (2.15), with an invented example', () => {
+    expect(prompt).toContain('a taxiway named just before "left on" or "right on" is its own route item, even with no pause or comma between them: "via Sierra left on Mike, Quebec" is via S L:M Q.');
+  });
+
   it('has every destination the terse grammar has, hardstand and hangar included', () => {
     for (const word of ['ramp T4', 'pad', 'penalty', 'hardstand', 'hangar']) expect(prompt).toContain(word);
   });

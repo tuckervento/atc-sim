@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-23 (2.14 done: Nova-3 punctuation; testing the dropped U next)_
+_Last updated: 2026-11-23 (2.15 done: a name before a turn stays in the route; 2.11 next)_
 
 ## Snapshot
 
-13 of 14 tasks done (2.13 and 2.14 added by Q). Left: 2.11 (Q's voice run).
+14 of 15 tasks done (2.13–2.15 added by Q). Left: 2.11 (Q's voice run).
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -50,6 +50,9 @@ _Last updated: 2026-11-23 (2.14 done: Nova-3 punctuation; testing the dropped U 
   instead of being refused at a fillet that only goes right. 24 such turns at KJFK.
 - **Nova-3 punctuates** (2.14): a pause between taxiway names can come back as a comma. Route
   taxiways on the regression set went from 13/15 to 15/15.
+- **A name before a turn stays in the route** (2.15): with no comma before "left on", the
+  interpreter used to drop the taxiway before it. A terse prompt rule fixes that: 3 of 3 alone,
+  and 29 of 33 with turns 8/8 on the regression set.
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
@@ -61,6 +64,18 @@ parallel wave").
 
 ## Completed
 
+- [x] 2.15 — A taxiway named just before "left on" / "right on" is its own route item — done
+  2026-11-23 (me, inline, in the main checkout; added by Q from 2.14's Chrome check). Verified by me:
+  - **The change:** one sentence in the terse prompt's ROUTE bullet (`src/voice/prompt.ts`), with
+    an invented example: Sierra, Mike and Quebec aren't in the regression script.
+    `prompt.test.ts` pins it, red first at KJFK and TEST.
+  - `npm run typecheck` exit 0; `npm test` **770 of 770**.
+  - **The interpreter alone** (`turns/interp-u.ts`, KJFK seed 5's context at 6:25): the
+    as-heard "Uniform one, uniform left on alpha" scores **3 of 3**, from 0 of 3. With a comma or
+    "then" it stays at 3 of 3. Spend $0.0008.
+  - **Regression, terse:** **29 of 33** exact (2.14: 28), turns **8/8** (line 10 fixed), 32
+    valid. Spend $0.0361. The misses: 19 and 23 repeat; 22 didn't parse (`hs?`); 29 dropped
+    `via A J`.
 - [x] 2.14 — Nova-3 punctuation — done 2026-11-23 (me, inline, in the main checkout; added by Q
   from the play in `investigations/2.10-voice-play.md`). **Q kept it.** Verified by me:
   - **The change:** `src/server/deepgram.ts` asks Nova-3 for `punctuate=true`.
@@ -509,6 +524,9 @@ parallel wave").
 
 ## Deviations & Decisions
 
+- 2026-11-23 — **2.15 tunes the interpreter prompt, which Phase 2's Non-Goals exclude** ("beyond
+  2.10's bounded try"). It's at Q's request. Only the terse prompt, the game's, changed; the json
+  prompt behind `?interp=json` is as 2.10 measured it.
 - 2026-11-23 — **2.14 tunes speech-to-text, which Phase 2's Non-Goals exclude** ("beyond 2.10's
   bounded try"). It's at Q's request. The run came in at 28 of 33, below the 29 I'd set as the
   bar, and Q kept it for the route taxiways (15/15).
@@ -865,9 +883,10 @@ parallel wave").
   to add). In Q's order ("more navigational issues than conversational"):
   1. ~~The refused turns~~: done as 2.13 (U/B and A/VA; C/C1 stays, Q). The soak's zaps went
      from 15 to 18 with it, unclassified.
-  2. ~~Nova-3 punctuation~~: done as 2.14. **Next:** "Uniform one, uniform" lost its U
-     (investigation, fact 14). An interpreter-only test of the transcript, as heard, with a
-     comma and with "then", is about $0.003 (Q's go-ahead, 2026-11-23).
+  2. ~~Nova-3 punctuation~~: done as 2.14. "Uniform one, uniform" lost its U because Nova-3 left
+     out one comma, before "left on alpha": the interpreter alone got 0 of 3 as heard, 3 of 3
+     with that comma and 3 of 3 with "then" ($0.0005; investigation, fact 14). Q's own voice
+     will show how often Nova-3 leaves it out. Q chose the prompt rule: done as 2.15.
   3. **Checking route names against the airport before applying them:** split a merged name
      (`CC1` to `C C1`), or answer "say again".
   4. **"Station calling Ground, say again"** for a transmission that names no flight, never a
