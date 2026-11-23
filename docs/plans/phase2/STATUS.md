@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.7 done; 2.8 next)_
+_Last updated: 2026-11-22 (the parallel wave: 2.8, 2.9 and 2.12 done; 2.10 next)_
 
 ## Snapshot
 
-7 of 12 tasks done.
+10 of 12 tasks done. Left: 2.10 (the latency try, needs 2.9: done) and 2.11 (Q's voice run).
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -31,15 +31,74 @@ _Last updated: 2026-11-22 (2.7 done; 2.8 next)_
   connection to `voice-logs/` (gitignored): the browser's rows for each transmission and each
   airing, and the server's for each paid request with its cost. `npm run voice-report -- <file>`
   prints median and p95 per stage and end to end against §6.3, the counts, the spend and its $/hr.
+- **"Still holding short"** (2.8): a departure left at its departure hold with no handoff to
+  tower calls after 30 s, once per stop (`src/sim/still-holding.ts`), with a log line and a pilot
+  line. Only an event: tower-capacity counts are unchanged.
+- **The voice regression tool** (2.9): `npm run voice-regression -- --audio <dir>` replays
+  Phase 0's 34 recordings through Nova-3 and gpt-6-luna. First run: **28 of 33 exact** (Phase 0:
+  31), exactly at the bar of 3 lines, $0.0378; interpreter median 1303 ms, p95 2217 ms.
+- **Say-again replays the audio already heard** (2.12): the browser keeps each speaker's last
+  line that played through, and a say-again that repeats it plays it again with no speak request;
+  the trace and the log mark it replayed. Checked in Chrome at KJFK seed 5.
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
-stay at the root. Next: 2.8, "still holding short" (2.9 and 2.12 can also start; 2.11 can run now, best after 2.8 and 2.10). Open for Q: 16 airline radio names not yet
-confirmed (Deviations, "2.2: radio names"); 2.2's readbacks spell word-named lanes letter by
-letter (Deviations, "2.3: found in 2.2").
+stay at the root. Next: 2.10, the bounded latency try (2.11 can run now, best after 2.10). Open
+for Q: 18 airline radio names not yet confirmed (Deviations, "2.2: radio names", and 2.9's RPA
+and UAL); 2.2's readbacks spell word-named lanes letter by letter (Deviations, "2.3: found in
+2.2"); 2.9's four extra fixture type changes and 2.12's end-to-end question (Deviations, "The
+parallel wave").
 
 ## Completed
 
+- [x] 2.12 — Say-again replays the audio already heard — done 2026-11-22 (a subagent in its own
+  worktree, commit a183b33; merged de9519e). Verified:
+  - By the agent: each test red first, or failing under a deliberate break, then restored. The
+    five acceptance cases (`radio-audio.test.ts`, `voice.test.ts`), the cap of 16 speakers, the
+    trace's mark, `parseLogRow`'s mark and the report's count. 49 of 49 in the 8 files touched;
+    typecheck exit 0.
+  - By me, on merged main: `npm test` **744 of 744** (96 files, 70.4 s), typecheck exit 0.
+  - **Chrome, KJFK seed 5** (dev build, `npm run voice-server -- --max-spend 1`, at 4×): SAS812's
+    check-in "Ground, Scandinavian eight twelve heavy, on November Alpha." aired as clip 1,
+    `replayed: false`. A typed `SAS812 say-again` aired it again as clip 4, same voice (Sebastian)
+    and text, `replayed: true`, with **one** entry for that text in `window.atcRadioSpeaks` for
+    the two airings. `SAS812 hold, say-again` was fetched (clip 7, `replayed: false`, a new
+    speak). The session log's line rows carry the same marks (clips 1, 4, 7: false, true, false);
+    `voice-report` says "1 replayed from audio already heard". **Console: no errors, warnings or
+    issues.** Spend **$0.0332** (the server's total, warm-up included).
+- [x] 2.9 — The voice regression tool — done 2026-11-22 (a subagent in its own worktree, commit
+  e87ab90; merged 6fff3d1). Verified:
+  - By the agent: the scorer, tally and stats tests (`src/voice/regression-score.test.ts`), the
+    fixture (34 lines, 33 scored, each expected command parses) and the dry run with no provider
+    call (`src/server/voice-regression.test.ts`), each red first; 66 of 66 in the 12 files that
+    read airlines, hints or the prompt; typecheck exit 0; `--dry-run` exit 0.
+  - By me: `npm test` 744 of 744 on merged main (above).
+  - **The paid run** (`npm run voice-regression -- --audio <main>/spikes/voice-loop/test-set/audio
+    --max-spend 0.25`, exit 0): **28 of 33 exact (84.8%)**, 32 of 33 valid. Phase 0's Nova-3
+    replay was 31 of 33, so this is exactly at the bar (within 3 lines). Per field: callsign 97.0%,
+    types 93.9%, destination 93.3%, route 80.0%, turns 87.5%, hold-shorts 92.3%, crossings and
+    other 100%. Latency (n 34, median / p95): speech-to-text 93 / 134 ms, interpreter 1303 / 2217
+    ms, together 1406 / 2291 ms. Spend **$0.0378** (the agent estimated $0.04).
+  - The five misses, recorded as measured and not tuned:
+    - 02: the answer wasn't JSON ("Unexpected non-whitespace character after JSON at position
+      254"), under strict JSON. A finding for the game's path: one in 34 here.
+    - 10: the turns are shifted one taxiway early (`R:KD L:B H` for `KD R:B L:H`); Phase 0
+      missed this line too.
+    - 12: "actually" read as a correction (`neg hs 31R`); Phase 0's context for it is dropped.
+    - 22: `A K K` for `A KK`. KK isn't a KJFK taxiway, a risk named before the run; Phase 0 missed
+      it the same way. Its release time is right (`1452` and `14:52` parse the same).
+    - 29: the correction's `via A J` dropped; Phase 0's "what was issued" is dropped.
+- [x] 2.8 — "Still holding short" — done 2026-11-22 (a subagent in its own worktree, commit
+  7d570e8; fast-forwarded into main). Verified:
+  - By the agent: `src/sim/still-holding.test.ts` (3: at 30.0 s and not at 29.9 s; no call if
+    handed off first; once per stop), the line in `lines.test.ts` (including the no-digit test
+    over every style and seeds 1–20), the log line in `event-log-lines.test.ts`; each red first
+    or under a deliberate break. The six `stateHash` files 57 of 57. Tower capacity identical to
+    base a5e7d5c, all 9 count lines (base extracted with `git archive`, `diff` empty).
+  - By me, on merged main: `npm test` 744 of 744; typecheck exit 0. `tower-capacity.test.ts`
+    alone, 3 of 3, counts as the agent's base run: KJFK 31L seeds 1–3 35, 36, 35 takeoffs with 15
+    landings; TEST 27 36, 35, 36; the 31s peak seed 1 31L 31 + 31R 22 with 39 landings, seed 2
+    30 + 21 with 40, seed 3 29 + 19 with 40; no go-arounds.
 - [x] 2.7 — Session logs and the run report — done 2026-11-22 (me, inline, in the main checkout).
   Verified by me:
   - `npm run typecheck` exit 0. `npm test` **720 of 720** (93 files, 70.5 s): 707 before and 13
@@ -333,6 +392,49 @@ letter (Deviations, "2.3: found in 2.2").
 
 ## Deviations & Decisions
 
+- 2026-11-22 — **The parallel wave: 2.8, 2.9 and 2.12 at once** (Q: "whichever tasks can be
+  parallelized by subagents in the next wave"). Each by its own subagent (Opus) in its own
+  worktree, with no full suite, no paid calls and no Chrome there; I merged in the order 2.8,
+  2.12, 2.9 (no conflicts), then ran the full suite, 2.9's paid run and 2.12's Chrome check in the
+  main checkout. Wave spend: **$0.0710** ($0.0378 + $0.0332).
+  - **The worktrees were cut from `origin/main`** (628bbf3, Phase 1), not local `main`, which is
+    35 commits ahead (Phase 2 was never pushed). The 2.9 and 2.12 agents stopped and asked; Q chose
+    to restart them with `git merge --ff-only main` and `npm ci` first, over pushing main. The 2.8
+    agent fast-forwarded its own worktree without asking (harmless: no commits of its own), and
+    was told to ask next time. Next wave: brief the step, or push main first with Q's OK.
+  - **2.8 (Q):** the timer is a plain field, `Aircraft.awaitingHandoffSince: number | null`.
+    Every hash value changes once; the same seed still gives the same hash and nothing moves
+    differently, which is how Q read "same-seed hashes unchanged". The other options were an
+    optional field (values unchanged unless a departure waits) and a timer outside `world`.
+    **Once per stop** (Q). The hold is the departure's destination hold, tower's
+    `acceptDepartures` test, not a crossing hold. Like that test, it doesn't check `role`. The
+    once-per-stop test makes its second stop by moving DAL4's nose 5 m back: TEST's 27 hold is at
+    the end of A9, so no command moves it off and back.
+  - **2.9 (Q):** RPA "Brickyard" and UAL "United" added to `data/airlines.json` for lines 32 and
+    33 (unconfirmed, like 2.2's 16); KJFK's hints 95 → 97, TEST's 87 → 89 (`vocab.test.ts`'s pin).
+    Mine: `liveContext` takes a narrower type (`ContextAircraft`, type only); the airport-free
+    scorer and stats are in `src/voice/` and the fixture's tests in `src/server/`, as 2.7 did,
+    because `vitest.config.ts` includes only `src/**`.
+    - The fixture swaps Phase 0's types the game lacks for its own, keeping heavy where Q said it
+      (B772, B748 → B77W; A35K → A359; E190 → E175; B753 → B739), so DAL40 (B763) now says heavy.
+      **Beyond what I approved, for Q:** four more, so heavy and super match what Q said: AAL100
+      B77W → B738, EIN104 A333 → A321, VIR3 A35K → A321, UAE202 A388 → B77W. Each keeps
+      `phase0Type`; kept unless Q objects.
+    - Phase 0 context with no place in 2.3's format is dropped and listed per line (`dropped`):
+      ATIS, notes, destinations. Line 34 is unscored, as in Phase 0. The interpreter is a
+      `--variant` (`variant.ts`) for 2.10. Nearest rank now exists twice (2.7's `rank()` and
+      `regression-score.ts`); not abstracted.
+  - **2.12:** one kept line per speaker and callsign, for the 16 speakers heard most recently
+    (`KEPT_LINES`, an estimate), as that's what a say-again repeats; a last-N list would lose a
+    flight's line on a busy frequency. Float32, so ~290 KB a line (PLAN's 150 KB is the PCM16).
+    A dev-only `window.atcRadioSpeaks` lists every radio-line speak, for the check. **For Q:**
+    transmission rows carry no mark, so a spoken say-again that's replayed still counts in the
+    report's end-to-end median (faster, with no voice first byte); kept as the latency the player
+    had. "? say-again" misses the cache if that flight has spoken since (rare).
+  - **Seen, not mine:** at the 31s peak `tower-capacity.test.ts` gives 48–53 takeoffs an hour
+    (seed 3: 29 + 19), under the 52–54 root STATUS records for 1.14a. Its floor is ≥ 41, and the
+    counts are the same before and after 2.8, so it's older than this wave. Not investigated.
+
 - 2026-11-22 — **2.12 added (Q): say-again replays the audio already heard.** From BACKLOG.md
   "Voice". Q: "say again definitely makes sense"; its own task after 2.6, not folded into it.
   Numbered 2.12, not inserted, so 2.7–2.11 keep their numbers. Billing is per character at both
@@ -604,6 +706,7 @@ letter (Deviations, "2.3: found in 2.2").
 
 ## Next Up
 
-- 2.8 — "Still holding short" (needs 2.5, done; 1.14 closed, so it may change `src/sim/`). 2.9
-  (needs 2.3), 2.12 (needs 2.5 and 2.6; its line rows should gain the replayed mark) and 2.11
-  (needs 2.6 and 2.7, both done; best run after 2.8 and 2.10) can also start.
+- 2.10 — One bounded try at the latency gap (needs 2.9, done): variants go in
+  `tools/voice-regression/variant.ts`, at most 4 regression runs. Today's baseline is 2.9's run:
+  28 of 33 exact, interpreter median 1303 ms. Line 02's non-JSON answer is worth a look there.
+- 2.11 — Q's voice run (needs 2.6 and 2.7, done): can run now, best after 2.10.
