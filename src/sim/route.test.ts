@@ -215,7 +215,8 @@ describe('unnamed connectors count as turns (Q6)', () => {
     const long = indexAirport(
       loadAirport(testAirport, { formatVersion: 1, airport: 'TEST', edges: { patch: [{ id: 'bE1-eW', name: null, points: [[-1300, -260], [-1300, -340]] }] } }),
     );
-    expect(route('taxi penalty via D B E', at('dHS', 'r1D-dHS'), long)).toEqual({ type: 'unable', reason: "taxiways B and E don't meet" });
+    // P.6 (Q, 2026-11-23): a refusal names the one short taxiway that joins them.
+    expect(route('taxi penalty via D B E', at('dHS', 'r1D-dHS'), long)).toEqual({ type: 'unable', reason: "taxiways B and E don't meet: E2 joins them (via B E2 E)" });
   });
 
   it('is no connector for a hairpin: sharper than CONNECTOR_MAX_TURN_DEG from the heading it arrives with', () => {
@@ -253,7 +254,8 @@ describe('unnamed connectors count as turns (Q6)', () => {
         },
       }),
     );
-    expect(route('taxi penalty via D B E', at('dHS', 'r1D-dHS'), forked)).toEqual({ type: 'unable', reason: "taxiways B and E don't meet" });
+    // P.6 (Q, 2026-11-23): a refusal names the one short taxiway that joins them.
+    expect(route('taxi penalty via D B E', at('dHS', 'r1D-dHS'), forked)).toEqual({ type: 'unable', reason: "taxiways B and E don't meet: E2 joins them (via B E2 E)" });
   });
 
   it('takes the taxiway directly where it meets it, ignoring connectors from the same node', () => {

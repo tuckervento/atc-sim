@@ -111,8 +111,9 @@ describe('a taxiway that forks into same-named branches', () => {
     expect(after(path, fork)).toBe(westEnd);
   });
 
-  it('with no turn onto A, where both ways along A complete the route, it asks which way on A (the turn that settles it)', () => {
-    expect(route('taxi ramp via U1 L:U A A1', c1u1, alongC1, 'T7')).toMatchObject({ type: 'ambiguous', node: fork, taxiway: 'A' });
+  it('with no turn onto A, where both ways along A complete the route, it takes the clearly shorter one (P.6, Q 2026-11-23; it asked which way before)', () => {
+    // A1 is 24 m one way along A and about 6 km the other: at least CLEARLY_SHORTER (3×) apart.
+    expect(route('taxi ramp via U1 L:U A A1', c1u1, alongC1, 'T7')).toMatchObject({ type: 'path', destination: { kind: 'ramp', terminal: 'T7' } });
   });
 });
 
@@ -264,7 +265,8 @@ describe('a said turn looks past the first node of a multi-node junction (2.13)'
   it('with no turn said, the first junction decides, as before 2.13 (results taken from the code before it)', () => {
     expect(route('taxi ramp T4 via C1 U1 U B', ana, from, 'T4')).toMatchObject({ type: 'path', destination: { kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' } });
     expect(pathOf(route('taxi ramp T4 via C1 U1 U B', ana, from, 'T4')).nodes).toHaveLength(52);
-    expect(pathOf(route('taxi ramp via C1 U1 U A VA', ana, from, 'T7')).nodes).toHaveLength(70);
+    // P.6 (Q, 2026-11-23): the clearly shorter way, not round A (70 nodes before P.6).
+    expect(pathOf(route('taxi ramp via C1 U1 U A VA', ana, from, 'T7')).nodes).toHaveLength(31);
     expect(resolveRoute(KJFK, taxi('taxi ramp via B G'), { node: 'n4058789613', arrivedVia: 'w5786355-n45298966-n4058789613', terminal: 'T7' })).toEqual({
       type: 'unable',
       reason: "taxiway G doesn't lead to a ramp entrance for T7 in the direction of travel (T7's ramp entrances: A1, VA, VV, W)",
