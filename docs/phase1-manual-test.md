@@ -3,7 +3,7 @@
 PLAN 1.13's acceptance: Q completes this in Chrome, **using only typed commands and the T key**,
 and the counters show **1 departure and 1 arrival**. Q's result goes in STATUS.
 
-- **Takes:** about 11 minutes of sim time; about 3–5 real minutes at 4×, plus pauses.
+- **Takes:** the session opens at 4:12 on the sim clock (see "Before you start") and the test ends at about 11:00, so about 7 minutes of sim time; about 2–3 real minutes at 4×, plus pauses.
 - **Its scripted twin:** `src/web/game/manual-test.test.ts` does exactly the steps below, on the
   same seed, through the same session calls the app makes (Enter in the console, T on a selected
   aircraft), reacting only to the log lines below. `npm test` runs it. If you change this doc,
@@ -31,9 +31,12 @@ tower may hold you (see "If tower holds the crossing").
 1. In the repo: `npm run dev`. It prints a local URL, `http://localhost:5173/`.
 2. Open this in Chrome: **`http://localhost:5173/?airport=KJFK&seed=5`**. The seed must be 5: it
    picks the traffic.
-3. The side panel shows `KJFK · seed 5`, a clock at `0:00`, and the counters at 0. (The rate
-   shows `—` until the clock has run a moment.)
-4. Click **4×**. Use 4× while waiting; the steps below say when something needs you.
+3. The session opens at the first call to ground, not at 0:00 (since P.8). At seed 5 that is
+   `SAS812 taxiing on NA`, a departure checking in, at **4:12** on the clock, and it's the last
+   line in the log. The side panel shows `KJFK · seed 5`, the clock at `4:12`, and the counters
+   at 0. (The rate shows `—` until the clock has run a moment.)
+4. Click **4×**. Use 4× while waiting; the steps below say when something needs you. (The 0:00
+   to 4:12 before the opening call is skipped: the sim has already run it.)
 
 **Keys and the console:**
 - The console is the text box at the bottom right. Type a command, press **Enter**. A typing
@@ -55,7 +58,7 @@ within a few seconds, and later if you pause. Each step starts with a line in th
 
 | # | ~Time | You see in the log | You do | Then you see |
 |---|---|---|---|---|
-| 1 | 0:00–5:30 | Nothing for these two yet. On the map: WJA3571 appears at T4 gate B31 at 0:34, pushes back from 1:32 to 3:11 (the only backward move in the sim), and taxis along the ramp lanes from 3:41. ANA7953 appears on final for 31R at 2:36 and lands at 4:53. | Wait at 4×. | |
+| 1 | 4:12–5:30 | `SAS812 taxiing on NA` is already in the log (the session's opening call; ignore it). Nothing for these two yet. On the map: WJA3571 is already taxiing along the ramp lanes (it appeared at T4 gate B31 at 0:34, pushed back from 1:32 to 3:11 and has been taxiing since 3:41). ANA7953 appeared on final for 31R at 2:36 and lands at 4:53. | Click **4×**, and wait. | |
 | 2 | 5:34 | `ANA7953 clear of 31R at D` | Type `ANA7953 taxi ramp T7 via W` | Your line echoed (`› ANA7953 taxi …`). ANA7953 taxis along D. |
 | 3 | 6:17 | `WJA3571 taxiing on G` | Type `WJA3571 taxi 31L via G` | WJA3571 taxis out along G. |
 | 4 | 6:41 | `ANA7953 holding short of 31R at W` | Click ANA7953 on the map (Esc first if the cursor is in the console), press **T** | `› ANA7953 request-crossing`, then about 3 s later `TWR: ANA7953 cross 31R at W approved` |
