@@ -131,8 +131,16 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
     return line.callsign === null ? pick(rng, PILOT_VOICES) : pilotVoice(line.callsign);
   };
 
+  /** An arrival call from a flight already handed to the facility it's arriving at is log text only (P.14). */
+  const alreadyHandedOff = (event: SimEvent): boolean => {
+    if (event.type !== 'arrived') return false;
+    const facility = views.find((v) => v.callsign === event.callsign)?.advisories.handoff?.facility;
+    return (event.destination.kind === 'runway' && facility === 'tower') || (event.destination.kind === 'ramp' && facility === 'ramp');
+  };
+
   const speakCalls = (events: readonly SimEvent[]) => {
     for (const event of events) {
+      if (alreadyHandedOff(event)) continue;
       const line = eventLine(event, ctx);
       if (line === null) continue;
       calls.add(line);

@@ -389,3 +389,58 @@ describe('say-again replays the audio already heard (2.12)', () => {
     ]);
   });
 });
+
+describe('no arrival call once already handed off (P.14)', () => {
+  const atHold: SimEvent = { type: 'arrived', tick: 300, callsign: 'DAL4', destination: { kind: 'runway', runwayEnd: '27', departureLine: 'line27', holdShort: 'hA9' } };
+  const atEntrance: SimEvent = { type: 'arrived', tick: 300, callsign: 'JBU11', destination: { kind: 'ramp', terminal: 'T1', rampHandoff: 'rh7' } };
+  const logOf = (event: SimEvent) =>
+    logEvents(initialLog(), [event], { tickHz: TICK_HZ, gateLabel: (id) => id, holdLine: () => ({ runways: ['27'], taxiway: 'A' }), entranceName: () => '7' }).lines.map((l) => l.text);
+
+  it("a departure handed to tower before its hold doesn't call holding short on the air; the log still has it", () => {
+    const v = scene();
+    v.type('DAL4 monitor tower');
+    v.wait(10);
+    const before = v.speaker.trace.length;
+    v.speaker.events([atHold], v.sim);
+    v.wait(15);
+    expect(v.speaker.trace.slice(before)).toEqual([]);
+    expect(v.sink.loaded).toHaveLength(before);
+    expect(logOf(atHold)).toHaveLength(1);
+  });
+
+  it('a departure not handed off calls holding short as today', () => {
+    const v = scene();
+    v.speaker.events([atHold], v.sim);
+    v.wait(15);
+    expect(v.aired()).toEqual([expect.stringMatching(/^\w+: Ground, Delta four, holding short (of )?two seven/)]);
+  });
+
+  it("an arrival handed to ramp before its entrance doesn't call on the air; the log still has it", () => {
+    const v = scene();
+    v.type('JBU11 contact ramp');
+    v.wait(10);
+    const before = v.speaker.trace.length;
+    v.speaker.events([atEntrance], v.sim);
+    v.wait(15);
+    expect(v.speaker.trace.slice(before)).toEqual([]);
+    expect(v.sink.loaded).toHaveLength(before);
+    expect(logOf(atEntrance)).toHaveLength(1);
+  });
+
+  it('an arrival not handed off calls at its ramp entrance as today', () => {
+    const v = scene();
+    v.speaker.events([atEntrance], v.sim);
+    v.wait(15);
+    expect(v.aired()).toEqual([expect.stringMatching(/^\w+: Ground, JetBlue eleven, at (the )?/)]);
+  });
+
+  it("a handoff to the other facility doesn't silence the call", () => {
+    const v = scene();
+    v.type('DAL4 monitor ramp');
+    v.wait(10);
+    const before = v.speaker.trace.length;
+    v.speaker.events([atHold], v.sim);
+    v.wait(15);
+    expect(v.speaker.trace.slice(before)).toHaveLength(1);
+  });
+});
