@@ -99,6 +99,22 @@ describe('waitingOf', () => {
     expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'crossing', runways: ['27'], state: 'held', reason: 'traffic on final', sinceTick: since });
   });
 
+  it('cleared to cross while holding short, it waits on nothing, even before the next tick moves it (TEST, 27 on D; Q\'s freeze, 2026-11-23)', () => {
+    // Q's session froze: "AIC2376: holding short, but its next stop is end". A command applies
+    // at once, but the status is the last tick's: until the next tick the aircraft still reads
+    // holding-short, with the hold line it was at no longer a stop.
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    runUntil(sim, (e) => e.type === 'holding-short', 600);
+    transmit(sim, 'DAL4 request-crossing');
+    runUntil(sim, (e) => e.type === 'crossing-approved', 100);
+    transmit(sim, 'DAL4 cross 27');
+    expect(waitingOf(sim, 'DAL4')).toBeNull();
+    step(sim, 1);
+    expect(waitingOf(sim, 'DAL4')).toBeNull();
+  });
+
   it("at one of its clearance's hold-shorts it waits for continue; told to hold position, it waits for that (TEST)", () => {
     const sim = createSim(TEST, { seed: 1 });
     // Off 27 at D, northbound: holds short of A at dI (as sim.test.ts).

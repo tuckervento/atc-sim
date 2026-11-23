@@ -155,6 +155,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
 
   let last: number | null = null;
   let banner: HTMLElement | null = null;
+  let overlayErrorShown = false;
   const frame = (now: number) => {
     // The first frame has no previous one; rAF timestamps can also sit a hair before the last.
     const dtS = last === null ? 0 : Math.max(0, (now - last) / 1000);
@@ -168,15 +169,27 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
       throw e;
     }
     const aircraft = drawnAircraft(session);
-    const pruned = prune(selection, new Set(aircraft.map((a) => a.callsign)));
-    if (pruned !== selection) select(pruned, false);
-    // Gates come and go as aircraft park and leave: kept up to date about once a second.
-    if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
-    if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
     map.setAircraft(aircraft);
-    map.setCommittedExits(committedExits(session.sim));
-    map.setOccupiedSegments(occupiedSegments(session.sim));
-    map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
+    // The overlays (selection, gates and entrances, cards, exits, occupied segments, paths): an
+    // error in one says so in the panel and the console, and the sim and the map run on (Q's
+    // freeze, 2026-11-23: a card error outside the try above stopped the whole loop, silently).
+    try {
+      const pruned = prune(selection, new Set(aircraft.map((a) => a.callsign)));
+      if (pruned !== selection) select(pruned, false);
+      // Gates come and go as aircraft park and leave: kept up to date about once a second.
+      if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
+      if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
+      map.setCommittedExits(committedExits(session.sim));
+      map.setOccupiedSegments(occupiedSegments(session.sim));
+      map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
+    } catch (e) {
+      if (!overlayErrorShown) {
+        overlayErrorShown = true;
+        const message = e instanceof Error ? e.message : String(e);
+        panel.showFatal(`A display error (the sim runs on; reload to clear): ${message}`);
+        console.error(e);
+      }
+    }
     refreshClock(session, panel);
     panel.setCounters(counterRows(session.counters.read()));
     if (!banner) {

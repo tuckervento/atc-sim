@@ -57,6 +57,10 @@ function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
   }
   if (ac.status === 'holding-short') {
     const stop = nextStop(sim.index, ac);
+    // A command (cross, continue, a new taxi) applies at once, but the status is the last tick's:
+    // when the stop it held at is no longer at its nose, it's been released and moves on the next
+    // tick, so it waits on nothing (Q's freeze, 2026-11-23: "holding short, but its next stop is end").
+    if (stop.at !== ac.s) return null;
     if (stop.kind === 'runway-hold') return crossingWait(sim, ac, stop.runways);
     if (stop.kind === 'clearance-hold') return { kind: 'hold-short', target: stop.target };
     throw new Error(`${ac.callsign}: holding short, but its next stop is ${stop.kind}`);

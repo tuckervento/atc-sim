@@ -221,6 +221,32 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
     - "on runway 18/36, north of A"
   - **In Chrome:** EVA5194 reads "where: on runway 13R/31L, north-west of Y".
 
+- [x] **Fix: the game froze in Q's P.13 play** — done 2026-11-23 (Q's go-ahead) — verified:
+  - **What Q saw** (seed 42069, 5:31): the clock stopped and nothing moved, but the UI and the
+    radio still answered. The console showed `AIC2376: holding short, but its next stop is end`,
+    from `waitingOf` (`waiting.ts:62`) via the card refresh (`main.ts`).
+  - **Cause:**
+    - *Immediate:* "cross 4L" applies at once, but the status is the last tick's. Until the next
+      tick the aircraft reads holding-short, though its hold line is no longer a stop. My P.1
+      code threw on that.
+    - *Systemic:* only the sim step in the frame loop was under the try. A card error stopped
+      the loop silently, so no tick ever ran again and every refresh threw.
+    - *Root:* P.1 failed loudly on a state I hadn't checked is reachable between a command and
+      the next tick.
+  - **Fix:**
+    - `waitingOf`: holding-short whose stop is no longer at the nose is released, so not
+      waiting. Other mismatches still throw.
+    - `main.ts`: the overlay work is under its own try. The first error shows in the panel, "A
+      display error (the sim runs on; reload to clear)", and the console, and the loop runs on.
+  - **Checked:** "stopped for traffic, but blocked by no one" has no such gap. `blockedBy` is
+    only written with the status (`movement.ts:167`), never by a command.
+  - **Test** (`waiting.test.ts`): cross 27 given while holding short; `waitingOf` before the next
+    tick is null. Red first with Q's exact error, `DAL4: holding short, but its next stop is end`.
+  - `npm run typecheck` exit 0; **`npm test` 869 of 869**.
+  - **In Chrome**, replaying Q's sequence typed (seed 42069): AIC2376 selected at J, T,
+    approved, "cross 4L". The clock went on 4:58 → 5:10; no error; the card dropped its wait.
+  - No soak run: `waitingOf` is only called by the cards, never by the sim or the bot.
+
 ## In Progress
 
 ## Blocked
