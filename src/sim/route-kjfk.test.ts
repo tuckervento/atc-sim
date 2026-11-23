@@ -403,3 +403,118 @@ describe("a departure's first taxiway is the stub it leaves the ramp by (P.5)", 
     }
   });
 });
+
+// P.6 (Q, 2026-11-23): the junctions of investigations/playtest-junctions.md.
+describe('P.6: a "don\'t meet" refusal says which short taxiway joins them', () => {
+  // On B heading toward B/F, 57 m before the fillet to F.
+  const onB = (text: string) => route(text, 'n5326590639', 'n45298964', 'T7');
+
+  it("B and Z: F joins them, and what to say", () => {
+    expect(onB('taxi 31L via B Z')).toEqual({ type: 'unable', reason: "taxiways B and Z don't meet: F joins them (via B F Z)" });
+  });
+
+  it('V and U: B joins them (an A320 on V at B/V)', () => {
+    expect(route('taxi ramp via V U A VV', 'n1744034740', 'n9328929559', 'T7')).toEqual({ type: 'unable', reason: "taxiways V and U don't meet: B joins them (via V B U)" });
+  });
+
+  it('U and VA: A joins them', () => {
+    expect(route('taxi ramp via B U VA', 'n1744034740', 'n9328929559', 'T7')).toEqual({ type: 'unable', reason: "taxiways U and VA don't meet: A joins them (via U A VA)" });
+  });
+
+  it('no short taxiway joins them: the plain refusal', () => {
+    // MD (31L's exit) and F: nothing named meets both within 300 m.
+    expect(route('taxi ramp via F', 'n1744054649', 'n5969626549', 'T5')).toEqual({ type: 'unable', reason: "taxiways MD and F don't meet" });
+  });
+});
+
+describe('P.6 (P.5 follow-up): NA, where two taxiway names meet at the entrance', () => {
+  // The unnamed ramp lane into NA (7 m) leads into the stub N; before, "via L:B …" was "taxiway B
+  // can't be reached from N/NA" because two names met there and neither was taken as the stub.
+  it('from the unnamed lane, a route that leaves the stub unsaid is the route that names it', () => {
+    const na = KJFK.airport.rampHandoffs.find((h) => h.name === 'NA');
+    const lane = na && edgesAt(KJFK, na.node).find((e) => e.kind === 'rampLane' && e.name === undefined);
+    if (!na || !lane) throw new Error('NA has no unnamed lane');
+    const start = { node: na.node, arrivedVia: lane.id, terminal: 'T1' as const };
+    const withStub = resolveRoute(KJFK, taxi('taxi 31L via N L:B R:J R:Z'), start);
+    const without = resolveRoute(KJFK, taxi('taxi 31L via L:B R:J R:Z'), start);
+    expect(withStub.type).toBe('path');
+    expect(without).toEqual(withStub);
+  });
+});
+
+/** The taxiway names a path runs along, repeats collapsed, and its length in metres. */
+function runs(path: RoutePath): string {
+  const names: string[] = [];
+  for (const id of path.edges) {
+    const name = KJFK.edges.get(id)?.name ?? '.';
+    if (names.at(-1) !== name) names.push(name);
+  }
+  return `${names.join(' ')} ${Math.round(path.lengthM)} m`;
+}
+
+describe('P.6: a first item looks on, as the later ones do (2.13)', () => {
+  // On A heading toward A/F, 461 m before the fillet node (n4058789627, 31 m before A/F) that joins
+  // F east of A/F. "L:F" is F west, to T5, at A/F itself.
+  const north = (text: string, node = 'n1743805030', from = 'n4058549682') => route(text, node, from, 'T5');
+
+  it('case 9: "L:F" as the first item, from A heading north, reaches T5 by A/F', () => {
+    expect(runs(pathOf(north('taxi ramp via L:F')))).toBe('A F 552 m');
+  });
+
+  it("case 9: the same from the fillet node itself", () => {
+    expect(runs(pathOf(north('taxi ramp via L:F', 'n4058789627', 'n1743805030')))).toBe('A F 91 m');
+  });
+
+  it('case 10: "R:A A4" from F heading west, 45 m east of A/F: A north at A/F, not the fillet south', () => {
+    const result = route('taxi ramp via R:A A4', 'n9328972991', 'n45298966', 'T5');
+    expect(runs(pathOf(result))).toBe('F A A4 1037 m');
+  });
+
+  it('case 8, no turn said: "F" and "A F" from A heading north go to A/F, not the fillet east that dead-ends', () => {
+    expect(runs(pathOf(north('taxi ramp via F')))).toBe('A F 552 m');
+    expect(runs(pathOf(north('taxi ramp via A F')))).toBe('A F 552 m');
+    expect(runs(pathOf(north('taxi ramp via A F', 'n4058789627', 'n1743805030')))).toBe('A F 91 m');
+  });
+});
+
+describe('P.6: where two ways complete the route, the shorter is taken if it is at least 3x shorter', () => {
+  // An A320 at exit V, on V at B/V, for T7: U forks onto A at n9328929569, and both ways along A
+  // reach each T7 entrance.
+  const atV = (text: string) => route(text, 'n1744034740', 'n9328929559', 'T7');
+
+  it('case 5: "B U A VV" takes VV 157 m on, not the one 6.5 km round the ring', () => {
+    expect(runs(pathOf(atV('taxi ramp via B U A VV')))).toBe('B . U A VV 380 m');
+  });
+
+  it('case 6: "B U A VA" takes VA 254 m on, not the 6.4 km way that was the only one that completed', () => {
+    expect(runs(pathOf(atV('taxi ramp via B U A VA')))).toBe('B . U A VA 479 m');
+  });
+
+  it('case 12: "A F Z" from T5 DA goes the short way down A', () => {
+    const da = KJFK.airport.rampHandoffs.find((h) => h.name === 'DA');
+    const lane = da && edgesAt(KJFK, da.node).find((e) => e.kind === 'rampLane');
+    if (!da || !lane) throw new Error('no entrance DA');
+    const path = pathOf(resolveRoute(KJFK, taxi('taxi 31L via A F Z'), { node: da.node, arrivedVia: lane.id, terminal: 'T5' }));
+    expect(runs(path)).toBe('DA A F Z 2480 m');
+  });
+
+  it('case 11: "A A4" from F heading west takes A north at A/F (934 m to A4), not the fillet onto A south and 5.8 km round', () => {
+    expect(runs(pathOf(route('taxi ramp via A A4', 'n9328972991', 'n45298966', 'T5')))).toBe('F A A4 1037 m');
+    expect(runs(pathOf(route('taxi ramp via F A A4', 'n9328972991', 'n45298966', 'T5')))).toBe('F A A4 1037 m');
+  });
+
+  it('a genuinely close two-way case stays ambiguous: B round the ring from B/F, either way', () => {
+    // Both ways along B from F reach a T4 entrance; neither is 3x the other.
+    expect(route('taxi ramp via B', 'n45298966', 'n9328972991', 'T4')).toMatchObject({ type: 'ambiguous', node: 'n45298966', taxiway: 'B' });
+  });
+});
+
+describe('P.6 (P.5 follow-up): where the stub itself crosses a runway, the refusal says so', () => {
+  it("G to 31L without naming G: the crossing of 4L/22R on G, not \"G doesn't reach Z\"", () => {
+    const g = KJFK.airport.rampHandoffs.find((h) => h.name === 'G');
+    const lane = g && edgesAt(KJFK, g.node).find((e) => e.kind === 'rampLane');
+    if (!g || !lane) throw new Error('no entrance G');
+    const result = resolveRoute(KJFK, taxi('taxi 31L via R:Z'), { node: g.node, arrivedVia: lane.id, terminal: 'T4' });
+    expect(result).toEqual({ type: 'unable', reason: "reaching Z means crossing runway 4L/22R on G, which the route doesn't name" });
+  });
+});

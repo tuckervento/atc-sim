@@ -215,3 +215,31 @@ gap (3.2, 3.6) is plainly a routing gap: it's in `route.ts`'s `leadOut`, where 2
 the right place for the bridge; that merging the two A/VA nodes is safe; the FAA chart (not checked).
 Verification that would settle them: Q's picks; then a routing-rule trial (the bridge, a dead-end
 look-ahead, a first-item look-ahead) against the `route-kjfk` sweeps.
+
+## Part 2: what was fixed (Q's picks, 2026-11-23)
+
+All in `src/sim/route.ts`; tests in `src/sim/route-kjfk.test.ts` ("P.6" describes). No data change.
+
+- **No bridge rule; the refusal says what joins them** (cases 1, 2, 4, 7). `dontMeet`: "taxiways B and Z
+  don't meet: F joins them (via B F Z)" when exactly one other named taxiway meets both within
+  `JOIN_MAX_M` (300 m) along itself; none or several: the old text.
+- **Shortest if clearly shorter** (cases 5, 6, 8, 11, 12). `CLEARLY_SHORTER` = 3 in `choose`: when
+  several ways complete, the shortest is taken if every other is at least 3x longer, measured over
+  the part where they differ (the shared tail is dropped, or Z's 1.7 km would blunt the ratio).
+  Otherwise still ambiguous.
+  - A junction that leads nowhere no longer ends the walk (case 8, 6): the look-ahead (60 m) now
+    also runs when the first junction fails for a reason other than the said side, and a later
+    node's failure beyond the turn is reported in preference to the first junction's.
+  - A junction that completes the route but 3x longer than a later node within 60 m is passed over
+    (case 11: the fillet onto A south vs A/F).
+- **First-item look-ahead** (cases 9, 10): `leadOut` has the same look-ahead as `walkItem`.
+- **P.5 follow-ups:** (a) at NA, an unnamed lane leads into both NA and N (they fork 11 deg either
+  side of it, so geometry can't pick): the lead-out may follow either; a lane named N is N. (b) the
+  lead-out's runway-crossing refusal outranks its other dead ends: G to 31L without naming G now
+  says "reaching Z means crossing runway 4L/22R on G, which the route doesn't name".
+- **Unchanged:** all 908 bot routes (every departure handoff x lane x 31L/31R, every 31s exit x
+  type x every terminal entrance: via text and edge ids) are identical before and after;
+  `src/sim/test/routes.test.ts` and P.5's stub sweep (same four asserted exceptions) pass.
+- **Existing tests this changes** (not edited): see the commit message / report: two in
+  `route.test.ts` (wording "B and E don't meet: E2 joins them"), two in `route-kjfk.test.ts`
+  (`U1 L:U A A1` now resolves instead of asking; `C1 U1 U A VA` is 31 nodes, not 70).
