@@ -9,6 +9,9 @@ import { loadAirport } from '../airport/load.ts';
 import type { Taxi } from './commands.ts';
 import { LOOK_AHEAD_M, resolveRoute, turnPicks, type RoutePath, type RouteResult } from './route.ts';
 import { parseTerse } from './terse.ts';
+import { configuredExits, flowRules } from './test/flows.ts';
+import { KJFK_FLOWS } from './test/kjfk-flows.ts';
+import { findRoute, viaText } from './test/routes.ts';
 
 const KJFK = indexAirport(loadAirport(kjfkAirport, kjfkOverrides));
 
@@ -317,5 +320,86 @@ describe('a said turn looks past the first node of a multi-node junction (2.13)'
       return result.type === 'unable' && result.reason === refusal ? [`along ${h.x}: ${refusal}`] : [];
     });
     expect(refused).toEqual([]);
+  });
+});
+
+describe("a departure's first taxiway is the stub it leaves the ramp by (P.5)", () => {
+  // Q: "often when the acft is first taxiing, i have to include its starting taxiway in its
+  // instructions (even though it should really already know it's on that)". A departure becomes
+  // the player's at a ramp handoff, its track ending on a ramp lane; the stub taxiway out of
+  // the handoff is the taxiway it's on, whatever the lane is called (or if it's unnamed).
+  //
+  // The routes are the bot's (src/sim/test/routes.ts) from each departure-use handoff, along each
+  // ramp lane into it, to each runway end that takes departures in the default configuration,
+  // keeping KJFK's flows. The bot always names the stub first; the same route with the stub
+  // dropped is what Q would say.
+  const rules = flowRules(KJFK, KJFK_FLOWS, configuredExits(KJFK));
+  const config = KJFK.airport.configurations.find((c) => c.id === KJFK.airport.defaultConfiguration);
+  if (!config) throw new Error('KJFK has no default configuration');
+  const ends = config.runways.filter((u) => u.roles.includes('departures')).map((u) => u.end);
+  const handoffs = KJFK.airport.rampHandoffs.filter((h) => h.use !== 'arrivals');
+  const stubOf = (node: string) => [...new Set(edgesAt(KJFK, node).flatMap((e) => (e.kind === 'taxiway' && e.name !== undefined ? [e.name] : [])))];
+  const verdict = (r: RouteResult) => (r.type === 'path' ? `path ${r.edges.join(' ')}` : r.type === 'unable' ? `unable: ${r.reason}` : `ambiguous at ${r.node}`);
+  const brief = (v: string) => (v.length > 140 ? `${v.slice(0, 60)}…${v.slice(-60)} (${v.split(' ').length - 1} edges)` : v);
+
+  it('naming the stub or not gives the same path, or the same refusal, for every handoff, lane and runway end', () => {
+    const mismatches: string[] = [];
+    const crossingOnStub: string[] = [];
+    let cases = 0;
+    const twoNames: string[] = [];
+    for (const handoff of handoffs) {
+      const stubs = stubOf(handoff.node);
+      // Two taxiway names at the node (NA: NA and N): no one stub, so today's rule stands there.
+      if (stubs.length !== 1) {
+        twoNames.push(`${handoff.name} (${stubs.join(', ')})`);
+        continue;
+      }
+      for (const lane of edgesAt(KJFK, handoff.node).filter((e) => e.kind === 'rampLane')) {
+        for (const end of ends) {
+          const start = { node: handoff.node, arrivedVia: lane.id, terminal: handoff.terminals?.[0] ?? null };
+          const found = findRoute(KJFK, start, { kind: 'runway', end }, rules);
+          if (!found) throw new Error(`no bot route for ${handoff.name} (${lane.id}) to ${end}`);
+          const [stub, ...rest] = found.items;
+          if (stub?.taxiway !== stubs[0] || rest.length === 0) {
+            throw new Error(`${handoff.name} (${lane.id}) to ${end}: the bot's route "${viaText(found.items)}" doesn't start with the stub ${stubs[0]} and go on`);
+          }
+          cases++;
+          const withStub = resolveRoute(KJFK, taxi(`taxi ${end} via ${viaText(found.items)}`), start);
+          const without = resolveRoute(KJFK, taxi(`taxi ${end} via ${viaText(rest)}`), start);
+          if (verdict(withStub) === verdict(without)) continue;
+          // Naming the stub also names a runway it crosses before the next item (G and F cross
+          // 4L/22R); leadOut refuses a crossing the route doesn't name, for any aircraft on a
+          // taxiway, so without the stub that route is refused. Not P.5's to change.
+          const leaves = withStub.type === 'path' ? withStub.edges.findIndex((e) => KJFK.edges.get(e)?.name !== stubs[0]) : -1;
+          const crossesOnStub = withStub.type === 'path' && withStub.nodes.slice(0, leaves + 1).some((n) => edgesAt(KJFK, n).some((e) => e.kind === 'runway'));
+          if (crossesOnStub && without.type === 'unable') {
+            crossingOnStub.push(`${handoff.name} (${lane.id}) to ${end}`);
+          } else {
+            mismatches.push(`${handoff.name} (${lane.id}) to ${end}: "via ${viaText(found.items)}" is ${brief(verdict(withStub))}; "via ${viaText(rest)}" is ${brief(verdict(without))}`);
+          }
+        }
+      }
+    }
+    console.info(`stub sweep: ${cases} handoff x lane x runway end cases over ${ends.join(', ')}; two stub names: ${twoNames.join('; ')}`);
+    expect(twoNames).toEqual(['NA (NA, N)']);
+    expect(mismatches).toEqual([]);
+    expect(crossingOnStub).toEqual([
+      'G (w1354939244-n45377108-n5969626311) to 31L',
+      'F (w158042013-n5969626406-n9322616755) to 31R',
+      'F (w632238130-n9322616755-n5969626406) to 31R',
+      'F (w632238131-n5969626406-n9322669678) to 31R',
+    ]);
+  });
+
+  it("a refusal from F names the stub F, never the ramp lane OUTER, HEAVY or INNER", () => {
+    const f = KJFK.airport.rampHandoffs.find((h) => h.name === 'F');
+    if (!f) throw new Error('no entrance F');
+    const lanes = edgesAt(KJFK, f.node).filter((e) => e.kind === 'rampLane');
+    expect(new Set(lanes.map((l) => l.name))).toEqual(new Set(['OUTER', 'HEAVY', 'INNER']));
+    for (const lane of lanes) {
+      const result = resolveRoute(KJFK, taxi('taxi 31R via L:FA L:Y R:YA'), { node: f.node, arrivedVia: lane.id, terminal: f.terminals?.[0] ?? null });
+      expect(result).toEqual({ type: 'unable', reason: "reaching FA means crossing runway 4L/22R on F, which the route doesn't name" });
+      expect(JSON.stringify(result)).not.toMatch(/OUTER|HEAVY|INNER/);
+    }
   });
 });
