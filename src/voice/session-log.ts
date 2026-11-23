@@ -59,7 +59,8 @@ export interface TransmissionRow {
 export interface LineRow {
   kind: 'line';
   clip: number;
-  speaker: Speaker;
+  /** New rows are always 'pilot'; 'tower' is only in logs written before P.12, which still load. */
+  speaker: Speaker | 'tower';
   callsign: string | null;
   voice: string;
   text: string;
@@ -161,6 +162,7 @@ const transmissionRow = shape({
 const lineRow = shape({
   kind: oneOf('line'),
   clip: num,
+  // Logs from before P.12 have tower speak rows; they still load, new rows are only pilots'.
   speaker: oneOf('pilot', 'tower'),
   callsign: orNull(str),
   voice: str,

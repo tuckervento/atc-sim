@@ -105,14 +105,10 @@ const ON_AIR: Array<[SimEvent, RadioLine['speaker'], RegExp]> = [
   [{ tick: 1, type: 'unable', callsign: 'DAL4', instruction: TAXI, reason: "taxiways A and B don't connect" }, 'pilot', /^Unable.*route.*, Delta four\.$|^We can't make that route work, verify the route, Delta four\.$/],
   [{ tick: 1, type: 'unable', callsign: 'DAL4', instruction: { type: 'cross', runways: ['31R'], at: null }, reason: 'no 31R ahead' }, 'pilot', /^Unable (the crossing|to cross), Delta four\.$/],
   [{ tick: 1, type: 'ambiguous', callsign: 'DAL4', instruction: TAXI, node: 'n', at: 'B/MB/P', taxiway: 'B', edges: [] }, 'pilot', /(left or right|which way) on Bravo, Delta four\?$/i],
-  [{ tick: 1, type: 'crossing-approved', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], taxiway: 'J', holdShort: 'h' }, 'tower', /^Delta four, cross(ing)? four left at Juliet,? approved\.$/],
-  [{ tick: 1, type: 'crossing-held', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'traffic on final' }, 'tower', /^Delta four, hold short of four left, traffic on final\. I'll call you( back)?\.$/],
-  [{ tick: 1, type: 'crossing-unable', callsign: 'DAL4', reason: 'no runway crossing ahead on its route' }, 'tower', /^(Unable a crossing for|No crossing for) Delta four( right now)?\.$/],
-  [{ tick: 1, type: 'crossing-cancelled', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'landing traffic' }, 'tower', /^Delta four, crossing four left cancelled, landing traffic\.$/],
 ];
 
 describe('eventLine', () => {
-  it('gives each event that goes on the air its line, from the pilot or from tower', () => {
+  it('gives each event that goes on the air its line, from the pilot', () => {
     for (const [event, speaker, said] of ON_AIR) {
       for (let seed = 1; seed <= 8; seed++) {
         const line = eventLine(event, context(seed));
@@ -142,15 +138,13 @@ describe('eventLine', () => {
       { tick: 1, type: 'took-off', callsign: 'DAL4', runwayEnd: '31L' },
       { tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'pad', holdingArea: 'kilo', spot: 'n' } },
       { tick: 1, type: 'ramp-waiting', callsign: 'DAL4', rampHandoff: 'rhKG', terminal: 'T4' },
+      // Tower's crossing answers are log text only (P.12).
+      { tick: 1, type: 'crossing-approved', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], taxiway: 'J', holdShort: 'h' },
+      { tick: 1, type: 'crossing-held', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'traffic on final' },
+      { tick: 1, type: 'crossing-unable', callsign: 'DAL4', reason: 'no runway crossing ahead on its route' },
+      { tick: 1, type: 'crossing-cancelled', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'landing traffic' },
     ];
     for (const event of silent) expect(eventLine(event, context(1)), event.type).toBeNull();
-  });
-
-  it("calls back after a hold, and won't read out a tower reason that isn't plain words", () => {
-    const approved: SimEvent = { tick: 1, type: 'crossing-approved', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], taxiway: 'J', holdShort: 'h' };
-    for (let seed = 1; seed <= 8; seed++) expect(eventLine(approved, context(seed), { callback: true })?.text).toMatch(/^Ground, Tower, Delta four/);
-    const odd: SimEvent = { tick: 1, type: 'crossing-held', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'BAW175 on final for 31R' };
-    expect(() => eventLine(odd, context(1))).toThrow('crossing-held: tower\'s reason "BAW175 on final for 31R" isn\'t plain words, so it can\'t be said');
   });
 });
 

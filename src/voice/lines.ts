@@ -1,6 +1,5 @@
 // Every line the radio says (PRD §6.2, §4.5), as text: the pilots' readbacks of the player's
-// instructions, their calls to ground, their answers when they can't comply, and tower's answers
-// to crossing requests. Wording comes from templates, never from a language model, so it's fast
+// instructions, their calls to ground, and their answers when they can't comply. Wording comes from templates, never from a language model, so it's fast
 // and always well-formed. Ported from spikes/voice-loop/live/readback.ts.
 //
 // Rules:
@@ -12,8 +11,9 @@
 // - Nothing names the airport: pilots call "Ground", not the airport's own Ground, so any
 //   airport works.
 // - The sim's `unable` reasons are written for the event log, so a pilot says a plain unable
-//   for the kind of instruction and the log says why. Tower's hold and cancel reasons are
-//   already plain words ("traffic on final") and are said as given.
+//   for the kind of instruction and the log says why.
+// - Tower says nothing on the radio: its answers to crossing requests are text in the event log
+//   only (P.12; Q: "a waste of airtime and money").
 //
 // Which events actually go on the air is the caller's choice (2.5). This file says how each
 // one sounds.
@@ -24,11 +24,11 @@ import type { RadioNames } from './names.ts';
 import { fnv, pick, type Rng } from './rng.ts';
 import { citySpoken, digitsSpoken, frequencySpoken, letterSpoken, minutesWords, nameSpoken, runwaySpoken, timeSpoken, wordsInName } from './spoken.ts';
 
-export type Speaker = 'pilot' | 'tower';
+export type Speaker = 'pilot';
 
 export interface RadioLine {
   speaker: Speaker;
-  /** The aircraft it's from (pilot) or about (tower); null for "station calling Ground". */
+  /** The aircraft it's from; null for "station calling Ground". */
   callsign: string | null;
   text: string;
 }
@@ -247,12 +247,6 @@ export function stationCallingLine(): RadioLine {
 
 // ---- lines from sim events ----------------------------------------------------------------
 
-/** A tower reason, if it's plain words; anything else would be read out wrong, so it throws. */
-function reasonSpoken(reason: string, event: string): string {
-  if (!/^[a-z][a-z ,']*$/i.test(reason)) throw new Error(`${event}: tower's reason "${reason}" isn't plain words, so it can't be said`);
-  return reason;
-}
-
 function unablePhrase(instruction: Instruction, style: Style, rng: Rng): string {
   switch (instruction.type) {
     case 'taxi':
@@ -271,16 +265,14 @@ function unablePhrase(instruction: Instruction, style: Style, rng: Rng): string 
 
 /**
  * The line `event` puts on the radio, or null for one that says nothing (most events: they're
- * shown on the map or in the log). `callback`: a `crossing-approved` that answers an earlier
- * hold (the caller tracks that, as the event log does).
+ * shown on the map or in the log).
  */
-export function eventLine(event: SimEvent, ctx: LineContext, options: { callback?: boolean } = {}): RadioLine | null {
+export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
   const pilot = (callsign: string, said: (cs: string, style: Style) => string): RadioLine => ({
     speaker: 'pilot',
     callsign,
     text: said(ctx.spokenCallsign(callsign), ctx.style(callsign)),
   });
-  const tower = (callsign: string, text: string): RadioLine => ({ speaker: 'tower', callsign, text });
   const { rng } = ctx;
   switch (event.type) {
     case 'check-in':
@@ -338,22 +330,13 @@ export function eventLine(event: SimEvent, ctx: LineContext, options: { callback
     }
     case 'unknown-callsign':
       return stationCallingLine();
-    case 'crossing-approved': {
-      const cs = ctx.spokenCallsign(event.callsign);
-      const what = `${runways(event.designators)}${event.taxiway === null ? '' : ` at ${nameSpoken(event.taxiway)}`}`;
-      return tower(
-        event.callsign,
-        options.callback ? pick(rng, [`Ground, Tower, ${cs} now cleared to cross ${what}.`, `Ground, Tower, ${cs}, crossing ${what} approved now.`]) : pick(rng, [`${cs}, cross ${what}, approved.`, `${cs}, crossing ${what} approved.`]),
-      );
-    }
-    case 'crossing-held':
-      return tower(event.callsign, `${ctx.spokenCallsign(event.callsign)}, hold short of ${runways(event.designators)}, ${reasonSpoken(event.reason, event.type)}. ${pick(rng, ["I'll call you back.", "I'll call you."])}`);
-    case 'crossing-unable':
-      return tower(event.callsign, pick(rng, [`Unable a crossing for ${ctx.spokenCallsign(event.callsign)}.`, `No crossing for ${ctx.spokenCallsign(event.callsign)} right now.`]));
-    case 'crossing-cancelled':
-      return tower(event.callsign, `${ctx.spokenCallsign(event.callsign)}, crossing ${runways(event.designators)} cancelled, ${reasonSpoken(event.reason, event.type)}.`);
     // Off the air: not ground's to hear, shown on the map or in the log, or answered elsewhere
     // (say-again-callsign: whoever called last repeats it, which the radio keeps track of).
+    // Tower's crossing answers are log text only (P.12).
+    case 'crossing-approved':
+    case 'crossing-held':
+    case 'crossing-unable':
+    case 'crossing-cancelled':
     case 'not-on-frequency':
     case 'say-again-callsign':
     case 'command-applied':

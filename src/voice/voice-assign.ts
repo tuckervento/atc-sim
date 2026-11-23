@@ -1,7 +1,7 @@
 // Which voice each flight speaks with (PRD §6.2; Phase 2 PLAN, 2.4):
 // - A flight keeps one voice for the session, from its first line on.
-// - Tower has its own voice, Daniel (Q, 2026-11-22), which no pilot gets. It's an ElevenLabs
-//   voice, so pilots keep all three Cartesia voices for the two thirds of flights on Cartesia.
+// - Every voice is a pilot's: tower no longer speaks (P.12), so Daniel, once tower's, is one of
+//   the three ElevenLabs voices.
 // - A new flight draws Cartesia with probability 2/3 (Phase 0's split), then a voice of that
 //   provider that no nearby flight has. If that provider has none free, a free voice from the
 //   other provider, since sounding different matters more than the split; if every voice is in
@@ -9,12 +9,10 @@
 // What counts as nearby is the caller's: this file knows callsigns, not positions.
 
 import { pick, type Rng } from './rng.ts';
-import { VOICES, voiceNamed, type VoiceProvider, type VoiceSpec } from './voices.ts';
+import { VOICES, type VoiceProvider, type VoiceSpec } from './voices.ts';
 
-/** Tower's voice (Q, 2026-11-22). */
-export const TOWER_VOICE: VoiceSpec = voiceNamed('Daniel');
-/** Every voice but tower's. */
-export const PILOT_VOICES: readonly VoiceSpec[] = VOICES.filter((v) => v !== TOWER_VOICE);
+/** Every voice is a pilot's. */
+export const PILOT_VOICES: readonly VoiceSpec[] = VOICES;
 /** Phase 0's split: about two thirds of flights on Cartesia. */
 export const CARTESIA_SHARE = 2 / 3;
 
@@ -24,10 +22,6 @@ export class VoiceAssigner {
 
   constructor(rng: Rng) {
     this.rng = rng;
-  }
-
-  towerVoice(): VoiceSpec {
-    return TOWER_VOICE;
   }
 
   /** `callsign`'s voice, assigned on first use. `nearby`: the flights it should sound unlike. */

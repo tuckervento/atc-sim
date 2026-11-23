@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seededRng } from './rng.ts';
-import { PILOT_VOICES, TOWER_VOICE, VoiceAssigner } from './voice-assign.ts';
+import { PILOT_VOICES, VoiceAssigner } from './voice-assign.ts';
 
 /** 300 flights arriving one by one, each with up to 4 earlier flights nearby, all seeded. */
 function session(seed: number) {
@@ -28,7 +28,7 @@ describe('VoiceAssigner', () => {
     expect(cartesia / 300).toBeLessThanOrEqual(0.73);
   });
 
-  it("never changes a flight's voice, and never gives tower's voice to a pilot", () => {
+  it("never changes a flight's voice", () => {
     const { assigner, flights } = session(2);
     const first = new Map(flights.map((cs) => [cs, assigner.voiceFor(cs, [])]));
     const shuffle = seededRng(7);
@@ -36,9 +36,7 @@ describe('VoiceAssigner', () => {
       const others = Array.from({ length: 5 }, () => flights[Math.floor(shuffle() * flights.length)] as string);
       expect(assigner.voiceFor(cs, others), cs).toBe(first.get(cs));
     }
-    expect([...first.values()].filter((v) => v === TOWER_VOICE)).toEqual([]);
-    expect(assigner.towerVoice().name).toBe('Daniel');
-    expect(PILOT_VOICES.map((v) => v.name)).toEqual(['Sebastian', 'Derrick', 'Gary', 'Rob', 'Russell']);
+    expect(PILOT_VOICES.map((v) => v.name)).toEqual(['Sebastian', 'Derrick', 'Gary', 'Daniel', 'Rob', 'Russell']);
   });
 
   it('gives a new flight a voice no nearby flight has, while one is free in either provider', () => {
@@ -48,16 +46,24 @@ describe('VoiceAssigner', () => {
       const taken = new Set(near.map((n) => assigner.voiceFor(n, [])));
       if (taken.size < PILOT_VOICES.length) expect(taken.has(assigner.voiceFor(cs, [])), cs).toBe(false);
     }
-    // Four flights nearby holding all three Cartesia voices and Rob: the fifth gets Russell, whichever provider it drew.
+    // Five flights nearby holding five distinct voices: the sixth gets the one voice left, whichever provider it drew.
     for (let seed = 0; seed < 20; seed++) {
       const a = new VoiceAssigner(seededRng(seed));
       const held = new Map<string, string>();
-      for (let i = 0; held.size < 4 && i < 500; i++) {
+      for (let i = 0; held.size < PILOT_VOICES.length - 1 && i < 500; i++) {
         const v = a.voiceFor(`X${i}`, [...held.keys()]);
-        if (v.name !== 'Russell' && ![...held.values()].includes(v.name)) held.set(`X${i}`, v.name);
+        if (![...held.values()].includes(v.name)) held.set(`X${i}`, v.name);
       }
-      expect([...held.values()].sort(), `seed ${seed}`).toEqual(['Derrick', 'Gary', 'Rob', 'Sebastian']);
-      expect(a.voiceFor('NEW1', [...held.keys()]).name, `seed ${seed}`).toBe('Russell');
+      expect(held.size, `seed ${seed}`).toBe(PILOT_VOICES.length - 1);
+      const left = PILOT_VOICES.map((v) => v.name).filter((n) => !held.has(n) && ![...held.values()].includes(n));
+      expect(left, `seed ${seed}`).toHaveLength(1);
+      expect(a.voiceFor('NEW1', [...held.keys()]).name, `seed ${seed}`).toBe(left[0]);
     }
+  });
+
+  it('can give Daniel to a pilot, now that tower no longer has him', () => {
+    const { assigner, flights } = session(4);
+    expect(PILOT_VOICES.map((v) => v.name)).toContain('Daniel');
+    expect(flights.filter((cs) => assigner.voiceFor(cs, []).name === 'Daniel').length).toBeGreaterThan(0);
   });
 });

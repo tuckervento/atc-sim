@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, step, TICK_HZ, type Sim } from '../../sim/sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, step, TICK_HZ, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
-import { TOWER_VOICE } from '../../voice/voice-assign.ts';
 import { webAudioSink, type AudioBufferLike, type AudioContextLike, type BufferSourceLike, type PcmSource, type WebAudioSink } from './radio-audio.ts';
+import { initialLog, logEvents } from './event-log.ts';
 import { advance, createSession, type Session } from './session.ts';
 import { createSpeaker, type TraceEntry, type Speaker } from './voice.ts';
 
@@ -169,7 +169,7 @@ function scene(audio?: WebAudioSink) {
 }
 
 describe('the sim speaks', () => {
-  it("puts a TEST session's own calls on the air: check-ins and clear-of-runway calls, each flight in one voice, never tower's", () => {
+  it("puts a TEST session's own calls on the air: check-ins and clear-of-runway calls, each flight in one voice", () => {
     const v = voiced(1);
     run(v, 8 * 60);
     const texts = v.sink.loaded.map((c) => c.line.text);
@@ -178,7 +178,6 @@ describe('the sim speaks', () => {
     const voiceOf = new Map<string, string>();
     for (const c of v.sink.loaded) {
       expect(c.line.speaker).toBe('pilot');
-      expect(c.voice).not.toBe(TOWER_VOICE);
       const cs = c.line.callsign ?? '';
       expect(voiceOf.get(cs) ?? c.voice.name, cs).toBe(c.voice.name);
       voiceOf.set(cs, c.voice.name);
@@ -195,13 +194,12 @@ describe('the sim speaks', () => {
     expect(line?.speaker).toBe('pilot');
     expect(line?.callsign).toBe('DAL4');
     expect(line?.text).toMatch(/Alpha.*Delta four\.$/);
-    expect(line?.voice).not.toBe(TOWER_VOICE.name);
     v.type('DAL4 hold');
     v.wait(3);
     expect(v.speaker.trace.map((t) => t.voice)).toEqual([line?.voice, line?.voice]);
   });
 
-  it("T is the player asking tower: no pilot reply, and tower's answer comes later in tower's voice", () => {
+  it("T is the player asking tower: no pilot reply, and tower's answer comes later as log text only, nothing on the air", () => {
     const v = scene();
     v.type('DAL4 taxi 27 via A');
     v.wait(120);
@@ -210,9 +208,8 @@ describe('the sim speaks', () => {
     v.type('DAL4 request-crossing');
     expect(v.sink.loaded).toHaveLength(before);
     v.wait(15);
-    const tower = v.speaker.trace.slice(before);
-    expect(tower.map((t) => [t.speaker, t.voice])).toEqual([['tower', TOWER_VOICE.name]]);
-    expect(tower[0]?.text).toMatch(/^Delta four, cross(ing)? three six/);
+    expect(v.speaker.trace.slice(before)).toEqual([]);
+    expect(v.sink.loaded).toHaveLength(before);
   });
 
   it('say-again: the pilot repeats their last line on the air, in the same voice; with none yet, "go ahead"', () => {
@@ -244,7 +241,6 @@ describe('the sim speaks', () => {
     v.type('UAL9 hold');
     v.wait(3);
     expect(v.speaker.trace.map((t) => [t.speaker, t.callsign, t.text])).toEqual([['pilot', null, 'Station calling Ground, say again.']]);
-    expect(v.speaker.trace[0]?.voice).not.toBe(TOWER_VOICE.name);
     v.type('DAL4 taxi 27 via A');
     v.wait(120);
     const call = v.aired().at(-1);
@@ -281,6 +277,35 @@ describe('the sim speaks', () => {
     ]);
     expect(aired).toEqual(v.speaker.trace);
   });
+});
+
+describe("tower's crossing answers are text only (P.12)", () => {
+  const events: Array<[string, SimEvent, string]> = [
+    ['crossing-approved', { type: 'crossing-approved', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN' }, 'TWR: DAL4 cross 27 at D approved'],
+    ['crossing-held', { type: 'crossing-held', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'no room beyond the runway' }, 'TWR: DAL4 hold short of 27, no room beyond the runway; will call back'],
+    ['crossing-unable', { type: 'crossing-unable', tick: 300, callsign: 'DAL4', reason: 'runway in use' }, 'TWR: DAL4 unable crossing: runway in use'],
+    ['crossing-cancelled', { type: 'crossing-cancelled', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'traffic on final' }, 'TWR: DAL4 crossing 27 cancelled: traffic on final'],
+  ];
+
+  it("a pilot's call in the same batch, after a crossing answer, still airs", () => {
+    const v = scene();
+    const holding: SimEvent = { type: 'holding-short', tick: 300, callsign: 'DAL4', node: 'aJ', holdShort: null, runways: [], target: { kind: 'taxiway', name: 'B' } };
+    for (const [, event] of events) v.speaker.events([event, holding], v.sim);
+    v.wait(60);
+    expect(v.speaker.trace.map((t) => [t.speaker, t.text])).toEqual(Array(4).fill(['pilot', 'Ground, Delta four, holding short of Bravo.']));
+  });
+
+  for (const [name, event, logText] of events) {
+    it(`${name}: its event-log line is there, and nothing goes on the radio or to the voice server`, () => {
+      const v = scene();
+      v.speaker.events([event], v.sim);
+      v.wait(15);
+      expect(v.sink.loaded).toEqual([]);
+      expect(v.speaker.trace).toEqual([]);
+      const log = logEvents(initialLog(), [event], { tickHz: TICK_HZ, gateLabel: (id) => id }).lines;
+      expect(log.map((l) => l.text)).toEqual([logText]);
+    });
+  }
 });
 
 describe('say-again replays the audio already heard (2.12)', () => {
