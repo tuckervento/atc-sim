@@ -220,6 +220,15 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
     - "on runway 18/36, south of J (runway 9/27)"
     - "on runway 18/36, north of A"
   - **In Chrome:** EVA5194 reads "where: on runway 13R/31L, north-west of Y".
+  - **The same for taxiways** (Q's ask, after the freeze fix): "on J, toward J (runway 4L/22R)"
+    now reads "on J, toward runway 4L/22R".
+    - `onWay` handles both a taxiway and a runway. A junction named after the way it's on loses
+      the repeat. An intersection name like "A/TC" stays.
+    - Test: "on A, toward runway 18/36" and "on A, west of runway 18/36". Red first: "toward A
+      (runway 18/36)".
+    - `npm test` 870 of 870.
+    - In Chrome (seed 42069, AIC2376 crossing 4L on J): "on J, toward runway 4L/22R", then "on
+      J, north-west of runway 4L/22R".
 
 - [x] **Fix: the game froze in Q's P.13 play** — done 2026-11-23 (Q's go-ahead) — verified:
   - **What Q saw** (seed 42069, 5:31): the clock stopped and nothing moved, but the UI and the

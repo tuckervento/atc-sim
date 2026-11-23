@@ -69,26 +69,32 @@ function whereIs(v: AircraftView, index: AirportIndex): string {
   const edge = index.edges.get(loc.edge);
   if (!edge) throw new Error(`${v.callsign}: on edge "${loc.edge}", which the airport doesn't have`);
   const ahead = junctionName(index, loc.to);
-  if (edge.kind === 'runway' && edge.runway !== undefined) return onRunway(edge.runway, ahead);
-  return `on ${edge.name !== undefined ? edge.name : 'an unnamed connector'}, toward ${ahead}`;
+  if (edge.kind === 'runway' && edge.runway !== undefined) return onWay(`runway ${edge.runway}`, withoutRunway(ahead, edge.runway));
+  if (edge.name !== undefined) return onWay(edge.name, ahead);
+  return `on an unnamed connector, toward ${ahead}`;
 }
 
-/**
- * Where an aircraft on `runway` is, from the junction ahead (graph.ts junctionName), without
- * saying that runway twice (Q, 2026-11-23):
- * - "Y (runway 13R/31L)" → "on runway 13R/31L, toward Y"
- * - "runway 13R/31L south-east of K" → "on runway 13R/31L, south-east of K"
- * - other runways in a bracket stay
- */
-function onRunway(runway: string, junction: string): string {
-  const lead = `runway ${runway}`;
-  const text = junction.replace(/ \(runway ([^)]*)\)/g, (_whole, list: string) => {
+/** A junction name with `runway` taken out of its "(runway …)" brackets; a bracket left empty goes. */
+function withoutRunway(junction: string, runway: string): string {
+  return junction.replace(/ \(runway ([^)]*)\)/g, (_whole, list: string) => {
     const rest = list.split(', ').filter((r) => r !== runway);
     return rest.length > 0 ? ` (runway ${rest.join(', ')})` : '';
   });
-  if (text === lead) return `on ${lead}`;
-  if (text.startsWith(`${lead} `)) return `on ${lead}, ${text.slice(lead.length + 1)}`;
-  return `on ${lead}, toward ${text}`;
+}
+
+/**
+ * Where an aircraft on `way` (a taxiway's name, or "runway 13R/31L") is, from the junction ahead
+ * (graph.ts junctionName), without saying the way twice (Q, 2026-11-23):
+ * - "J (runway 4L/22R)" on J → "on J, toward runway 4L/22R"
+ * - "runway 13R/31L south-east of K" on 13R/31L → "on runway 13R/31L, south-east of K"
+ * - a junction of other names ("A/TC", "Y") → "on A, toward A/TC"
+ */
+function onWay(way: string, junction: string): string {
+  if (junction === way) return `on ${way}`;
+  const bracket = junction.match(/^(.*) \((.*)\)$/);
+  if (bracket?.[1] === way && bracket[2] !== undefined) return `on ${way}, toward ${bracket[2]}`;
+  if (junction.startsWith(`${way} `)) return `on ${way}, ${junction.slice(way.length + 1)}`;
+  return `on ${way}, toward ${junction}`;
 }
 
 // ---- instructions ---------------------------------------------------------------------------

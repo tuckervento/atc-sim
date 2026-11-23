@@ -62,6 +62,14 @@ describe('cardLines', () => {
     expect(cardOf(sim, 'DAL3').lines).toContain('where: on runway 18/36, north of A');
   });
 
+  it("on a taxiway, a junction named after that taxiway doesn't repeat it (TEST on A; Q 2026-11-23: \"on J, toward J (runway 4L/22R)\")", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'edge', edge: 'aH1-r2A', from: 'aH1', distanceM: 5 } });
+    addAircraft(sim, { callsign: 'DAL2', type: 'A320', at: { kind: 'edge', edge: 'aJ-aH1', from: 'aJ', distanceM: 20 } });
+    expect(cardOf(sim, 'DAL1').lines).toContain('where: on A, toward runway 18/36');
+    expect(cardOf(sim, 'DAL2').lines).toContain('where: on A, west of runway 18/36');
+  });
+
   it('at a node it names the junction (TEST, at aC: A/C)', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
