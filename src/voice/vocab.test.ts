@@ -8,9 +8,10 @@ import { AIRLINES } from './callsigns.ts';
 import { MAX_HINTS, sttHints } from './vocab.ts';
 
 const AIRPORTS: Array<[string, Airport, number]> = [
-  // Counts as of 2026-11-22, pinned so a change to the list is seen.
-  ['KJFK', loadAirport(kjfkBase, kjfkOverrides), 95],
-  ['TEST', loadAirport(testBase), 87],
+  // Counts as of 2026-11-22, pinned so a change to the list is seen. +2 each in 2.9: the RPA
+  // (Brickyard) and UAL (United) radio names.
+  ['KJFK', loadAirport(kjfkBase, kjfkOverrides), 97],
+  ['TEST', loadAirport(testBase), 89],
 ];
 
 describe.each(AIRPORTS)('sttHints at %s', (_, airport, count) => {

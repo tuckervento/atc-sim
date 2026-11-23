@@ -13,8 +13,16 @@ import type { AircraftStatus, AircraftView } from '../sim/sim.ts';
 import { callsignSpoken } from './callsigns.ts';
 import { radioNames, type RadioNames } from './names.ts';
 
+/**
+ * What the live context reads of an aircraft: an `AircraftView` fits, and so does a situation
+ * written by hand (tools/voice-regression), whose clearance has no path.
+ */
+export type ContextAircraft = Pick<AircraftView, 'callsign' | 'type' | 'role' | 'controller' | 'status' | 'location' | 'crossings' | 'holdPosition'> & {
+  clearance: { taxi: Taxi } | null;
+};
+
 /** The aircraft the player can talk to: those on ground's frequency. */
-export function onFrequency(aircraft: readonly AircraftView[]): Set<string> {
+export function onFrequency(aircraft: readonly Pick<AircraftView, 'callsign' | 'controller'>[]): Set<string> {
   return new Set(aircraft.filter((a) => a.controller === 'ground').map((a) => a.callsign));
 }
 
@@ -41,7 +49,7 @@ function edgeSaid(edge: Edge, names: RadioNames): string | null {
   return edge.kind === 'rampLane' ? `ramp lane ${edge.name}` : edge.name;
 }
 
-function positionSaid(view: AircraftView, edges: ReadonlyMap<string, Edge>, names: RadioNames): string {
+function positionSaid(view: ContextAircraft, edges: ReadonlyMap<string, Edge>, names: RadioNames): string {
   const loc = view.location;
   const edgeId = loc.kind === 'edge' ? loc.edge : loc.arrivedVia;
   const edge = edgeId === null ? undefined : edges.get(edgeId);
@@ -71,7 +79,7 @@ function clearanceSaid(taxi: Taxi, names: RadioNames): string {
   return `taxi to ${destinationSaid(taxi.to, names)} via ${taxi.via.map(itemSaid).join(', ')}${hold}`;
 }
 
-function flightLine(view: AircraftView, edges: ReadonlyMap<string, Edge>, names: RadioNames, lastLine: string | undefined): string {
+function flightLine(view: ContextAircraft, edges: ReadonlyMap<string, Edge>, names: RadioNames, lastLine: string | undefined): string {
   const spoken = callsignSpoken(view.callsign, view.type as AircraftTypeCode);
   const parts = [`${view.callsign} "${spoken}" ${view.type}, ${view.role}. Status: ${positionSaid(view, edges, names)}.`];
   if (view.clearance !== null) parts.push(`Clearance: ${clearanceSaid(view.clearance.taxi, names)}.`);
@@ -87,7 +95,7 @@ function flightLine(view: AircraftView, edges: ReadonlyMap<string, Edge>, names:
  * The live part of the interpreter's prompt. `lastLines`: each flight's most recent radio line,
  * when the caller has them (the radio, from 2.5).
  */
-export function liveContext(aircraft: readonly AircraftView[], airport: Airport, lastLines: ReadonlyMap<string, string> = new Map()): string {
+export function liveContext(aircraft: readonly ContextAircraft[], airport: Airport, lastLines: ReadonlyMap<string, string> = new Map()): string {
   const names = radioNames(airport);
   const edges = new Map(airport.edges.map((e) => [e.id, e]));
   const configId = airport.defaultConfiguration ?? airport.configurations[0]?.id;
