@@ -236,6 +236,25 @@ export function readAnswer(text: string, onFrequency: ReadonlySet<string>): Inte
   return { ok: true, command, terse };
 }
 
+/**
+ * A terse answer (Phase 2 PLAN, 2.10: the model answers in the console's syntax, about a tenth of
+ * JSON's output tokens) as a command, or not understood. Ported from the spike's
+ * `parseTerseAnswer` (interp/shape.ts): the console's parser reads it, and the command then goes
+ * through readAnswer's own checks, so it's held to exactly the JSON answer's rules. A line that
+ * doesn't parse names its pilot when its first word is a flight on frequency.
+ */
+export function readTerse(text: string, onFrequency: ReadonlySet<string>): Interpretation {
+  const line = text.trim();
+  if (line === '') return { ok: false, callsign: null, reason: 'no answer text' };
+  const first = line.split(/\s/, 1)[0] ?? '';
+  const notUnderstood = (reason: string): Interpretation => ({ ok: false, callsign: onFrequency.has(first) ? first : null, reason });
+  if (/[\r\n]/.test(line)) return notUnderstood('terse answer is more than one line');
+  const parsed = parseTerse(line);
+  if (!parsed.ok) return notUnderstood(`terse answer doesn't parse: ${parsed.error.message}`);
+  if (parsed.command.type !== 'transmission') return notUnderstood(`terse answer is a ${parsed.command.type}, not a transmission`);
+  return readAnswer(JSON.stringify(parsed.command), onFrequency);
+}
+
 // ---- terse rendering ---------------------------------------------------------------------
 
 /** A name as the console writes it: `#` before one that starts with a digit or is spelled like a keyword. */

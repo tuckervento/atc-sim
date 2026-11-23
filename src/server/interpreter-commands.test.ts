@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseTerse } from '../sim/terse.ts';
-import { readAnswer } from '../voice/answer.ts';
+import { readAnswer, readTerse, toTerse } from '../voice/answer.ts';
 import { TRANSMISSION_SCHEMA } from '../voice/schema.ts';
 
 const TERSE_TESTS = join(import.meta.dirname, '..', 'sim', 'terse.test.ts');
@@ -83,6 +83,14 @@ describe("the interpreter's schema and answer reader, on every valid command in 
     for (const { input, command } of transmissions) {
       const read = readAnswer(JSON.stringify(command), onFrequency);
       expect(read, input).toEqual({ ok: true, command, terse: expect.any(String) });
+    }
+  });
+
+  it('comes back from readTerse, the terse answer reader (2.10), as the same command readAnswer gives', () => {
+    const onFrequency = new Set(transmissions.flatMap(({ command }) => (command.callsign === null ? [] : [command.callsign])));
+    for (const { input, command } of transmissions) {
+      expect(readTerse(toTerse(command), onFrequency), input).toEqual(readAnswer(JSON.stringify(command), onFrequency));
+      expect(readTerse(input, onFrequency), input).toEqual({ ok: true, command, terse: expect.any(String) });
     }
   });
 });

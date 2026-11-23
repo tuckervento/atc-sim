@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readAnswer } from './answer.ts';
+import { readAnswer, readTerse } from './answer.ts';
 
 const ON_FREQUENCY = new Set(['DLH405', 'DAL4']);
 
@@ -100,5 +100,39 @@ describe('readAnswer', () => {
   it('escapes names spelled like keywords, and names that start with a digit, in the terse form', () => {
     const taxi = { type: 'taxi', to: { kind: 'hangar', name: '17' }, via: [{ taxiway: 'VIA', turn: null }], holdShort: [] };
     expect(readAnswer(withInstruction(taxi), ON_FREQUENCY)).toMatchObject({ ok: true, terse: 'DLH405 taxi hangar #17 via #VIA' });
+  });
+});
+
+describe('readTerse (2.10)', () => {
+  const terseNotUnderstood = (text: string) => {
+    const read = readTerse(text, ON_FREQUENCY);
+    if (read.ok) throw new Error(`expected not understood for ${text}, got ${read.terse}`);
+    return read;
+  };
+
+  it('reads a terse answer as the command its JSON gives', () => {
+    expect(readTerse('DLH405 taxi 31L via L:A R:KE hs 31R K', ON_FREQUENCY)).toEqual(readAnswer(JSON.stringify(VALID), ON_FREQUENCY));
+    expect(readTerse('  DLH405 taxi 31L via L:A R:KE hs 31R K\n', ON_FREQUENCY)).toMatchObject({ ok: true });
+  });
+
+  it("gives not understood for Phase 0's garbled terse answer, naming the pilot it addressed", () => {
+    expect(terseNotUnderstood('DLH405 taxi 31L via L:A R:KE hs 31R K”】【')).toMatchObject({ callsign: 'DLH405', reason: expect.stringContaining("doesn't parse") });
+  });
+
+  it("names no pilot for an answer that doesn't parse when its first word is no flight on frequency", () => {
+    // A valid command to a flight off frequency is a command: the sim answers it (as readAnswer).
+    expect(readTerse('UAE202 taxi 31L via A', ON_FREQUENCY)).toMatchObject({ ok: true });
+    expect(terseNotUnderstood('UAE202 taxi 31L via')).toMatchObject({ callsign: null });
+    expect(terseNotUnderstood('Sure! DLH405 taxi 31L via A')).toMatchObject({ callsign: null });
+  });
+
+  it('gives not understood for empty text, two lines, and a crossing request', () => {
+    expect(terseNotUnderstood('  ')).toMatchObject({ callsign: null, reason: 'no answer text' });
+    expect(terseNotUnderstood('DLH405 hold\nDAL4 hold')).toMatchObject({ callsign: 'DLH405', reason: expect.stringContaining('more than one line') });
+    expect(terseNotUnderstood('DLH405 request-crossing')).toMatchObject({ callsign: 'DLH405', reason: expect.stringContaining('not a transmission') });
+  });
+
+  it('reads "? say-again" as the unknown station', () => {
+    expect(readTerse('? say-again', ON_FREQUENCY)).toEqual({ ok: true, command: { type: 'transmission', callsign: null, instructions: [{ type: 'say-again' }] }, terse: '? say-again' });
   });
 });

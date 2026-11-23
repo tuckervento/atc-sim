@@ -99,6 +99,14 @@ describe('the voice regression tool', () => {
     expect(r.out).toContain('- DAL4 "Delta four" A321, departure.');
   });
 
+  it('dry run of the terse variant (2.10): its own prompt, with the checklist, and no provider call', async () => {
+    const r = await run(['--dry-run', '--variant', 'terse']);
+    expect(r.code).toBe(0);
+    expect(r.fetches).toBe(0);
+    expect(r.out).toContain('variant terse');
+    expect(r.out).toContain('## Before you answer, check the syntax');
+  });
+
   it('refuses to start without --audio, or with a recording missing, naming where they are, before anything paid', async () => {
     const none = await run([]);
     expect(none.code).toBe(1);

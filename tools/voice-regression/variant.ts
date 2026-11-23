@@ -6,8 +6,8 @@
 import type { Airport } from '../../src/airport/types.ts';
 import { openaiInterpreter } from '../../src/server/openai.ts';
 import type { Interpreter } from '../../src/server/services.ts';
-import { readAnswer, type Interpretation } from '../../src/voice/answer.ts';
-import { staticPrompt } from '../../src/voice/prompt.ts';
+import { readAnswer, readTerse, type Interpretation } from '../../src/voice/answer.ts';
+import { staticPrompt, terseStaticPrompt } from '../../src/voice/prompt.ts';
 import type { JsonSchema } from '../../src/voice/protocol.ts';
 import { TRANSMISSION_SCHEMA } from '../../src/voice/schema.ts';
 
@@ -31,6 +31,14 @@ export const VARIANTS: Readonly<Record<string, InterpreterVariant>> = {
     prompt: staticPrompt,
     schema: TRANSMISSION_SCHEMA,
     read: readAnswer,
+    keyVar: 'OPENAI_API_KEY',
+    interpreter: (key) => openaiInterpreter({ key }),
+  },
+  terse: {
+    description: 'gpt-6-luna, terse output with the syntax checklist, read by parseTerse (2.10)',
+    prompt: terseStaticPrompt,
+    schema: null,
+    read: readTerse,
     keyVar: 'OPENAI_API_KEY',
     interpreter: (key) => openaiInterpreter({ key }),
   },

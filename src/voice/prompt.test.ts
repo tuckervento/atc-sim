@@ -5,7 +5,7 @@ import testBase from '../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../airport/load.ts';
 import type { Airport } from '../airport/types.ts';
 import { AIRLINES } from './callsigns.ts';
-import { staticPrompt } from './prompt.ts';
+import { staticPrompt, terseStaticPrompt } from './prompt.ts';
 
 const AIRPORTS: Record<string, () => Airport> = {
   KJFK: () => loadAirport(kjfkBase, kjfkOverrides),
@@ -52,5 +52,29 @@ describe('staticPrompt names', () => {
     expect(full).toContain('7 (seven)');
     const bare = staticPrompt({ ...test, holdingAreas: [], hangars: [], edges: test.edges.filter((e) => e.kind !== 'rampLane') });
     for (const gone of ['Holding pads', 'Penalty boxes', 'Hardstands', 'Hangars', 'Ramp lanes']) expect(bare).not.toContain(gone);
+  });
+});
+
+describe.each(Object.keys(AIRPORTS))('terseStaticPrompt at %s (2.10)', (id) => {
+  const load = AIRPORTS[id] as () => Airport;
+  const airport = load();
+  const prompt = terseStaticPrompt(airport);
+
+  it('is byte-identical across calls, and from a freshly loaded copy of the airport', () => {
+    expect(terseStaticPrompt(airport)).toBe(prompt);
+    expect(terseStaticPrompt(load())).toBe(prompt);
+  });
+
+  it("asks for the terse syntax, ends with the spike's checklist, and has the same names section as the JSON prompt", () => {
+    expect(prompt).toContain("in the game's terse command syntax");
+    expect(prompt).toContain('## Before you answer, check the syntax');
+    expect(prompt.trimEnd().endsWith('The answer is one line that starts with the callsign (or "?" for an unknown station).')).toBe(true);
+    const names = staticPrompt(airport).slice(staticPrompt(airport).indexOf("## The airport's names"));
+    expect(prompt).toContain(names);
+    expect(prompt).not.toContain('{"type": "transmission"');
+  });
+
+  it('has every destination the terse grammar has, hardstand and hangar included', () => {
+    for (const word of ['ramp T4', 'pad', 'penalty', 'hardstand', 'hangar']) expect(prompt).toContain(word);
   });
 });

@@ -388,9 +388,52 @@ parallel wave").
 
 ## In Progress
 
+- [ ] 2.10 — One bounded try at the latency gap (started 2026-11-22; plan:
+  `~/.claude/plans/compressed-inventing-platypus.md`). **Measured; waiting on Q's decision on
+  the game's default.** `docs/voice-latency.md` has the runs and the recommendation.
+  - **Done, verified by me:**
+    - `readTerse` (`src/voice/answer.ts`) and `terseStaticPrompt` (`src/voice/prompt.ts`), with
+      the `terse` variant in `tools/voice-regression/variant.ts`.
+    - Tests, each red first:
+      - `interpreter-commands.test.ts`: every valid command in `terse.test.ts` comes back from
+        `readTerse` as `readAnswer` gives it.
+      - `answer.test.ts`, 5:
+        - the garbled `K”】【` answer names its pilot
+        - an off-frequency first word names none
+        - empty text, two lines and a crossing request aren't commands
+        - `? say-again` is the unknown station
+        - break check: with the pilot never named, 2 tests fail; restored byte for byte
+      - `prompt.test.ts`, 3 at KJFK and TEST: byte-identical; the checklist and the JSON
+        prompt's names section; hardstand and hangar.
+      - `voice-regression.test.ts`: the terse dry run makes no provider call.
+    - `npm run typecheck` exit 0; `npm test` **757 of 757** (96 files, 77.5 s).
+  - **Three paid runs** (cap $0.25 each), alternating json, terse, json, terse with 2.9's run:
+    - **terse:** 29 and 30 of 33 exact; interpreter median 929 and 863 ms, p95 1499 and 1328 ms.
+    - **json:** 29 of 33; interpreter median 1348 ms, p95 2521 ms (2.9's: 28, 1303 / 2217 ms).
+    - Spend **$0.0363 + $0.0382 + $0.0363 = $0.1108**.
+  - **Next:** Q's OK or no on making terse the game's interpreter. With an OK, the switch
+    follows, with its own short plan and tests: the server's request without the schema, the
+    browser building `terseStaticPrompt` and reading with `readTerse`. With a no, 2.10 closes with
+    the doc.
+
 ## Blocked
 
 ## Deviations & Decisions
+
+- 2026-11-22 — **2.10: no faster model is tried (Q).** PLAN asks for "one faster current model,
+  if there is one", and there isn't one.
+  - **The check:** both accounts' model lists were checked 2026-11-22. OpenAI has nothing newer in
+    gpt-6-luna's tier; `gpt-6.1-terra`, `gpt-6.2-sol` and `gpt-6.2-astra` are larger, and
+    aggregators give Astra 2.55 s to first token. Anthropic's Haiku 5.5 is the model Phase 0
+    measured.
+  - **Phase 0's Haiku numbers:** about 140 ms faster than gpt-6-luna with JSON, less accurate,
+    and slower than gpt-6-luna with terse (1.21 s vs 0.76 s).
+  - **So:** the plan's default candidate (Haiku, with the Anthropic SDK and a server interpreter)
+    wasn't built. The 4-run budget went to terse twice and a fresh json baseline (3 runs).
+  - The `terse` prompt is the spike's word for word, with 2.3's changes, plus the named-place
+    line for the hardstand, hangar and named pads (`pad KILO`, `hangar DAL`). `readTerse` names
+    the pilot of a line that doesn't parse when its first word is a flight on frequency; the
+    spike named none.
 
 - 2026-11-22 — **The parallel wave: 2.8, 2.9 and 2.12 at once** (Q: "whichever tasks can be
   parallelized by subagents in the next wave"). Each by its own subagent (Opus) in its own
@@ -706,7 +749,7 @@ parallel wave").
 
 ## Next Up
 
-- 2.10 — One bounded try at the latency gap (needs 2.9, done): variants go in
-  `tools/voice-regression/variant.ts`, at most 4 regression runs. Today's baseline is 2.9's run:
-  28 of 33 exact, interpreter median 1303 ms. Line 02's non-JSON answer is worth a look there.
-- 2.11 — Q's voice run (needs 2.6 and 2.7, done): can run now, best after 2.10.
+- 2.10's last step (In Progress): Q's decision on the game's interpreter, then the switch if it's
+  yes.
+- 2.11 — Q's voice run (needs 2.6 and 2.7, done): best after 2.10's decision, so the numbers
+  are the final loop's.

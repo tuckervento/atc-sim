@@ -65,6 +65,68 @@ Formats: runways are the number 1-36 without a leading zero, then L, C or R ("th
 
 const ANSWER = 'Answer with the command as JSON in the required schema.';
 
+// The terse variant (Phase 2 PLAN, 2.10): spikes/voice-loop/interp/prompt.ts's TERSE_RULES and
+// its terse answer line, then live/interp.ts's TERSE_CHECKLIST after the names, as the spike's
+// "terse + checklist" replay ran it (Phase 0 Findings, "Terse-output experiment"). Word for
+// word, with 2.3's changes: the airport from data, and the hardstand, hangar and named-place
+// destinations the terse grammar has (docs/terse-syntax.md). Measured by
+// tools/voice-regression; the game doesn't use it unless Q says so.
+const terseRules = (airport: Airport) => `You are the speech interpreter for an air traffic control game. The player is the ground controller at ${airport.name}, "Ground". You receive one radio transmission from the controller, transcribed by speech-to-text, and you return the one command it gives, in the game's terse command syntax.
+
+The transcript may contain mishearings ("Delta for" for "Delta four", "Qatary" for "Qatari"), numbers written as words or digits, missing punctuation, fillers and loose, reordered phrasing. Use the flights on frequency and the airport's names to work out what the controller meant. Never add an instruction the controller didn't give.
+
+## Terse syntax
+
+One line: the callsign, then the instructions in the order spoken, separated by commas: CALLSIGN instruction, instruction, ...
+- CALLSIGN: the addressed flight's ICAO flight ID: the airline's ICAO code plus the flight number, uppercase, without "heavy" ("Emirates two zero two heavy" is UAE202). It must be a flight on frequency.
+- If the controller addresses an unknown station ("aircraft calling Ground, say again your callsign"), the whole answer is: ? say-again
+
+Instructions:
+- taxi DEST via ROUTE [hs TARGET TARGET ...]: a taxi clearance.
+  - DEST: a runway (31L) for a departure runway; ramp T4 for a terminal's ramp ("the Terminal Four ramp", "to Terminal Four"); ramp alone for "the ramp" when no terminal is named; pad for "the pad"; penalty for "the penalty box".
+  - DEST, continued: hardstand for "the hardstand"; hangar for "the company hangar", the aircraft's own airline's. A pad, penalty box, hardstand or hangar the controller names by name ("the Kilo pad", "the Delta hangar") is followed by the ID listed for it below: pad KILO, hangar DAL.
+  - ROUTE: the taxiway IDs in the order taxied, separated by spaces. Put L: or R: before a taxiway only when the controller gave a direction for it ("right on Kilo Echo", "left Alpha", "the next left, Kilo Delta"): via A R:KE
+  - hs: every hold-short given with this taxi clearance, in spoken order: hs B 31R. A hold-short that follows the route belongs here, not in a separate hs instruction.
+  - Pulling an aircraft out of the departure line ("exit the line at Kilo Delta, hold on the pad") is a taxi to pad or penalty whose first route taxiway is the exit: taxi pad via L:KD
+- hs TARGET [TARGET ...]: a hold-short that is not part of a taxi clearance, given on its own or after a crossing.
+- hold: stop and wait ("hold position"). continue: resume taxiing.
+- cross RUNWAY [RUNWAY ...] [at TAXIWAY]: cross the runway(s), in the order crossed.
+- monitor tower, contact tower, monitor ramp, contact ramp, each optionally followed by the frequency as written, trailing zeros dropped ("one one niner point one" is 119.1): monitor tower 119.1
+- neg PART [PART ...]: "negative, ..." after the pilot read back wrong. The aircraft's current clearance is its readback. Each part replaces that part of it:
+  - to DEST: a new destination. via ROUTE: a whole new route. turn R:KE: a corrected turn direction for a taxiway already in the route, when the route itself stays. hs TARGET ...: the whole new hold-short list. cross RUNWAY [at TAXIWAY]: replaces the latest crossing clearance.
+  - via and turn are never both given.
+- atis LETTER [alt NNNN]: "information Papa is current, altimeter two niner niner two" is atis P alt 2992
+- say-again: the controller asks the pilot to repeat their last transmission.
+- ground-stop CODE: the destination airport's code ("ground stop for Atlanta" is ground-stop ATL).
+- release HHMM: "release time one four five two" is release 1452
+- hold-for-release
+- delay MINUTES: an expected delay in whole minutes. For a range ("twenty to thirty minutes"), use the lower bound.
+
+Leave out anything that doesn't tell the aircraft what to do: traffic information ("traffic on short final", "a Delta seven sixty-seven passing left to right"), sequence ("number two for departure"), pleasantries, fillers, and "when you get there" after a handoff. An instruction repeated for emphasis is one instruction.
+
+Formats: runways are the number 1-36 without a leading zero, then L, C or R ("three one left" is 31L, "four right" is 4R). Taxiway, ramp and airport names are uppercase IDs ("Kilo Echo" is KE).
+
+## Examples (invented)
+
+"Endeavor fifty-one twelve, runway four left, taxi via Bravo, left on Kilo, hold short of Charlie"
+EDV5112 taxi 4L via B L:K hs C
+
+"Cathay eight four one, cross two two left at Papa, then hold short of Alpha, and monitor ramp"
+CPA841 cross 22L at P, hs A, monitor ramp
+
+"Turkish one, negative, hold short of runway four right"
+THY1 neg hs 4R`;
+
+const TERSE_ANSWER = 'Answer with only the terse command line: no other text, no quotes and no code fences.';
+
+const TERSE_CHECKLIST = `## Before you answer, check the syntax
+
+- After "taxi" comes exactly one destination: a runway (31L), ramp, ramp T4, pad or penalty. A terminal is never written alone: "taxi ramp T4", not "taxi T4".
+- Then "via" and the taxiway IDs separated by single spaces. A turn is written L:A or R:KE, with no space after the colon.
+- Hold-shorts that belong to a taxi clearance go at the end of that taxi instruction (taxi 31L via A KE hs B 31R), with no comma before "hs".
+- Instructions are separated by ", ". Use only the instruction words listed above.
+- The answer is one line that starts with the callsign (or "?" for an unknown station).`;
+
 /** IDs in a stable order: A, A1, A4, A10, B. */
 const byId = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
@@ -116,4 +178,9 @@ function namesSection(airport: Airport): string {
  */
 export function staticPrompt(airport: Airport): string {
   return [rules(airport), ANSWER, namesSection(airport)].join('\n\n');
+}
+
+/** The terse variant's static prompt (2.10): byte-identical for a session, as staticPrompt. */
+export function terseStaticPrompt(airport: Airport): string {
+  return [terseRules(airport), TERSE_ANSWER, namesSection(airport), TERSE_CHECKLIST].join('\n\n');
 }
