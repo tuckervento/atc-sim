@@ -18,7 +18,7 @@ PLAN 2.10 allows one bounded try at the gap, in at most 4 regression runs:
 
 | Variant | Model | Answer | Prompt | Reader |
 |---|---|---|---|---|
-| `json` (the game today, 2.3) | gpt-6-luna | strict JSON schema | `staticPrompt` | `readAnswer` |
+| `json` (2.3; the game's until Q chose terse) | gpt-6-luna | strict JSON schema | `staticPrompt` | `readAnswer` |
 | `terse` | gpt-6-luna | one line of the console's syntax, no schema | `terseStaticPrompt`: the spike's terse rules, then the names, then `TERSE_CHECKLIST` | `readTerse`: `parseTerse`, then `readAnswer`'s own checks |
 
 **No faster model (Q, 2026-11-22).** Both accounts' model lists were checked on 2026-11-22
@@ -89,38 +89,35 @@ doesn't decide anything.
 - **terse:** $0.0054, about $0.00015 a call.
 - **Spend for 2.10's three runs: $0.1108.**
 
-## Recommendation
+## Decision: terse (Q, 2026-11-22)
 
-**Make terse the game's interpreter, with Q's OK.**
-- **Speed:** it takes 0.42–0.48 s off the interpreter's median and roughly 1 s off its p95,
-  with no loss in accuracy on the regression set.
-- **Estimate for the live loop:** applied to Phase 0's live median of 2.2 s, it's about 1.75 s,
-  under the 2.0 s v1 target. That's an estimate, not a measurement. 2.11 measures the real
-  loop, and is also the check that Phase 0's 6-point loss on other phrasing doesn't come back.
+Q played a session with each interpreter at KJFK seed 5 (`investigations/2.10-voice-play.md`),
+and chose terse: "terse seems a little more consistent", "yeah, terse is good".
 
-If Q agrees, the switch is small:
-- the server's interpreter request goes without the schema
-- the browser builds `terseStaticPrompt` and reads answers with `readTerse`
-- tests check that a terse answer gives the same `Command`, and a garbled one gives "not
-  understood"
+| Q's session | Understood | Interpreter median / p95 | Release to answer, median |
+|---|---|---|---|
+| json, 7 transmissions logged | 6 of 7 | 1.74 / 2.20 s | 12.97 s (pauses) |
+| terse, 26 transmissions | 26 of 26 | 1.09 / 1.56 s | **1.73 s** |
 
-The JSON path stays in the code for the regression tool.
+- Terse's 1.73 s is the first end-to-end measurement with Q's microphone, and it's under the
+  2.0 s v1 target. Both sessions' p95s are pauses: a reply waits for resume, and the wait counts.
+- The accuracy comparison isn't fair. Q learned partway through to put a word between taxiway
+  names, and the terse session had more simple calls. Latency is the fair comparison.
+- What both sessions found isn't about the interpreter: the transcripts have no commas, "left"
+  is heard as "lima", and the sim refuses some turns. Those are follow-ups in the investigation.
 
-## Trying both in the game (Q, 2026-11-22)
+**As built:**
+- The game reads transmissions with `terseStaticPrompt`, no schema, and `readTerse`.
+- The json path stays in the code, behind `?interp=json` in the dev build and the regression
+  tool's `--variant json`.
 
-Q decides the default after playing both. The dev build has a switch for it:
-`?interp=terse` plays the terse interpreter, and no parameter (or `?interp=json`) plays the game
-as it is today. Anything else is refused with a message. The Pages build has no voice, so the
+## Switching back
+
+The dev build reads `?interp=`:
+- no parameter, or `?interp=terse`: the default
+- `?interp=json`: strict JSON
+- anything else is refused with a message
+
+The event log's first line says which interpreter is on, and each session log's transmission
+rows record it (`voice-report` prints "Interpreter: …"). The Pages build has no voice, so the
 switch isn't there.
-
-1. `npm run voice-server -- --max-spend 1`, and in another terminal `npm run dev`.
-2. In Chrome, open `http://localhost:5173/?airport=KJFK&seed=5` for json, or
-   `http://localhost:5173/?airport=KJFK&seed=5&interp=terse` for terse. The event log's first
-   line says which: "Voice on (json interpreter)." or "Voice on (terse interpreter).".
-3. Play by voice, holding Space to talk.
-4. Each page load writes its own log to `voice-logs/`. `npm run voice-report --
-   voice-logs/<file>` prints the session's latency and spend, and says "Interpreter: json" or
-   "Interpreter: terse".
-
-What to listen for with terse: transmissions the game should have understood that get "say
-again" instead. JSON can't break that way, but terse can, on a slip in syntax.

@@ -49,7 +49,7 @@ async function start(): Promise<void> {
   document.title = `${airport.id} — ATC Ground`;
   let voice: VoiceStart | null = null;
   if (import.meta.env.DEV) {
-    // Dev only (2.10): which interpreter reads spoken transmissions, so Q can play both.
+    // Dev only (2.10): which interpreter reads spoken transmissions; terse unless ?interp=json.
     const interp = parseInterpParam(window.location.search);
     if (!interp.ok) {
       showError(interp.message, []);

@@ -14,15 +14,15 @@ export function parseSeedParam(search: string): SeedParamResult {
   return { ok: true, seed };
 }
 
-/** Which interpreter reads spoken transmissions (2.10): strict JSON, the default, or terse output. */
+/** Which interpreter reads spoken transmissions (2.10): terse output, the default (Q, 2026-11-22), or strict JSON. */
 export type InterpMode = 'json' | 'terse';
 
 export type InterpParamResult = { ok: true; interp: InterpMode } | { ok: false; message: string };
 
-/** `?interp=json|terse` (dev only, to play both before Q picks the default). Absent or empty: json. */
+/** `?interp=terse|json` (dev only). Absent or empty: terse, which Q chose after playing both (2.10). */
 export function parseInterpParam(search: string): InterpParamResult {
   const raw = new URLSearchParams(search).get('interp') ?? '';
-  if (raw === '' || raw === 'json') return { ok: true, interp: 'json' };
-  if (raw === 'terse') return { ok: true, interp: 'terse' };
+  if (raw === '' || raw === 'terse') return { ok: true, interp: 'terse' };
+  if (raw === 'json') return { ok: true, interp: 'json' };
   return { ok: false, message: `Bad interp "${raw}": use json or terse, e.g. ?interp=terse.` };
 }

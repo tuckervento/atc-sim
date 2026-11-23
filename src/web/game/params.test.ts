@@ -21,9 +21,9 @@ describe('parseSeedParam', () => {
 });
 
 describe('parseInterpParam (2.10: try the json and terse interpreters)', () => {
-  it('gives json when absent or empty, and the mode named', () => {
-    expect(parseInterpParam('')).toEqual({ ok: true, interp: 'json' });
-    expect(parseInterpParam('?seed=5&interp=')).toEqual({ ok: true, interp: 'json' });
+  it('gives terse, the default since Q chose it (2.10), when absent or empty, and the mode named', () => {
+    expect(parseInterpParam('')).toEqual({ ok: true, interp: 'terse' });
+    expect(parseInterpParam('?seed=5&interp=')).toEqual({ ok: true, interp: 'terse' });
     expect(parseInterpParam('?interp=json')).toEqual({ ok: true, interp: 'json' });
     expect(parseInterpParam('?seed=5&interp=terse')).toEqual({ ok: true, interp: 'terse' });
   });

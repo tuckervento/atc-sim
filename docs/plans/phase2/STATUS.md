@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (the parallel wave: 2.8, 2.9 and 2.12 done; 2.10 next)_
+_Last updated: 2026-11-22 (2.10 done: the game's interpreter is terse; 2.11 next)_
 
 ## Snapshot
 
-10 of 12 tasks done. Left: 2.10 (the latency try, needs 2.9: done) and 2.11 (Q's voice run).
+11 of 12 tasks done. Left: 2.11 (Q's voice run).
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -40,17 +40,89 @@ _Last updated: 2026-11-22 (the parallel wave: 2.8, 2.9 and 2.12 done; 2.10 next)
 - **Say-again replays the audio already heard** (2.12): the browser keeps each speaker's last
   line that played through, and a say-again that repeats it plays it again with no speak request;
   the trace and the log mark it replayed. Checked in Chrome at KJFK seed 5.
+- **The game's interpreter is terse** (2.10, Q's choice after playing both): gpt-6-luna answers
+  in the console's syntax, read by `parseTerse`. On the regression set it scored 29–30 of 33
+  against json's 28–29, with an interpreter median of 0.86–0.93 s against 1.30–1.35 s. In Q's
+  terse session, release to answer had a median of **1.73 s**, under the 2.0 s v1 target.
+  `?interp=json` in the dev build plays json.
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
-stay at the root. Next: 2.10, the bounded latency try (2.11 can run now, best after 2.10). Open
-for Q: 18 airline radio names not yet confirmed (Deviations, "2.2: radio names", and 2.9's RPA
+stay at the root. Next: 2.11, Q's voice run (Q's two 2.10 sessions mostly cover it), and the
+follow-ups from Q's play in `investigations/2.10-voice-play.md` (Next Up). Open for Q: 18 airline radio names not yet confirmed (Deviations, "2.2: radio names", and 2.9's RPA
 and UAL); 2.2's readbacks spell word-named lanes letter by letter (Deviations, "2.3: found in
 2.2"); 2.9's four extra fixture type changes and 2.12's end-to-end question (Deviations, "The
 parallel wave").
 
 ## Completed
 
+- [x] 2.10 — One bounded try at the latency gap — done 2026-11-22 (me, inline, in the main
+  checkout). **Q chose terse, and it's now the game's interpreter** (Deviations, "2.10: the
+  game's interpreter is terse"). `docs/voice-latency.md` has the runs and the decision;
+  `investigations/2.10-voice-play.md` has Q's two play sessions.
+  - **Done, verified by me:**
+    - `readTerse` (`src/voice/answer.ts`) and `terseStaticPrompt` (`src/voice/prompt.ts`), with
+      the `terse` variant in `tools/voice-regression/variant.ts`.
+    - Tests, each red first:
+      - `interpreter-commands.test.ts`: every valid command in `terse.test.ts` comes back from
+        `readTerse` as `readAnswer` gives it.
+      - `answer.test.ts`, 5:
+        - the garbled `K”】【` answer names its pilot
+        - an off-frequency first word names none
+        - empty text, two lines and a crossing request aren't commands
+        - `? say-again` is the unknown station
+        - break check: with the pilot never named, 2 tests fail; restored byte for byte
+      - `prompt.test.ts`, 3 at KJFK and TEST: byte-identical; the checklist and the JSON
+        prompt's names section; hardstand and hangar.
+      - `voice-regression.test.ts`: the terse dry run makes no provider call.
+    - `npm run typecheck` exit 0; `npm test` **757 of 757** (96 files, 77.5 s).
+  - **Three paid runs** (cap $0.25 each), alternating json, terse, json, terse with 2.9's run:
+    - **terse:** 29 and 30 of 33 exact; interpreter median 929 and 863 ms, p95 1499 and 1328 ms.
+    - **json:** 29 of 33; interpreter median 1348 ms, p95 2521 ms (2.9's: 28, 1303 / 2217 ms).
+    - Spend **$0.0363 + $0.0382 + $0.0363 = $0.1108**.
+  - **The dev switch, so Q can play both before deciding (Q, 2026-11-22). Done, verified by me:**
+    - `?interp=terse` plays the terse interpreter; no parameter (or `?interp=json`) plays the
+      game as it is today; anything else is refused with a message (`parseInterpParam`,
+      `src/web/game/params.ts`).
+    - The parameter is read only in the dev build. The `Transmitter` takes a required `interp`,
+      which picks its prompt, schema and reader. The status line says which interpreter is on.
+    - Each transmission row carries `interp`, checked by `parseLogRow`. `voice-report` prints
+      "Interpreter: …", counting a row from before 2.10 as json.
+    - Tests, each red first:
+      - `params.test.ts`, 2
+      - `transmit.test.ts`, 2: terse sends `terseStaticPrompt` with no schema, applies
+        `DAL4 taxi 27 via A`, gives "say again" for `JBU11 hold?`, and logs terse; json sends the
+        schema and logs json
+      - `session-log.test.ts`, 1
+      - `voice-report.test.ts`, 1, plus its pinned full report gaining the line
+    - `npm run typecheck` exit 0; `npm test` **763 of 763**. `npm run build` exit 0, and `dist/`
+      has no voice-server reference and no `interp`.
+    - **Chrome, dev build plus `npm run voice-server -- --max-spend 1`:**
+      - `&interp=x` shows "Bad interp "x": use json or terse, e.g. ?interp=terse."
+      - `&interp=terse` at KJFK seed 5 shows "Voice on (terse interpreter).".
+      - After WJA3571's check-in (6:17), `atcTransmitSpeech("Westjet three five seven one, runway
+        three one left, taxi via Golf")` was heard and read as `WJA3571 taxi 31L via G`, then
+        read back ("Golf to runway three one left, WestJet thirty-five seventy-one.").
+      - The release-to-answer time was 1.1 s (speech-to-text 0.05 s, interpreter 0.87 s).
+      - The log row has `"interp":"terse"`, and `voice-report` prints "Interpreter: terse (1
+        transmission)".
+      - Console: no errors, warnings or issues.
+      - Spend **$0.0318**.
+  - **Q's two play sessions** (KJFK seed 5, Q's microphone; spend $0.0852 json, $0.2419 terse):
+    - **json:** 6 of 7 understood; interpreter 1.74 / 2.20 s.
+    - **terse:** 26 of 26 understood; interpreter 1.09 / 1.56 s; release to answer, median
+      **1.73 s**, under the 2.0 s v1 target.
+    - Q: "terse seems a little more consistent", "yeah, terse is good".
+  - **The default flip, verified by me:**
+    - `parseInterpParam` gives `terse` for no parameter, and `?interp=json` still plays json.
+      `params.test.ts`'s default test was red first.
+    - `npm run typecheck` exit 0; `npm test` **763 of 763** (70.6 s). `npm run build` exit 0,
+      and `dist/` has 0 voice-server references and 0 `interp`.
+    - **Chrome:** `?airport=KJFK&seed=5` shows "Voice on (terse interpreter).", and
+      `&interp=json` shows "Voice on (json interpreter).". Console clean. Spend $0.0019 (the
+      warm-up).
+  - **2.10's spend, all of it:** $0.1108 (regression) + $0.0318 + $0.0019 (Chrome) = **$0.1445**,
+    beside Q's sessions' $0.3271.
 - [x] 2.12 — Say-again replays the audio already heard — done 2026-11-22 (a subagent in its own
   worktree, commit a183b33; merged de9519e). Verified:
   - By the agent: each test red first, or failing under a deliberate break, then restored. The
@@ -388,65 +460,20 @@ parallel wave").
 
 ## In Progress
 
-- [ ] 2.10 — One bounded try at the latency gap (started 2026-11-22; plan:
-  `~/.claude/plans/compressed-inventing-platypus.md`). **Measured; waiting on Q's decision on
-  the game's default.** `docs/voice-latency.md` has the runs and the recommendation.
-  - **Done, verified by me:**
-    - `readTerse` (`src/voice/answer.ts`) and `terseStaticPrompt` (`src/voice/prompt.ts`), with
-      the `terse` variant in `tools/voice-regression/variant.ts`.
-    - Tests, each red first:
-      - `interpreter-commands.test.ts`: every valid command in `terse.test.ts` comes back from
-        `readTerse` as `readAnswer` gives it.
-      - `answer.test.ts`, 5:
-        - the garbled `K”】【` answer names its pilot
-        - an off-frequency first word names none
-        - empty text, two lines and a crossing request aren't commands
-        - `? say-again` is the unknown station
-        - break check: with the pilot never named, 2 tests fail; restored byte for byte
-      - `prompt.test.ts`, 3 at KJFK and TEST: byte-identical; the checklist and the JSON
-        prompt's names section; hardstand and hangar.
-      - `voice-regression.test.ts`: the terse dry run makes no provider call.
-    - `npm run typecheck` exit 0; `npm test` **757 of 757** (96 files, 77.5 s).
-  - **Three paid runs** (cap $0.25 each), alternating json, terse, json, terse with 2.9's run:
-    - **terse:** 29 and 30 of 33 exact; interpreter median 929 and 863 ms, p95 1499 and 1328 ms.
-    - **json:** 29 of 33; interpreter median 1348 ms, p95 2521 ms (2.9's: 28, 1303 / 2217 ms).
-    - Spend **$0.0363 + $0.0382 + $0.0363 = $0.1108**.
-  - **The dev switch, so Q can play both before deciding (Q, 2026-11-22). Done, verified by me:**
-    - `?interp=terse` plays the terse interpreter; no parameter (or `?interp=json`) plays the
-      game as it is today; anything else is refused with a message (`parseInterpParam`,
-      `src/web/game/params.ts`).
-    - The parameter is read only in the dev build. The `Transmitter` takes a required `interp`,
-      which picks its prompt, schema and reader. The status line says which interpreter is on.
-    - Each transmission row carries `interp`, checked by `parseLogRow`. `voice-report` prints
-      "Interpreter: …", counting a row from before 2.10 as json.
-    - Tests, each red first:
-      - `params.test.ts`, 2
-      - `transmit.test.ts`, 2: terse sends `terseStaticPrompt` with no schema, applies
-        `DAL4 taxi 27 via A`, gives "say again" for `JBU11 hold?`, and logs terse; json sends the
-        schema and logs json
-      - `session-log.test.ts`, 1
-      - `voice-report.test.ts`, 1, plus its pinned full report gaining the line
-    - `npm run typecheck` exit 0; `npm test` **763 of 763**. `npm run build` exit 0, and `dist/`
-      has no voice-server reference and no `interp`.
-    - **Chrome, dev build plus `npm run voice-server -- --max-spend 1`:**
-      - `&interp=x` shows "Bad interp "x": use json or terse, e.g. ?interp=terse."
-      - `&interp=terse` at KJFK seed 5 shows "Voice on (terse interpreter).".
-      - After WJA3571's check-in (6:17), `atcTransmitSpeech("Westjet three five seven one, runway
-        three one left, taxi via Golf")` was heard and read as `WJA3571 taxi 31L via G`, then
-        read back ("Golf to runway three one left, WestJet thirty-five seventy-one.").
-      - The release-to-answer time was 1.1 s (speech-to-text 0.05 s, interpreter 0.87 s).
-      - The log row has `"interp":"terse"`, and `voice-report` prints "Interpreter: terse (1
-        transmission)".
-      - Console: no errors, warnings or issues.
-      - Spend **$0.0318**.
-  - **Next:** Q plays a session with each interpreter (`docs/voice-latency.md`, "Trying both in
-    the game"), then decides the default. With a yes, the game's default changes to terse,
-    with a short plan and tests. With a no, 2.10 closes with the doc and the switch.
-
 ## Blocked
 
 ## Deviations & Decisions
 
+- 2026-11-22 — **2.10: the game's interpreter is terse, not strict JSON (Q).** This departs
+  from Phase 0's pick, which PLAN's Context records as "gpt-6-luna, prompt context, strict JSON".
+  - Q chose it after playing a session with each: "terse seems a little more consistent",
+    "yeah, terse is good". The numbers are in Completed, 2.10, and `docs/voice-latency.md`.
+  - The json path stays in the code, behind the dev build's `?interp=json` and the regression
+    tool's `--variant json`. Session logs record which one ran.
+  - Q's play found problems in front of either interpreter, listed in
+    `investigations/2.10-voice-play.md`: no commas in the transcripts, "left" heard as "lima",
+    the sim refusing some turns, a call with no callsign given to an aircraft, and answers that
+    never aired missing from the log. They're in Next Up, in Q's order, and none is fixed.
 - 2026-11-22 — **2.10: no faster model is tried (Q).** PLAN asks for "one faster current model,
   if there is one", and there isn't one.
   - **The check:** both accounts' model lists were checked 2026-11-22. OpenAI has nothing newer in
@@ -776,7 +803,20 @@ parallel wave").
 
 ## Next Up
 
-- 2.10's last step (In Progress): Q's decision on the game's interpreter, then the switch if it's
-  yes.
-- 2.11 — Q's voice run (needs 2.6 and 2.7, done): best after 2.10's decision, so the numbers
-  are the final loop's.
+- **2.11 — Q's voice run** (needs 2.6 and 2.7, done). Q's two 2.10 sessions (KJFK seed 5) cover
+  most of it. What's left is the manual test's departure and arrival by voice, and Q's verdict
+  on how it sounds. Best after the first follow-up below.
+- **Follow-ups from Q's play** (`investigations/2.10-voice-play.md`; not in PLAN, so each is Q's
+  to add). In Q's order ("more navigational issues than conversational"):
+  1. **The refused turns** (facts 6 and 12): three turns refused as the wrong direction, at
+     C/C1, U/B and A/VA. Check first, offline and with no spend, whether the sim's left/right or
+     Q's reading of the map is off.
+  2. **Nova-3 punctuation** (`punctuate=true`): so a pause between taxiway names arrives as a
+     comma. Measured with one regression run, about $0.04.
+  3. **Checking route names against the airport before applying them:** split a merged name
+     (`CC1` to `C C1`), or answer "say again".
+  4. **"Station calling Ground, say again"** for a transmission that names no flight, never a
+     guessed one.
+  5. **Log answers that never aired,** when the page closes.
+  - Also seen, not concerns for now (Q): empty transcripts from microphone handling; "left"
+    heard as "lima" (theories in the investigation).
