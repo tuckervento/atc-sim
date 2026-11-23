@@ -12,6 +12,7 @@
 //   transmission has its own slot, and replies play in slot order, whatever order their answers
 //   arrive in, once the mic has been up for MIC_GAP_MS.
 // - A pilot mid-line plays through when the player keys up: keyDown never stops a line.
+// - Calling a pilot drops that pilot's calls still waiting (dropQueued, P.16): a line already airing finishes.
 // - Pause stops the playing line at once and starts nothing until resume. The cut line plays
 //   again from its start on resume (a cut readback carries a clearance the player needs), after
 //   LINE_GAP_MS.
@@ -106,6 +107,20 @@ export class Radio {
   say(line: RadioLine, voice: VoiceSpec): void {
     this.calls.push(this.clip(line, voice));
     this.pump();
+  }
+
+  /**
+   * The player called `callsign`: its own calls still waiting are dropped and released unplayed (P.16).
+   * A call already airing, or cut by pause and waiting to replay, is not: it was already on the air.
+   * Readbacks (reply slots) aren't calls and stay.
+   */
+  dropQueued(callsign: string): void {
+    for (let i = this.calls.length - 1; i >= 0; i--) {
+      const clip = this.calls[i];
+      if (clip === undefined || clip.line.callsign !== callsign) continue;
+      this.calls.splice(i, 1);
+      this.sink.release(clip.id);
+    }
   }
 
   /** The player keys the mic. Never refused; a line already playing plays through. */
