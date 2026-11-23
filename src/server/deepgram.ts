@@ -6,6 +6,11 @@
 //   Phase 0) hides behind the hold. Audio that arrives before the socket opens is kept and sent
 //   when it does. Per-transmission sessions bill only the audio sent.
 // - linear16, 16 kHz, mono, interim results on, one `keyterm` param per hint.
+// - Punctuation on (2.14, Q 2026-11-23): a pause between taxiway names comes back as a comma, so
+//   "Charlie, Charlie One" isn't read as CC1. Without it Nova-3 sends no commas at all (Q's play,
+//   investigations/2.10-voice-play.md). Docs: developers.deepgram.com/reference/speech-to-text/
+//   listen-streaming (`punctuate`, default false; it also capitalizes). `smart_format` stays off:
+//   it also writes numbers as digits.
 // - At release: {"type":"Finalize"}. The final is the Results message with from_finalize: true;
 //   the transcript is every is_final segment, joined in order. Then {"type":"CloseStream"}.
 // - Deepgram says from_finalize "is not guaranteed if there's no significant amount of audio".
@@ -36,6 +41,7 @@ function listenUrl(endpoint: string, hints: readonly string[]): string {
     sample_rate: String(MIC_SAMPLE_RATE),
     channels: '1',
     interim_results: 'true',
+    punctuate: 'true',
   });
   for (const term of hints) params.append('keyterm', term);
   return `${endpoint}?${params}`;

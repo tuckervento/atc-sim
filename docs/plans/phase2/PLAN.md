@@ -387,6 +387,22 @@ they do today.
     - The full suite and typecheck pass, `tower-capacity.test.ts`'s counts are unchanged, and
       `npm run test:soak` passes.
 
+- [ ] **2.14 — Nova-3 punctuation** (added by Q 2026-11-23, from Q's voice play:
+  `investigations/2.10-voice-play.md`, facts 2, 3 and 10)
+  - Scope: `src/server/deepgram.ts`.
+    - **The problem:** Nova-3 sends no commas, so a pause between taxiway names never reaches
+      the interpreter. "Bravo juliet" becomes `BJ`, and "charlie charlie one" becomes `CC1`.
+    - **The fix:** ask for `punctuate=true` (it also capitalizes). `smart_format` stays off: it
+      also writes numbers as digits.
+    - **This tunes speech-to-text, a deviation from the Non-Goals** ("beyond 2.10's bounded
+      try"), at Q's request.
+  - Depends on: none
+  - Acceptance:
+    - `deepgram.test.ts` pins the parameter, failing before and passing after.
+    - One regression run with the game's interpreter (terse), compared with 2.10's terse runs.
+    - One Chrome check: a list of taxiway names with no "then" between them.
+    - Q decides from the numbers.
+
 ## Parallelizable Tracks
 
 - 2.1, 2.2 and 2.4 have no dependencies and touch separate folders, so they can run at once,

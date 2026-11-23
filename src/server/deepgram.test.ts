@@ -47,6 +47,8 @@ describe('deepgramStt', () => {
       sample_rate: '16000',
       channels: '1',
       interim_results: 'true',
+      // 2.14: commas where the controller pauses, so "Charlie, Charlie One" isn't read as CC1.
+      punctuate: 'true',
     });
     expect(url.searchParams.getAll('keyterm')).toEqual(['Kilo Echo', 'Speedbird']);
     expect(c.headers.authorization).toBe(`Token ${KEY}`);

@@ -121,3 +121,36 @@ The dev build reads `?interp=`:
 The event log's first line says which interpreter is on, and each session log's transmission
 rows record it (`voice-report` prints "Interpreter: …"). The Pages build has no voice, so the
 switch isn't there.
+
+## Punctuation (2.14, Q 2026-11-23)
+
+Nova-3 now runs with `punctuate=true`, so a pause can come back as a comma (Q's play:
+`investigations/2.10-voice-play.md`). One regression run of the terse interpreter, against
+2.10's two terse runs without punctuation:
+
+| | Terse, no punctuation (2 runs) | Terse, punctuation |
+|---|---|---|
+| Exact | 29, 30 of 33 | 28 of 33 |
+| Valid | 33, 32 | 33 |
+| Route taxiways | 13/15, 13/15 | **15/15** |
+| Destination | 14/15, 14/15 | **15/15** |
+| Speech-to-text median / p95 | 89 / 155, 92 / 129 ms | 113 / 157 ms |
+| Interpreter median / p95 | 929 / 1499, 863 / 1328 ms | 976 / 2051 ms |
+| Spend | $0.0363 each | $0.0364 |
+
+- Commas came through in 21 of 34 transcripts.
+- **The misses:**
+  - 19 (drops `at KE`) and 29 (`neg via A J, hs B`) were missed by terse without punctuation too.
+  - 10: no commas came back in "kilo delta right on Bravo left hotel", and the turns slid.
+  - 22 and 23: the interpreter added an instruction from a pleasantry. "Sit tight" became
+    `hold`, and "let me know when your gate opens up" became `monitor ramp`.
+- **Q kept it:** route taxiways, the problem in Q's play, went from 13/15 to 15/15. 28 against
+  29–30 is within a single run's spread, and the extra misses aren't commas.
+- **Chrome check, KJFK seed 5** ($0.0320):
+  - Sent: "Air Nippon seven niner five three, taxi to the ramp via Charlie One, Uniform One,
+    Uniform, left on Alpha, right on Victor Alpha".
+  - Heard: "Air Nippon. Seven niner five three Taxi to the ramp via Charlie one. Uniform one,
+    uniform left on alpha, right on Victor alpha."
+  - Read as `ANA7953 taxi ramp via C1 U1 L:A R:VA`: U was dropped, and the sim refused it.
+  - The C1/U1 merge is gone, but U1 followed by U is a new problem, under investigation.
+
