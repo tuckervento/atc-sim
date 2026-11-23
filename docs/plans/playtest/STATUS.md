@@ -295,6 +295,36 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
     far exits practical (P.18).
   - K's branch is dropped (Q). Its code stays on the branch if weights are wanted later.
 
+- [x] P.18 — Rollout: brake early, hold a fast speed, brake into the exit — done 2026-11-23 (me,
+  inline) — verified:
+  - **Measured first** (`tools/rollout-occupancy.ts`, `investigations/rollout-model.md`):
+    - "brake early, then roll at 30, 40 or 60 kt" made every exit *slower* than the old steady
+      braking
+    - "brake to V, hold it, brake into the exit" saved 0–8 s
+    - curves were worked through by hand; the logarithmic one costs about 27%
+  - **Q's pick (2026-11-23): Q's model at 100 kt.** `BRAKE_MPS2` 3.0 to `ROLLOUT_KT` 100, hold,
+    3.0 into the exit (harder only if the exit needs it).
+  - The old model and its 0.5 m/s² speed-up after touchdown are gone. `rolloutKt` stays a
+    `TowerOptions` field, for measuring.
+  - **Tests** (`tower.test.ts`): two new ones, made red by breaking the code on purpose. Setting
+    `BRAKE_MPS2` to 1.2 broke "holds 100 kt"; removing the hold broke both.
+    - the profile: never faster than touchdown speed; the first second brakes at least at its rate
+      and at most 3.5; at least one landing holds 100 kt; no faster than the exit's speed at its
+      node
+    - the measured time matches the sim's stepped run within 0.2 s
+  - Existing tests: none changed (76 of 76 tower and bot tests at once).
+  - **Checks:** `npm run typecheck` exit 0; **`npm test` 883 of 883**; **`npm run test:soak` 10 of
+    10, exit 0** (706 s).
+  - **The 0.75 sweep** against the old model: all 10 seeds 180 min, no failure, 0 go-arounds.
+    Takeoffs 834 → 840, landings 889 → 890, zaps 18 → 15.
+  - **One new kind of zap, logged open** (Q: "commit and log it"). At seed 3, THY2797 was held by
+    tower for 10 minutes at the 31L hold.
+    - Tower held it behind JAL1822's crossing at Z, under 1.14's turn-taking.
+    - The crossing was held in turn for departing traffic, then landing traffic, then "no room
+      beyond the runway". That's possibly THY2797 itself, a mutual wait: unverified.
+    - The replay script and next steps are in `investigations/rollout-model.md`, and the item is
+      in BACKLOG.md.
+
 ## In Progress
 
 - **P.13, Q's playtest**, under way. Its notes so far became P.14–P.17 (done) and P.18–P.19
@@ -444,7 +474,21 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
   ~75 s). That's load: wave 1's lesson, repeated by me. Rerun quietly with Q's OK: 868 of 868.
   Don't run the suite while the soak runs.
 
+- **P.18:**
+  - **The default exit pool is unchanged.** It's still the exits the old steady braking reaches at
+    1.2–3.5 m/s² (`requiredMps2`). Far exits come in only through P.19's priority list.
+  - **Near exits still brake at the 3.5 maximum from touchdown.** That's `rolloutStep`'s older
+    stopping reserve (able to stop by `stopAt` at 1.5 m/s²), found while testing. Softening it is
+    left for Q.
+  - **A curving lead-off can bring an aircraft to its exit node below the exit's speed** (31R
+    U2311). The test checks "no faster than" the exit's speed.
+  - **Dropped:** a `--rollout-kt` flag for `soak-sweep`, since Q picked from the per-exit numbers.
+  - **Two of my edit scripts misfired** (a mismatched indent, a comment line). Each was reported
+    to Q before retrying, per RULE 0.
+  - **A "tick-ahead" fix was tried and reverted.** It was aimed at the 3.5 braking, but that came
+    from the stopping reserve, not the braking curve.
+
 ## Next Up
 
-- **P.18 — the rollout model, measured first** (30, 40 and 60 kt; Q picks). Then P.19, the
-  player-set exit priorities, which depends on it. P.13 carries on after.
+- **P.19 — tower's exit priorities, set by the player** (`tower exits 31R U2 U3 …`). P.18 is done.
+  Then P.13, Q's playtest, carries on.

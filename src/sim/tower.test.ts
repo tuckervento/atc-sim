@@ -11,6 +11,8 @@ import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getA
 import { parseTerse } from './terse.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
+import { APPROACH_SPEED_MPS, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
+import { KNOT_MPS, TICK_HZ } from './movement.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -806,3 +808,58 @@ function runUntil(sim: Sim, done: (e: SimEvent) => boolean, maxTicks: number): S
   }
   throw new Error(`nothing matched in ${maxTicks} ticks; events: ${events.map((e) => e.type).join(', ')}`);
 }
+
+describe('the rollout (playtest P.18; Q: brake early, hold a fast rollout speed, brake into the exit)', () => {
+  /** An A320 landing on KJFK 31R at `seed`: its exit, its speed each tick from touchdown to the exit node, and the ticks it crossed the threshold and was clear. */
+  function landing(seed: number) {
+    const sim = createSim(KJFK, { seed });
+    addAircraft(sim, { callsign: 'JBU1', type: 'A320', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+    const end = sim.tower.ends.get('31R');
+    if (!end) throw new Error('no 31R');
+    const speeds: number[] = [];
+    let [threshold, clear, landed] = [-1, -1, false];
+    for (let t = 0; t < 3000 && clear < 0; t++) {
+      step(sim, 1);
+      const ac = sim.world.aircraft.find((a) => a.callsign === 'JBU1');
+      const arrival = sim.world.tower.arrivals.find((a) => a.callsign === 'JBU1');
+      if (!ac || !arrival) break;
+      if (threshold < 0 && ac.s >= end.thresholdM) threshold = sim.world.tick;
+      if (!ac.airborne) landed = true;
+      if (landed && arrival.exit && ac.s <= arrival.exit.nodeAt) speeds.push(ac.v);
+      if (arrival.clear) clear = sim.world.tick;
+    }
+    const exit = sim.world.tower.arrivals.find((a) => a.callsign === 'JBU1')?.exit;
+    if (!exit || clear < 0) throw new Error(`seed ${seed}: JBU1 never cleared`);
+    return { sim, exit, speeds, threshold, clear };
+  }
+
+  it('brakes at BRAKE_MPS2 from touchdown, holds ROLLOUT_KT, and meets the exit at its speed, never faster than touchdown (KJFK 31R, A320)', () => {
+    const rollout = ROLLOUT_KT * KNOT_MPS;
+    let held = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { exit, speeds } = landing(seed);
+      expect(Math.max(...speeds), `seed ${seed}: no speed-up after touchdown`).toBeLessThanOrEqual(APPROACH_SPEED_MPS + 1e-9);
+      // The first second on the ground: braking at BRAKE_MPS2 (or harder, if the exit needs it).
+      const first = (speeds[0] ?? 0) - (speeds[TICK_HZ] ?? 0);
+      // At least its rate; up to the maximum where rolloutStep's stopping reserve (able to stop by
+      // stopAt at LEADOFF_DECEL_MPS2) asks for more, as it does for the near exits (D1, U1790).
+      expect(first, `seed ${seed}: first second's braking, at least its rate (${exit.rollout.brakeMps2})`).toBeGreaterThanOrEqual(exit.rollout.brakeMps2 - 0.1);
+      expect(first, `seed ${seed}: first second's braking, at most the maximum`).toBeLessThanOrEqual(ROLLOUT_DECEL_MAX_MPS2 + 1e-6);
+      // Where the exit is far enough, a stretch at the rollout speed.
+      if (exit.rollout.rolloutMps === rollout && speeds.some((v) => Math.abs(v - rollout) < 1e-6)) held += 1;
+      // At the exit node, no faster than the exit's speed: slower where the lead-off's bends just past it already slow it (seed 5's U2311).
+      // (The last sample is within a tick before the node: up to one tick's braking above.)
+      expect(speeds.at(-1) ?? Infinity, `seed ${seed}: at the exit node`).toBeLessThanOrEqual(exit.speedMps + exit.rollout.brakeMps2 / TICK_HZ);
+    }
+    expect(held, 'at least one landing held the rollout speed').toBeGreaterThan(0);
+  });
+
+  it("threshold to clear in the sim matches the measuring tool's (rolloutOccupancy), within 0.2 s (KJFK 31R, A320)", () => {
+    for (const seed of [1, 2, 3]) {
+      const { sim, exit, threshold, clear } = landing(seed);
+      const measured = rolloutOccupancy(sim, '31R', exit.id, 37.6);
+      expect(measured, `seed ${seed}`).not.toBeNull();
+      expect(Math.abs((clear - threshold) / TICK_HZ - (measured?.toClearS ?? NaN)), `seed ${seed}, ${exit.id}`).toBeLessThanOrEqual(0.2);
+    }
+  });
+});

@@ -255,9 +255,13 @@ export interface PlannedExit {
   clearAt: number;
   /** Where the nose stops: the tail CLEAR_MARGIN_M past `clearAt`. */
   stopAt: number;
-  /** Speed through the exit, and the braking from touchdown to reach it. */
+  /** Speed through the exit. */
   speedMps: number;
-  decelMps2: number;
+  /**
+   * The rollout (playtest P.18, Q's model): from `touchdownAt`, braking at `brakeMps2` down to
+   * `rolloutMps`, holding that, then braking at `brakeMps2` again to reach `speedMps` at the exit.
+   */
+  rollout: { touchdownAt: number; rolloutMps: number; brakeMps2: number };
 }
 
 export interface TowerDeparture {

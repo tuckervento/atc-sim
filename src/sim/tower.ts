@@ -64,15 +64,21 @@
 //   the threshold. Mine: about where a go-around decision is still comfortable.
 // - TOUCHDOWN_M 300 past the threshold: the aiming-point marking is about 1,000 ft in on long
 //   runways (FAA AC 150/5340-1, from memory, not re-checked).
-// - Rollout: constant braking from touchdown to the exit's speed at the exit, between
-//   ROLLOUT_DECEL_MIN_MPS2 1.2 and ROLLOUT_DECEL_MAX_MPS2 3.5. Mine: Airbus autobrake LO and
-//   MED are about 1.7 and 3 m/s² (from memory); 3.5 allows reversers on top. Tower picks at
-//   random (seeded) among the clear exits that take braking in that range; if none does, the
-//   nearest clear exit beyond them, braked to at 1.2 (it then rolls to it at exit speed). An exit
-//   needing more than 3.5 is never used. Farther exits are left out because they're slow: on
-//   31L, PC to PF take 74–83 s from threshold to clear, against 40–61 s for MB to PA, and the
-//   next arrival's decision point comes 80 s after the last one's threshold. (TEST's 36 takes F,
-//   1,300 m in, at about 2.4 m/s², since Q had 18/36 lengthened to 2,000 m.)
+// - Rollout (playtest P.18; Q, 2026-11-23, picked from investigations/rollout-model.md): from
+//   touchdown, brake at BRAKE_MPS2 3.0 (about autobrake MED) down to ROLLOUT_KT 100, hold that,
+//   then brake at 3.0 again to reach the exit's speed at the exit (harder, up to
+//   ROLLOUT_DECEL_MAX_MPS2 3.5, only where an exit needs it). Q: "the initial slowdown to a
+//   realistic fast speed, then the main portion …, then the final piece is a braking length of a
+//   fixed negative acceleration". It replaced one constant braking from touchdown to the exit;
+//   KJFK's exits clear about 0–4 s sooner. The lead-off's own limits still apply in rolloutStep
+//   (its bends, and a stopping reserve: able to stop by stopAt at LEADOFF_DECEL_MPS2), so a near
+//   exit (31R D1, U1790) brakes at the 3.5 maximum from touchdown.
+// - Which exits: tower picks at random (seeded) among the clear exits that the old constant
+//   braking would reach at ROLLOUT_DECEL_MIN_MPS2 1.2 to 3.5 (requiredMps2); if none, the nearest
+//   clear one beyond. An exit needing more than 3.5 is never used. Farther exits are left out of
+//   that default pool because they're slow: on 31L, PC to PF take about 74–84 s from threshold to
+//   clear, against 49–58 s for MC to PA, and the next arrival's decision point comes 80 s after
+//   the last one's threshold. (TEST's 36 takes F, 1,300 m in, since Q had 18/36 lengthened.)
 // - EXIT_SPEEDS_KT: 40 kt through an exit turning 30° or less off the centerline, 30 kt at
 //   45°, 10 kt at 90°, linear between; sharper than 90° uses movement.ts's taxi turn speeds.
 //   Mine: rapid exits are taken at about 30–50 kt, right-angle turn-offs at taxi-turn speed.
@@ -106,7 +112,7 @@
 // - APPROVAL_TIMEOUT_S 60: an approval not used within a minute is cancelled. Mine.
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../airport/graph.ts';
-import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayId } from '../airport/types.ts';
+import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayExitId, RunwayId } from '../airport/types.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOutEnding } from './exit-guards.ts';
@@ -137,6 +143,18 @@ export const DECISION_S = 20;
 export const TOUCHDOWN_M = 300;
 export const ROLLOUT_DECEL_MIN_MPS2 = 1.2;
 export const ROLLOUT_DECEL_MAX_MPS2 = 3.5;
+/**
+ * The new rollout's braking from touchdown down to the rollout speed (playtest P.18): about
+ * Airbus autobrake MED (3 m/s², from memory, as the header's LO and MED), harder only when an
+ * exit needs it (up to ROLLOUT_DECEL_MAX_MPS2).
+ */
+export const BRAKE_MPS2 = 3.0;
+/**
+ * The runway rollout speed (playtest P.18; Q, 2026-11-23, picked 100 kt from
+ * investigations/rollout-model.md): after the first braking, an arrival holds this until it
+ * brakes for its exit.
+ */
+export const ROLLOUT_KT = 100;
 export const EXIT_SPEEDS_KT: readonly (readonly [deg: number, kt: number])[] = [
   [30, 40],
   [45, 30],
@@ -198,6 +216,8 @@ export interface TowerOptions {
   /** An id in the airport's configurations. Default its defaultConfiguration, else its first. */
   configuration?: ConfigurationId;
   arrivals?: ArrivalStream[];
+  /** The runway rollout speed, knots (playtest P.18). Default ROLLOUT_KT; for measuring others. */
+  rolloutKt?: number;
 }
 
 /** One runway end in use. */
@@ -224,6 +244,8 @@ export interface TowerSetup {
   configuration: RunwayConfiguration | null;
   ends: ReadonlyMap<RunwayEndDesignator, RunwayEndSetup>;
   streams: readonly ArrivalStream[];
+  /** The runway rollout speed (TowerOptions.rolloutKt, default ROLLOUT_KT), m/s. */
+  rolloutMps: number;
 }
 
 export function towerSetup(index: AirportIndex, areas: ReadonlyMap<EdgeId, RunwayId[]>, options: TowerOptions): TowerSetup {
@@ -266,7 +288,9 @@ export function towerSetup(index: AirportIndex, areas: ReadonlyMap<EdgeId, Runwa
     // Braking alone (no lead-off yet): fail now, not on the first spawn.
     if (!end.exits.some((x) => rolloutTo(index, end, x, 0) !== null)) throw new Error(unreachableExits(index, end));
   }
-  return { configuration, ends, streams };
+  const rolloutKt = options.rolloutKt ?? ROLLOUT_KT;
+  if (!(rolloutKt > 0)) throw new Error(`rolloutKt must be a positive number of knots, got ${rolloutKt}`);
+  return { configuration, ends, streams, rolloutMps: rolloutKt * KNOT_MPS };
 }
 
 export function initialTowerState(setup: TowerSetup): TowerState {
@@ -413,7 +437,7 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   if (blocked !== null) return goAround(sim, ac, arrival, blocked);
   // Clear over its whole way out (exit-guards.ts): someone in the taxiway beyond the exit would meet it head-on.
   const clear = end.exits.flatMap((x): (ExitPlan & { wayOut: { edges: EdgeId[]; junction: NodeId | null } })[] => {
-    const plan = planExit(sim.index, sim.runwayAreas, end, x, ac.lengthM);
+    const plan = planExit(sim.index, sim.runwayAreas, end, x, ac.lengthM, sim.tower.rolloutMps);
     if (plan === null) return [];
     const out = wayOutEnding(sim.index, plan.nodes, plan.edges);
     return leadOffClear(sim, ac, out.edges) ? [{ ...plan, wayOut: out }] : [];
@@ -955,12 +979,19 @@ function moveArrival(sim: Sim, occupancy: Occupancy, ac: Aircraft, arrival: Towe
   }
 }
 
+/** The rollout's speed limit at `s0` on the centerline, before the exit node (playtest P.18). */
+function rolloutLimit(exit: PlannedExit, s0: number): number {
+  const { touchdownAt, rolloutMps, brakeMps2 } = exit.rollout;
+  const braking = s0 <= touchdownAt ? APPROACH_MPS : Math.sqrt(Math.max(0, APPROACH_MPS ** 2 - 2 * brakeMps2 * (s0 - touchdownAt)));
+  return Math.min(Math.max(rolloutMps, braking), safeSpeed(exit.nodeAt - s0, exit.speedMps, brakeMps2));
+}
+
 /**
  * One tick of an arrival's rollout and lead-off, from nose `s` at speed `v`: braking to `exit`,
  * slowing for the bends past its first edge, and stopping by `stopAt`. Returns the new [s, v].
  */
 function rolloutStep(track: Track, s0: number, v0: number, airborne: boolean, exit: PlannedExit, stopAt: number): [s: number, v: number] {
-  let vMax = s0 < exit.nodeAt ? safeSpeed(exit.nodeAt - s0, exit.speedMps, exit.decelMps2) : exit.speedMps;
+  let vMax = s0 >= exit.nodeAt ? exit.speedMps : rolloutLimit(exit, s0);
   for (const bend of track.bends) {
     if (bend.at <= Math.max(s0, exit.edgeEndAt)) continue;
     if (bend.at > s0 + LOOKAHEAD_M) break;
@@ -981,6 +1012,34 @@ function rolloutStep(track: Track, s0: number, v0: number, airborne: boolean, ex
     if (s >= stopAt - STOP_SNAP_M) [s, v] = [stopAt, 0];
   }
   return [s, v];
+}
+
+/**
+ * For measuring (playtest P.18, tools/rollout-occupancy.ts): a lone arrival `lengthM` long landing
+ * on `runwayEnd` and taking exit `exitId`, flown from the threshold with this sim's rollout model
+ * (TowerOptions.rolloutKt): seconds from the threshold to the exit node and to clear, and the
+ * braking the exit needs. null: the exit can't be planned (too close, or its lead-off runs out).
+ */
+export function rolloutOccupancy(sim: Sim, runwayEnd: RunwayEndDesignator, exitId: RunwayExitId, lengthM: number): { requiredMps2: number; toExitS: number; toClearS: number } | null {
+  const end = setupOf(sim, runwayEnd);
+  const x = end.exits.find((e) => e.id === exitId);
+  if (!x) throw new Error(`no exit ${exitId} on runway end ${runwayEnd}`);
+  const plan = planExit(sim.index, sim.runwayAreas, end, x, lengthM, sim.tower.rolloutMps);
+  if (plan === null) return null;
+  const i = end.nodes.indexOf(x.node);
+  const track = buildTrack(sim.index, [...end.nodes.slice(0, i + 1), ...plan.nodes.slice(1)], [...end.edges.slice(0, i), ...plan.edges]);
+  const exit = plan.planned;
+  const touchdownAt = end.thresholdM + TOUCHDOWN_M;
+  let [s, v, airborne, ticks] = [end.thresholdM, APPROACH_MPS, true, 0];
+  let toExit: number | null = null;
+  while (s - lengthM < exit.clearAt) {
+    [s, v] = rolloutStep(track, s, v, airborne, exit, exit.stopAt);
+    if (airborne && s >= touchdownAt) airborne = false;
+    ticks += 1;
+    if (toExit === null && s >= exit.nodeAt) toExit = ticks;
+    if (v === 0 && s - lengthM < exit.clearAt) throw new Error(`${exitId}: the rollout stops short of clear`);
+  }
+  return { requiredMps2: plan.requiredMps2, toExitS: (toExit ?? ticks) / TICK_HZ, toClearS: ticks / TICK_HZ };
 }
 
 /**
@@ -1161,7 +1220,7 @@ function rolloutTo(
   end: RunwayEndSetup,
   x: RunwayExit,
   maxStopM: number,
-): { nodeAt: number; speedMps: number; decelMps2: number; requiredMps2: number } | null {
+): { nodeAt: number; speedMps: number; requiredMps2: number } | null {
   const i = end.nodes.indexOf(x.node);
   const at = end.nodeAt[i];
   if (i < 0 || at === undefined) throw new Error(`exit ${x.id} isn't on runway ${end.runway}'s centerline`);
@@ -1171,7 +1230,7 @@ function rolloutTo(
   if (maxStopM > 0) speedMps = Math.min(speedMps, Math.sqrt(2 * LEADOFF_DECEL_MPS2 * maxStopM));
   const decel = (APPROACH_MPS ** 2 - speedMps ** 2) / (2 * (at - touchdownAt));
   if (decel > ROLLOUT_DECEL_MAX_MPS2) return null;
-  return { nodeAt: at, speedMps, decelMps2: Math.max(decel, ROLLOUT_DECEL_MIN_MPS2), requiredMps2: decel };
+  return { nodeAt: at, speedMps, requiredMps2: decel };
 }
 
 /**
@@ -1179,7 +1238,7 @@ function rolloutTo(
  * past the exit's hold line, and the rollout to it. null: it can't be reached braking at the
  * maximum, or the lead-off runs out (or onto a runway) before the aircraft is clear.
  */
-function planExit(index: AirportIndex, areas: ReadonlyMap<EdgeId, RunwayId[]>, end: RunwayEndSetup, x: RunwayExit, lengthM: number): ExitPlan | null {
+function planExit(index: AirportIndex, areas: ReadonlyMap<EdgeId, RunwayId[]>, end: RunwayEndSetup, x: RunwayExit, lengthM: number, rolloutMps: number): ExitPlan | null {
   const first = index.edges.get(x.edge);
   const i = end.nodes.indexOf(x.node);
   const at = end.nodeAt[i];
@@ -1202,7 +1261,17 @@ function planExit(index: AirportIndex, areas: ReadonlyMap<EdgeId, RunwayId[]>, e
       if (rollout === null) return null;
       return {
         exit: x,
-        planned: { id: x.id, taxiway: x.taxiway ?? null, nodeAt: at, edgeEndAt, clearAt, stopAt, speedMps: rollout.speedMps, decelMps2: rollout.decelMps2 },
+        planned: {
+          id: x.id,
+          taxiway: x.taxiway ?? null,
+          nodeAt: at,
+          edgeEndAt,
+          clearAt,
+          stopAt,
+          speedMps: rollout.speedMps,
+          // Brake at BRAKE_MPS2 (harder only if the exit needs it), hold the rollout speed (or the exit's own speed, if faster).
+          rollout: { touchdownAt: end.thresholdM + TOUCHDOWN_M, rolloutMps: Math.max(rolloutMps, rollout.speedMps), brakeMps2: Math.max(BRAKE_MPS2, rollout.requiredMps2) },
+        },
         requiredMps2: rollout.requiredMps2,
         nodes,
         edges,
