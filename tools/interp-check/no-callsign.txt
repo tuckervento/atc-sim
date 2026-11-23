@@ -1,0 +1,8 @@
+# P.10: transmissions that name no flight, as Nova-3 would write them (lowercase, no punctuation).
+# Each should come back as a bare "?". Used with:
+#   npm run interp-check -- --variant terse --transcripts tools/interp-check/no-callsign.txt
+taxi runway three one left via alpha
+hold short of bravo
+taxi to the terminal four ramp via kilo echo left on alpha
+cross runway four right at kilo and monitor tower
+runway two two right taxi via bravo juliet zulu hold short of charlie

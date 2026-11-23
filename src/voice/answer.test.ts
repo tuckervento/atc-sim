@@ -140,6 +140,19 @@ describe('readTerse (2.10)', () => {
   });
 });
 
+describe('readTerse, a transmission that names no flight (P.10)', () => {
+  it('reads a bare "?" as not understood with no pilot named, so "Station calling Ground, say again" plays', () => {
+    const read = readTerse('?', ON_FREQUENCY);
+    expect(read).toMatchObject({ ok: false, callsign: null });
+    expect(read).toMatchObject({ reason: expect.stringContaining('names no flight') });
+  });
+
+  it('still reads "? say-again" as the unknown station, and not-understood stays null with the airport given too', () => {
+    expect(readTerse('? say-again', ON_FREQUENCY)).toMatchObject({ ok: true, command: { callsign: null, instructions: [{ type: 'say-again' }] }, terse: '? say-again' });
+    expect(readTerse(' ?\n', ON_FREQUENCY)).toMatchObject({ ok: false, callsign: null });
+  });
+});
+
 describe('readTerse with the airport (P.9)', () => {
   const kjfk = loadAirport(kjfkBase, kjfkOverrides);
 

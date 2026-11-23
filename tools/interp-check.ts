@@ -1,8 +1,16 @@
 // The interpreter's one paid check (Phase 2 PLAN, 2.3 Acceptance):
 //
-//   npm run interp-check -- [--max-spend 0.25] [--dry-run]
+//   npm run interp-check -- [--max-spend 0.25] [--dry-run] [--variant json|terse] [--transcripts <file>]
 //
 // --dry-run builds each line's sim and context and prints them, with no provider call.
+// --variant: the interpreter's variant (tools/voice-regression/variant.ts): its prompt, schema
+//   and reader. Default json, the game's first; terse is what the game runs now (2.10).
+// --transcripts: a text file, one transcript per line (blank lines and lines starting with # are
+//   skipped), sent instead of Phase 0's five, with the variant's prompt and the live context of
+//   the same KJFK sim. Each answer is printed with the reader's verdict, with no expected
+//   command: for checking what the model does with transcripts that have a property, such as no
+//   callsign (P.10, tools/interp-check/no-callsign.txt). With --dry-run, the transcripts and the
+//   context are printed and nothing is sent.
 //
 // Five of Phase 0's Nova-3 transcripts go through gpt-6-luna with the game's own prompt
 // (src/voice/prompt.ts), live context (src/voice/context.ts, from a KJFK sim set up to match
@@ -25,14 +33,11 @@ import { edgeLength, indexAirport, type AirportIndex } from '../src/airport/grap
 import { loadAirport } from '../src/airport/load.ts';
 import type { Airport } from '../src/airport/types.ts';
 import { readEnvFile, requireKey } from '../src/server/env.ts';
-import { openaiInterpreter } from '../src/server/openai.ts';
 import { CEILING_USD, SpendMeter } from '../src/server/spend.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, listAircraft, type AircraftSpec, type SpawnPosition } from '../src/sim/sim.ts';
 import { parseTerse } from '../src/sim/terse.ts';
-import { readAnswer } from '../src/voice/answer.ts';
 import { liveContext, onFrequency } from '../src/voice/context.ts';
-import { staticPrompt } from '../src/voice/prompt.ts';
-import { TRANSMISSION_SCHEMA } from '../src/voice/schema.ts';
+import { DEFAULT_VARIANT, VARIANTS } from './voice-regression/variant.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -88,16 +93,50 @@ function freshSim(index: AirportIndex) {
   return sim;
 }
 
-const { values } = parseArgs({ options: { 'max-spend': { type: 'string', default: '0.25' }, 'dry-run': { type: 'boolean', default: false } } });
+const { values } = parseArgs({
+  options: {
+    'max-spend': { type: 'string', default: '0.25' },
+    'dry-run': { type: 'boolean', default: false },
+    variant: { type: 'string', default: DEFAULT_VARIANT },
+    transcripts: { type: 'string' },
+  },
+});
 const dryRun = values['dry-run'];
+const variant = VARIANTS[values.variant];
+if (variant === undefined) throw new Error(`unknown --variant '${values.variant}': expected one of ${Object.keys(VARIANTS).join(', ')}`);
 const meter = new SpendMeter(Number(values['max-spend']));
 
 const read = (name: string): unknown => JSON.parse(readFileSync(join(ROOT, 'data', 'airports', name), 'utf8'));
 const airport: Airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
 const index = indexAirport(airport);
-const prompt = staticPrompt(airport);
-const interpreter = dryRun ? null : openaiInterpreter({ key: requireKey(readEnvFile(join(ROOT, '.env.local')), 'OPENAI_API_KEY') });
-console.log(`static prompt: ${prompt.length} chars; ${FLIGHTS.length} flights on frequency\n`);
+const prompt = variant.prompt(airport);
+const interpreter = dryRun ? null : variant.interpreter(requireKey(readEnvFile(join(ROOT, '.env.local')), variant.keyVar));
+console.log(`variant ${values.variant}: ${variant.description}\nstatic prompt: ${prompt.length} chars; ${FLIGHTS.length} flights on frequency\n`);
+
+if (values.transcripts !== undefined) {
+  const transcripts = readFileSync(values.transcripts, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
+  if (transcripts.length === 0) throw new Error(`${values.transcripts} has no transcripts: expected one per line`);
+  const views = listAircraft(freshSim(index));
+  const context = liveContext(views, airport);
+  if (dryRun) {
+    console.log(`context for every transcript:\n${context}\n`);
+    transcripts.forEach((t, i) => console.log(`transcript ${i + 1} (not sent): ${t}`));
+    process.exit(0);
+  }
+  if (interpreter === null) throw new Error('unreachable: no interpreter outside --dry-run');
+  console.log('| # | transcript | answer | reader |');
+  console.log('|---|---|---|---|');
+  for (const [i, transcript] of transcripts.entries()) {
+    meter.check(CEILING_USD.interpret, 'interpreter call');
+    const result = await interpreter.interpret({ prompt, context, transcript, schema: variant.schema });
+    meter.add(result.usd);
+    const answer = variant.read(result.text, onFrequency(views), airport);
+    const verdict = answer.ok ? `understood: ${answer.terse}` : `not understood${answer.callsign === null ? ', no pilot named' : `, pilot ${answer.callsign}`} (${answer.reason})`;
+    console.log(`| ${i + 1} | ${transcript} | ${result.text.trim().replaceAll('\n', ' / ')} | ${verdict} |`);
+  }
+  console.log(`\n${transcripts.length} transcripts. This run spent $${meter.spent.toFixed(4)} (cap $${meter.capUsd}).`);
+  process.exit(0);
+}
 
 let exact = 0;
 const rows: string[] = [];
@@ -112,9 +151,9 @@ for (const line of LINES) {
   }
   meter.check(CEILING_USD.interpret, 'interpreter call');
   if (interpreter === null) throw new Error('unreachable: no interpreter outside --dry-run');
-  const result = await interpreter.interpret({ prompt, context: liveContext(views, airport), transcript: line.transcript, schema: TRANSMISSION_SCHEMA });
+  const result = await interpreter.interpret({ prompt, context: liveContext(views, airport), transcript: line.transcript, schema: variant.schema });
   meter.add(result.usd);
-  const answer = readAnswer(result.text, onFrequency(views));
+  const answer = variant.read(result.text, onFrequency(views), airport);
   const match = answer.ok && isDeepStrictEqual(answer.command, want.command);
   if (match) exact++;
   let simSaid = '-';

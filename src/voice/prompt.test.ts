@@ -81,4 +81,10 @@ describe.each(Object.keys(AIRPORTS))('terseStaticPrompt at %s (2.10)', (id) => {
   it('has every destination the terse grammar has, hardstand and hangar included', () => {
     for (const word of ['ramp T4', 'pad', 'penalty', 'hardstand', 'hangar']) expect(prompt).toContain(word);
   });
+
+  it('answers a bare "?" for a transmission that names no flight (P.10), and keeps "? say-again" for an unknown station', () => {
+    expect(prompt).toContain('If the transmission names no flight at all (no callsign, only instructions), the whole answer is a single "?" with nothing after it. Never guess a flight from the flights on frequency.');
+    expect(prompt).toContain('the whole answer is: ? say-again');
+    expect(prompt).toContain('A transmission that names no flight is answered with "?" alone.');
+  });
 });

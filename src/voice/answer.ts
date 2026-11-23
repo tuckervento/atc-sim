@@ -248,6 +248,9 @@ export function readAnswer(text: string, onFrequency: ReadonlySet<string>): Inte
 export function readTerse(text: string, onFrequency: ReadonlySet<string>, airport?: Airport): Interpretation {
   const line = text.trim();
   if (line === '') return { ok: false, callsign: null, reason: 'no answer text' };
+  // P.10: the prompt's answer for a transmission that names no flight. Not understood, no pilot
+  // named: "Station calling Ground, say again" plays. ("? say-again" is another thing, below.)
+  if (line === '?') return { ok: false, callsign: null, reason: 'the transmission names no flight ("?")' };
   const first = line.split(/\s/, 1)[0] ?? '';
   const notUnderstood = (reason: string): Interpretation => ({ ok: false, callsign: onFrequency.has(first) ? first : null, reason });
   if (/[\r\n]/.test(line)) return notUnderstood('terse answer is more than one line');
