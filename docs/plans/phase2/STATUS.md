@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-11-22 (2.10 done: the game's interpreter is terse; 2.11 next)_
+_Last updated: 2026-11-23 (2.13 done: a said turn looks past a junction's first node; 2.11 next)_
 
 ## Snapshot
 
-11 of 12 tasks done. Left: 2.11 (Q's voice run).
+12 of 13 tasks done (2.13 added by Q). Left: 2.11 (Q's voice run).
 - **The voice server runs** (2.1): `npm run voice-server` holds the four keys and relays Deepgram
   Nova-3, gpt-6-luna, Cartesia and ElevenLabs behind three interfaces, on 127.0.0.1:8742 only.
 - **The radio has its words** (2.2): `src/voice/` turns every instruction into a readback, and
@@ -45,6 +45,9 @@ _Last updated: 2026-11-22 (2.10 done: the game's interpreter is terse; 2.11 next
   against json's 28–29, with an interpreter median of 0.86–0.93 s against 1.30–1.35 s. In Q's
   terse session, release to answer had a median of **1.73 s**, under the 2.0 s v1 target.
   `?interp=json` in the dev build plays json.
+- **A said turn looks past a junction's first node** (2.13, from Q's play): where OSM draws one
+  junction as several nodes, "left on B" now finds the left a few metres on (within 60 m),
+  instead of being refused at a fillet that only goes right. 24 such turns at KJFK.
 
 **Phase 2 is on main** (merge 992d31b, 2026-11-22; Phase 1 closed at c37cb33). Work continues in
 the main checkout, with iterate-plan pointed at `docs/plans/phase2/`; Phase 1's PLAN and STATUS
@@ -56,6 +59,30 @@ parallel wave").
 
 ## Completed
 
+- [x] 2.13 — A said turn looks past the first node of a multi-node junction — done 2026-11-23
+  (me, inline, in the main checkout; added by Q from the play in
+  `investigations/2.10-voice-play.md`). Verified by me:
+  - **The fix:** a said turn the first node can't give is looked for at the next node within
+    LOOK_AHEAD_M (60 m) along the same taxiway (`src/sim/route.ts` `walkItem`, `Skipped`). With
+    no turn said, or a side the first node offers, nothing changes.
+  - **Tests** (`src/sim/route-kjfk.test.ts`, 5):
+    - ANA7953's `L:B` from U and `R:VA` from A at seed 5 become paths. Red first: the refusals
+      word for word, and red again with `route.ts` stashed.
+    - The KJFK sweep: no said side within 60 m is unreachable. With the look-ahead switched
+      off, it lists the 24 refusals; with it on, none.
+    - Two guards, unchanged by the fix (both checked against the code before it):
+      - a side no node gives within 60 m keeps the first junction's refusal (C/C1, B to G at
+        76 m). With LOOK_AHEAD_M at 1000, it fails.
+      - no turn said gives the same results as before.
+  - `npm run typecheck` exit 0; `npm test` **768 of 768**.
+  - `tower-capacity.test.ts`: counts identical, line for line.
+  - **`npm run test:soak`: 10 of 10, exit 0** (626 s). Every seed ran 180 min with 0 lost,
+    gridlocks, collisions, unauthorized crossings or jammed. **Zaps 18** (by seed 1–10: 0, 0, 2,
+    2, 1, 3, 4, 1, 2, 2), against 15 at 1.14's close. The soak bot routes through the same
+    router; the new zaps aren't classified.
+  - **Q's own routes,** replayed at ANA7953's seed-5 position: n 8 is now applied, ending at T7's
+    A1 entrance, and n 9 at T7's VA entrance. n 7 is still refused (it stops on U).
+  - No spend.
 - [x] 2.10 — One bounded try at the latency gap — done 2026-11-22 (me, inline, in the main
   checkout). **Q chose terse, and it's now the game's interpreter** (Deviations, "2.10: the
   game's interpreter is terse"). `docs/voice-latency.md` has the runs and the decision;
@@ -464,6 +491,13 @@ parallel wave").
 
 ## Deviations & Decisions
 
+- 2026-11-23 — **2.13 changes sim behaviour, which Phase 2's Non-Goals exclude** ("Changes to
+  sim behaviour. The only sim change is 2.8's event"). It's at Q's request, from Q's play.
+  - It also refines Q's route rule ("It never skips one", `route.ts` header; PRD §7 doesn't
+    state it, so the PRD is unchanged).
+  - LOOK_AHEAD_M = 60 m is my call: the sweep's 24 cases lay 5–59 m on.
+  - Q chose not to change the C/C1 case: a turn under STRAIGHT_ON_DEG (10°) is still straight
+    on, and a said direction there is refused.
 - 2026-11-22 — **2.10: the game's interpreter is terse, not strict JSON (Q).** This departs
   from Phase 0's pick, which PLAN's Context records as "gpt-6-luna, prompt context, strict JSON".
   - Q chose it after playing a session with each: "terse seems a little more consistent",
@@ -805,12 +839,11 @@ parallel wave").
 
 - **2.11 — Q's voice run** (needs 2.6 and 2.7, done). Q's two 2.10 sessions (KJFK seed 5) cover
   most of it. What's left is the manual test's departure and arrival by voice, and Q's verdict
-  on how it sounds. Best after the first follow-up below.
+  on how it sounds. It can run now: the refused turns are fixed (2.13).
 - **Follow-ups from Q's play** (`investigations/2.10-voice-play.md`; not in PLAN, so each is Q's
   to add). In Q's order ("more navigational issues than conversational"):
-  1. **The refused turns** (facts 6 and 12): three turns refused as the wrong direction, at
-     C/C1, U/B and A/VA. Check first, offline and with no spend, whether the sim's left/right or
-     Q's reading of the map is off.
+  1. ~~The refused turns~~: done as 2.13 (U/B and A/VA; C/C1 stays, Q). The soak's zaps went
+     from 15 to 18 with it, unclassified.
   2. **Nova-3 punctuation** (`punctuate=true`): so a pause between taxiway names arrives as a
      comma. Measured with one regression run, about $0.04.
   3. **Checking route names against the airport before applying them:** split a merged name

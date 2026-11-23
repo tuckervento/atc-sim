@@ -4,10 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import kjfkAirport from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
-import { edgesAt, indexAirport, otherEnd } from '../airport/graph.ts';
+import { edgeLength, edgesAt, indexAirport, junctionName, otherEnd } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import type { Taxi } from './commands.ts';
-import { resolveRoute, turnPicks, type RoutePath, type RouteResult } from './route.ts';
+import { LOOK_AHEAD_M, resolveRoute, turnPicks, type RoutePath, type RouteResult } from './route.ts';
 import { parseTerse } from './terse.ts';
 
 const KJFK = indexAirport(loadAirport(kjfkAirport, kjfkOverrides));
@@ -216,5 +216,106 @@ describe('a turn after a fork that no branch allows (1.14 F5)', () => {
       const result = route(`taxi ${runway} via VA A U U2`, 'n9328838863', 'x13b-g1011144695-j', 'T7');
       expect(result).toMatchObject({ type: 'unable' });
     }
+  });
+});
+
+describe('a said turn looks past the first node of a multi-node junction (2.13)', () => {
+  // ANA7953 at KJFK seed 5, stopped clear of 31R at D: on the edge from n46582784 to n46568719
+  // (investigations/2.10-voice-play.md, "The refused turns, investigated").
+  const [ana, from] = ['n46568719', 'n46582784'];
+  const edgeAfter = (path: RoutePath, node: string) => {
+    const i = path.nodes.indexOf(node);
+    if (i < 0) throw new Error(`the path doesn't pass ${node}`);
+    return KJFK.edges.get(path.edges[i] as string);
+  };
+
+  it("ANA7953 (Q's play): left onto B from U heading south-east turns at B/U, past the fillet that only goes right", () => {
+    // n9328929610 starts a fillet curving right onto B (south-west); B/U, n45294124, is 32 m on.
+    // B north-east leads to the terminals (T4 here), not to the 31s' departure lines.
+    const path = pathOf(route('taxi ramp T4 via C1 U1 U L:B', ana, from, 'T4'));
+    expect(edgeAfter(path, 'n45294124')?.name).toBe('B');
+    expect(edgeAfter(path, 'n9328929610')?.name).toBe('U');
+  });
+
+  it("ANA7953 (Q's play): right onto VA from A heading south-east takes the second A/VA node, toward T7's VA entrance", () => {
+    // VA crosses A at n1744034741 (VA only north-east: left) and n5326590474, 21 m on (VA south-west: right).
+    const path = pathOf(route('taxi ramp via C1 U1 U L:A R:VA', ana, from, 'T7'));
+    expect(edgeAfter(path, 'n5326590474')?.name).toBe('VA');
+    expect(edgeAfter(path, 'n1744034741')?.name).toBe('A');
+    expect(path.destination).toMatchObject({ kind: 'ramp', terminal: 'T7', rampHandoff: 'rhVA' });
+  });
+
+  it('a said side that no node gives within LOOK_AHEAD_M keeps the first junction\'s refusal', () => {
+    // C ends at C/C1 and C1 carries on 9° left: straight on, not left (Q: stays so).
+    expect(resolveRoute(KJFK, taxi('taxi ramp via C L:C1'), { node: 'n9328929663', arrivedVia: 'w5823300-n9328929663-n46558845', terminal: 'T7' })).toEqual({
+      type: 'unable',
+      reason: "taxiway C1 doesn't go left from C/C1",
+    });
+    // Along B from B/F, G goes left at the first node; right is 76 m on, past LOOK_AHEAD_M.
+    expect(resolveRoute(KJFK, taxi('taxi ramp via B R:G'), { node: 'n4058789613', arrivedVia: 'w5786355-n45298966-n4058789613', terminal: 'T7' })).toEqual({
+      type: 'unable',
+      reason: "taxiway G doesn't go right from B north-east of G",
+    });
+  });
+
+  it('with no turn said, the first junction decides, as before 2.13 (results taken from the code before it)', () => {
+    expect(route('taxi ramp T4 via C1 U1 U B', ana, from, 'T4')).toMatchObject({ type: 'path', destination: { kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' } });
+    expect(pathOf(route('taxi ramp T4 via C1 U1 U B', ana, from, 'T4')).nodes).toHaveLength(52);
+    expect(pathOf(route('taxi ramp via C1 U1 U A VA', ana, from, 'T7')).nodes).toHaveLength(70);
+    expect(resolveRoute(KJFK, taxi('taxi ramp via B G'), { node: 'n4058789613', arrivedVia: 'w5786355-n45298966-n4058789613', terminal: 'T7' })).toEqual({
+      type: 'unable',
+      reason: "taxiway G doesn't lead to a ramp entrance for T7 in the direction of travel (T7's ramp entrances: A1, VA, VV, W)",
+    });
+  });
+
+  it('every KJFK junction: a side a first node hides, offered within LOOK_AHEAD_M along the taxiway, is reachable when said', () => {
+    // For each taxiway X, each way along it from each of its edges, and each taxiway Y it meets:
+    // the sides offered at the first node where Y can be reached, then any other side offered at
+    // a later node within LOOK_AHEAD_M along X. Each such side, said, must not be refused as
+    // "doesn't go <side>" at the first node. 24 were before 2.13.
+    const names = [...new Set([...KJFK.edges.values()].flatMap((e) => (e.kind === 'taxiway' && e.name !== undefined ? [e.name] : [])))];
+    const sides = (node: string, arrived: string, y: string) => new Set(turnPicks(KJFK, node, arrived, y).map((p) => p.pick));
+    const hidden: { x: string; y: string; side: string; start: string; via: string; first: string }[] = [];
+    const seen = new Set<string>();
+    for (const e of KJFK.edges.values()) {
+      if (e.kind !== 'taxiway' || e.name === undefined) continue;
+      const x = e.name;
+      for (const start of [e.to, e.from]) {
+        let [node, arrived, dist] = [start, e.id, 0];
+        const first = new Map<string, { node: string; sides: Set<string>; dist: number }>();
+        for (let hops = 0; hops < 40; hops++) {
+          for (const y of names) {
+            if (y === x) continue;
+            const here = sides(node, arrived, y);
+            if (here.size === 0) continue;
+            const f = first.get(y);
+            if (f === undefined) first.set(y, { node, sides: here, dist });
+            else if (dist - f.dist <= LOOK_AHEAD_M) {
+              for (const side of here) {
+                const key = `${x}|${y}|${f.node}|${side}`;
+                if (side === 'straight' || f.sides.has(side) || seen.has(key)) continue;
+                seen.add(key);
+                hidden.push({ x, y, side, start, via: e.id, first: f.node });
+              }
+            }
+          }
+          const on = edgesAt(KJFK, node).filter((n) => n.kind === 'taxiway' && n.name === x && n.id !== arrived);
+          if (on.length !== 1) break;
+          const nextEdge = on[0] as (typeof on)[number];
+          dist += edgeLength(KJFK, nextEdge);
+          node = otherEnd(nextEdge, node);
+          arrived = nextEdge.id;
+          if (dist > 2 * LOOK_AHEAD_M + 200) break;
+        }
+      }
+    }
+    expect(hidden.length).toBeGreaterThanOrEqual(20);
+    const refused = hidden.flatMap((h) => {
+      const turn = h.side === 'left' ? 'L' : 'R';
+      const result = resolveRoute(KJFK, taxi(`taxi ramp via ${h.x} ${turn}:${h.y}`), { node: h.start, arrivedVia: h.via, terminal: 'T7' });
+      const refusal = `taxiway ${h.y} doesn't go ${h.side} from ${junctionName(KJFK, h.first)}`;
+      return result.type === 'unable' && result.reason === refusal ? [`along ${h.x}: ${refusal}`] : [];
+    });
+    expect(refused).toEqual([]);
   });
 });

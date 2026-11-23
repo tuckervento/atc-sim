@@ -361,6 +361,32 @@ they do today.
       report's spend and voice latency don't count it as fetched.
     - The tower splice (BACKLOG.md, "Voice") is deferred by Q and not part of this task.
 
+- [ ] **2.13 — A said turn looks past the first node of a multi-node junction** (added by Q
+  2026-11-22, from Q's voice play: `investigations/2.10-voice-play.md`, "The refused turns,
+  investigated")
+  - Scope: `src/sim/route.ts`.
+    - **The problem:** a turn direction said for the next taxiway is judged only at the first
+      node where that taxiway can be reached ("It never skips one"). OSM often draws one
+      junction as several nodes (a fillet before the intersection, an offset crossing), so the
+      said side can be refused there although it exists a few metres on.
+    - **The fix:** when the first node offers no way on the said side, the aircraft goes on
+      along the current taxiway, to the next node within LOOK_AHEAD_M that offers it.
+      Otherwise it gets today's refusal, naming the first node.
+    - **Unchanged:** no direction said, a side the first node does offer, and the turns under
+      `STRAIGHT_ON_DEG` (Q: the C/C1 case stays).
+    - **This is a sim change, a deviation from the Non-Goals** ("Changes to sim behaviour"), at
+      Q's request.
+  - Depends on: none
+  - Acceptance:
+    - Tests, each failing before and passing after:
+      - ANA7953's two refusals at KJFK seed 5 (`L:B` from U, `R:VA` from A) become paths
+      - across KJFK, no said side within LOOK_AHEAD_M along a taxiway is unreachable (24
+        before)
+      - a said side with no way within the distance still gets the first node's refusal
+      - no direction said behaves as before
+    - The full suite and typecheck pass, `tower-capacity.test.ts`'s counts are unchanged, and
+      `npm run test:soak` passes.
+
 ## Parallelizable Tracks
 
 - 2.1, 2.2 and 2.4 have no dependencies and touch separate folders, so they can run at once,

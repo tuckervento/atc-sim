@@ -8,7 +8,11 @@
 // - Each route item covers at least one edge. Going along item i, the aircraft turns onto item
 //   i + 1 at the first node it reaches where it can: where that taxiway has an edge, or where an
 //   unnamed connector to it starts (below). It never skips one: if no way on from there works,
-//   it's unable.
+//   it's unable. One exception (Q, 2026-11-22, task 2.13): a turn direction said that this
+//   first node can't give, where a node within LOOK_AHEAD_M further along the item can. OSM
+//   often draws one junction as several nodes (a fillet before the intersection, an offset
+//   crossing), so the side said is there, a few metres on. Otherwise it's the first node's
+//   refusal.
 // - Unnamed connectors count as turns (Q's Q6 answer, 2026-11-15). JFK's parallel taxiways (A
 //   and B, ...) meet only through unnamed curved fillets, and "A, then B" means "take the
 //   fillet". So between consecutive route items X and Y, the path may cross a short run of
@@ -173,7 +177,8 @@ export interface RouteUnable {
  * Resolves a taxi clearance from the aircraft's position (PRD §7, "What a taxi route means").
  *
  * The rule (Q, 2026-11-14): the aircraft follows `via` in order, along edges named for each
- * item, and turns onto the next item at the first node it reaches that the two share. After
+ * item, and turns onto the next item at the first node it reaches that the two share (or, for a
+ * turn direction that node can't give, the first within LOOK_AHEAD_M that can: Q, 2.13). After
  * the last item it takes only the destination's own way in. It never reverses, never uses a
  * closed edge, and never travels along a runway (crossing one at a node is fine). It never
  * finds its own way: a gap in the route is "unable".
@@ -227,7 +232,7 @@ function resolveVia(index: AirportIndex, taxi: Taxi, start: RouteStart, arrived:
   }
   // On the first item already, it carries on along it; otherwise it makes its way out to it.
   const outcome =
-    first.taxiway === current ? walkItem(ctx, 0, start.node, arrived, [], true, null, null) : leadOut(ctx, start.node, arrived, []);
+    first.taxiway === current ? walkItem(ctx, 0, start.node, arrived, [], true, null, null, null) : leadOut(ctx, start.node, arrived, []);
   switch (outcome.kind) {
     case 'failed':
       return { type: 'unable', reason: outcome.reason };
@@ -425,7 +430,7 @@ function turnOntoWays(ctx: Context, j: number, node: NodeId, ways: Way[], used: 
   // Each item covers at least one edge, so the next junction is looked for from the far end of
   // its first edge on.
   const follow = (way: Way): Outcome =>
-    travelSteps(ctx.index, node, way.steps, used, j, (at, now) => travel(ctx.index, at, way.onto, now, j, (to, after) => walkItem(ctx, j, to, way.onto, after, true, null, null))[1]);
+    travelSteps(ctx.index, node, way.steps, used, j, (at, now) => travel(ctx.index, at, way.onto, now, j, (to, after) => walkItem(ctx, j, to, way.onto, after, true, null, null, null))[1]);
   // Ways that share their first edge (one connector, both ways along the taxiway at its end)
   // are one option here; where they part, at the connector's end, is where the pilot would ask.
   const groups = new Map<EdgeId, Way[]>();
@@ -581,6 +586,7 @@ function waySide(index: AirportIndex, node: NodeId, arrived: Edge, way: Way): Tu
  * turns onto the next item (or enters the destination's way in, after the last item).
  * `closedWayIn`: on the last item, why a way in passed earlier on this taxiway was closed.
  * `fork`: where this item last forked into branches of its own name, if it has (`Fork`).
+ * `skipped`: a said turn the first junction with the next item couldn't give (`Skipped`).
  */
 function walkItem(
   ctx: Context,
@@ -591,14 +597,24 @@ function walkItem(
   checkHere: boolean,
   closedWayIn: string | null,
   fork: Fork | null,
+  skipped: Skipped | null,
 ): Outcome {
   const item = ctx.via[i];
   if (!item) throw new Error(`route item ${i} doesn't exist`);
   const next = ctx.via[i + 1];
+  if (skipped !== null && skipped.m > LOOK_AHEAD_M) return skipped.failure;
   if (checkHere) {
     if (next) {
-      // The first junction with the next taxiway is where it turns. It never skips one.
-      if (waysOnto(ctx.index, node, arrived, used, next.taxiway).length > 0) return turnOnto(ctx, i + 1, node, arrived, used, fork);
+      // The first junction with the next taxiway is where it turns: it never skips one, unless
+      // a turn was said that it can't give and another node of the junction can (2.13).
+      if (waysOnto(ctx.index, node, arrived, used, next.taxiway).length > 0) {
+        const turned = turnOnto(ctx, i + 1, node, arrived, used, fork);
+        const sided = next.turn === null || arrived === null ? [] : sidedWays(ctx.index, node, arrived, used, next.taxiway, fork);
+        const lookOn = sided.length > 0 && !sided.some((s) => s.side === next.turn);
+        if (!lookOn) return turned;
+        if (turned.kind !== 'failed') throw new Error(`a turn ${next.turn} onto ${next.taxiway} with no way that side didn't fail`);
+        skipped ??= { failure: turned, m: 0 };
+      }
     } else {
       // A closed way in doesn't end the walk: another one may come further on.
       const entered = tryWayIn(ctx, node, arrived, used);
@@ -608,6 +624,7 @@ function walkItem(
   }
   const forward = taxiwayEdgesAt(ctx.index, node, item.taxiway, arrived, used);
   if (forward.length === 0) {
+    if (skipped !== null) return skipped.failure;
     const reason = next
       ? notReachedReason(ctx.index, item.taxiway, next.taxiway)
       : (closedWayIn ?? `taxiway ${item.taxiway} doesn't lead to ${ctx.wayIn.describe} in the direction of travel${ctx.wayIn.kind === 'ramp' ? ` (${ctx.wayIn.entrances})` : ''}`);
@@ -619,7 +636,9 @@ function walkItem(
   const outcome = choose(
     node,
     item.taxiway,
-    forward.map((edge) => travel(ctx.index, node, edge, used, i, (to, now) => walkItem(ctx, i, to, edge, now, true, closedWayIn, here))),
+    forward.map((edge) =>
+      travel(ctx.index, node, edge, used, i, (to, now) => walkItem(ctx, i, to, edge, now, true, closedWayIn, here, skipped && { ...skipped, m: skipped.m + edgeLength(ctx.index, edge) })),
+    ),
   );
   // Ambiguous at a fork with a next item: the turn onto that is what settles it, so ask about it.
   if (outcome.kind === 'ambiguous' && outcome.node === node && forward.length > 1 && next) return { ...outcome, taxiway: next.taxiway };
@@ -639,6 +658,24 @@ interface Fork {
   node: NodeId;
   arrived: Edge;
 }
+
+/**
+ * A said turn onto the next item that the first junction with it couldn't give (2.13). OSM often
+ * draws one junction as several nodes (a fillet that starts before the intersection, a taxiway
+ * that crosses at two offset nodes), so the side said can be a few metres on. The walk goes on
+ * along the item, `m` metres so far, and turns at the first node within LOOK_AHEAD_M that offers
+ * that side; otherwise the answer is `failure`, the first junction's own.
+ */
+interface Skipped {
+  failure: Failed;
+  m: number;
+}
+
+/**
+ * How far past the first junction with the next item a said turn is looked for (m). [Builder],
+ * from KJFK: the 24 said sides a first node hid lay 5–59 m on (investigations/2.10-voice-play.md).
+ */
+export const LOOK_AHEAD_M = 60;
 
 /**
  * Combines the ways on from a node. If exactly one completes the route, it's that one (which
