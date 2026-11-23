@@ -19,7 +19,7 @@ export interface InterpreterVariant {
   /** Strict JSON in this shape, or null for free text. */
   schema: JsonSchema | null;
   /** The model's answer text as a command, or not understood. */
-  read(text: string, onFrequency: ReadonlySet<string>): Interpretation;
+  read(text: string, onFrequency: ReadonlySet<string>, airport: Airport): Interpretation;
   /** The .env.local variable holding the provider's key. */
   keyVar: string;
   interpreter(key: string): Interpreter;
@@ -38,7 +38,7 @@ export const VARIANTS: Readonly<Record<string, InterpreterVariant>> = {
     description: 'gpt-6-luna, terse output with the syntax checklist, read by parseTerse (2.10)',
     prompt: terseStaticPrompt,
     schema: null,
-    read: readTerse,
+    read: readTerse, // with the airport: route names are checked (P.9)
     keyVar: 'OPENAI_API_KEY',
     interpreter: (key) => openaiInterpreter({ key }),
   },

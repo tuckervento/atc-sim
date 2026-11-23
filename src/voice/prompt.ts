@@ -82,6 +82,7 @@ The transcript may contain mishearings ("Delta for" for "Delta four", "Qatary" f
 One line: the callsign, then the instructions in the order spoken, separated by commas: CALLSIGN instruction, instruction, ...
 - CALLSIGN: the addressed flight's ICAO flight ID: the airline's ICAO code plus the flight number, uppercase, without "heavy" ("Emirates two zero two heavy" is UAE202). It must be a flight on frequency.
 - If the controller addresses an unknown station ("aircraft calling Ground, say again your callsign"), the whole answer is: ? say-again
+- If the transmission names no flight at all (no callsign, only instructions), the whole answer is a single "?" with nothing after it. Never guess a flight from the flights on frequency.
 
 Instructions:
 - taxi DEST via ROUTE [hs TARGET TARGET ...]: a taxi clearance.
@@ -128,6 +129,7 @@ const TERSE_CHECKLIST = `## Before you answer, check the syntax
 - Then "via" and the taxiway IDs separated by single spaces. A turn is written L:A or R:KE, with no space after the colon.
 - Hold-shorts that belong to a taxi clearance go at the end of that taxi instruction (taxi 31L via A KE hs B 31R), with no comma before "hs".
 - Instructions are separated by ", ". Use only the instruction words listed above.
+- A transmission that names no flight is answered with "?" alone.
 - The answer is one line that starts with the callsign (or "?" for an unknown station).`;
 
 /** IDs in a stable order: A, A1, A4, A10, B. */
@@ -139,7 +141,7 @@ function idSaid(id: string): string {
 }
 
 /** Distinct names of the airport's edges of one kind, sorted. */
-function edgeNames(airport: Airport, kind: 'taxiway' | 'rampLane'): string[] {
+export function edgeNames(airport: Airport, kind: 'taxiway' | 'rampLane'): string[] {
   return [...new Set(airport.edges.flatMap((e) => (e.kind === kind && e.name !== undefined ? [e.name] : [])))].sort(byId);
 }
 

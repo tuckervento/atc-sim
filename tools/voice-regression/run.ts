@@ -227,7 +227,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
       meter.check(CEILING_USD.interpret, `interpreter call for line ${line.num}`);
       const result = await interpreter.interpret({ prompt, context: situation.context, transcript: heard.transcript, schema: variant.schema });
       meter.add(result.usd);
-      const answer = variant.read(result.text, situation.onFrequency);
+      const answer = variant.read(result.text, situation.onFrequency, airport);
       const totalMs = performance.now() - released;
       rows.push({
         line,
