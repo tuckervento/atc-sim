@@ -363,6 +363,65 @@ The typed console and the Pages build keep working.
   - Depends on: P.1–P.12
   - Acceptance: Q's verdict on each note recorded in STATUS. New notes go to BACKLOG.md.
 
+### Added from P.13's play (Q, 2026-11-23: "do them now")
+
+- [ ] **P.14 — No arrival call once already handed off**
+  - Scope: `src/web/game/voice.ts` (and `src/voice/lines.ts` if needed). Two calls stay in the
+    event log but aren't spoken:
+    - a departure's "holding short of 31L at Z" at its departure hold, when it has already been
+      handed to tower ("monitor/contact tower")
+    - an arrival's "at the T7 ramp entrance W", when it has already been handed to ramp
+  - Q: "i tend to tell pilots they can monitor [tower] as they make their way down the final
+    taxiway. i don't need them to tell me when they're holding short of the runway they're
+    about to depart from"; and "off the radio, still in log. the same should be done for
+    aircraft arriving to their ramp that have already been told to switch".
+  - Depends on: none
+  - Acceptance: tests (red first):
+    - each call isn't aired when handed off before arriving, and is still logged
+    - without the handoff, each is aired as today
+
+- [ ] **P.15 — 31R arrivals mostly take U1–U3**
+  - Scope:
+    - airport data: a weight per arrival exit in a runway configuration, beside `arrivalExits`
+      (`src/airport/types.ts`), loaded and validated
+    - `src/sim/tower.ts` `decideLanding`: picks among the in-range exits by weight, with the one
+      random draw it makes today
+    - `KJFK.overrides.json`: the 31s, U1–U3 weighted about 4× the others (cited in
+      `KJFK-notes.md`)
+  - Q: "the 31R arrivals should highly prefer the U1-U3 exits, it seems to always pick whiskey on
+    the right and that adds an unnecessary runway crossing"; "weighted, mostly U".
+  - Depends on: none
+  - Acceptance:
+    - a test that over many 31R landings at KJFK the U exits are taken about 4× as often as the
+      others, among those in range
+    - no weights means today's uniform pick, and the same draws, so TEST's tests are unchanged
+    - `npm run test:soak` green
+    - the 31R capacity test still passes
+    - if any existing test's exact exit changes, stop and report
+
+- [ ] **P.16 — Calling a pilot drops their queued calls**
+  - Scope: `src/voice/radio.ts`, `src/web/game/voice.ts`. When the player transmits to a flight,
+    that flight's calls still waiting in the radio queue are dropped. One already airing finishes.
+    The log is unchanged.
+  - Q: "if i'm getting ahead of the pilots, i might call out a crossing before the pilot has
+    actually had a chance to ask. if i call a pilot it should cancel any queued messages from
+    them".
+  - Depends on: none
+  - Acceptance: tests (red first):
+    - a queued call from DAL4 is dropped when the player calls DAL4
+    - the readback still airs
+    - another flight's queued call stays
+    - one already airing isn't cut
+
+- [ ] **P.17 — Keys 1, 2, 4 set the speed**
+  - Scope: `src/web/game/hotkeys.ts`, `src/web/main.ts`. 1, 2 and 4 set 1×, 2× and 4× (and the
+    buttons show it), not while typing in the console.
+  - Q: "i want to press 1 2 and 4 to automatically make the game switch to those speeds".
+  - Depends on: none
+  - Acceptance:
+    - `hotkeys.test.ts`: 1/2/4 map to the speeds, and nothing in a text field (red first)
+    - in Chrome, pressing 4 shows 4× and the clock runs faster
+
 ## Parallelizable Tracks
 
 - **Sim and UI:** P.1 and P.2 → P.3 → P.7. P.4 needs only P.2. P.2, P.3, P.4 and P.7 all touch

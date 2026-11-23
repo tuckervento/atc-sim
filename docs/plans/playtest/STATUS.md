@@ -258,6 +258,12 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
 
 ## In Progress
 
+- **P.13, Q's playtest**, under way. Q's notes so far became P.14–P.17 (Q: "do them now").
+- **Wave 3** (plan approved by Q, 2026-11-23):
+  - agent J: P.14, then P.16
+  - agent K: P.15
+  - me: P.17
+
 ## Blocked
 
 ## Deviations & Decisions
