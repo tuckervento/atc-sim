@@ -19,8 +19,8 @@ const CLICK_SLOP_PX = 4;
 export interface MapHandle {
   /** Replaces the aircraft drawn (1.13 calls this every frame). */
   setAircraft(aircraft: MapAircraft[]): void;
-  /** Highlights an aircraft, or none. */
-  setSelected(callsign: string | null): void;
+  /** Highlights these aircraft, each in the color given, or none. */
+  setSelected(colors: ReadonlyMap<string, string>): void;
   /** Highlights these gates (the selected arrival's, sim.ts gatesFor), or none. */
   setHighlightedGates(ids: readonly string[]): void;
   /** Draws these committed arrivals' ways out (sim.ts committedExits; main calls this every frame). */
@@ -31,8 +31,8 @@ export interface MapHandle {
 }
 
 export interface MapOptions {
-  /** A click (not a drag) on the map: the aircraft under it (hit.ts), or null for none. */
-  onPick?: (callsign: string | null) => void;
+  /** A click (not a drag) on the map: the aircraft under it (hit.ts), or null for none; `shift` if Shift was held. */
+  onPick?: (callsign: string | null, modifiers: { shift: boolean }) => void;
 }
 
 export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: MapAircraft[], options: MapOptions = {}): MapHandle {
@@ -45,7 +45,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
   const labels = createLabelLayer(scene.labels, labelMeasurer(ctx));
 
   let aircraft = initialAircraft;
-  let selected: string | null = null;
+  let selected: ReadonlyMap<string, string> = new Map();
   let highlighted: ReadonlySet<string> = new Set();
   let exits: readonly MapExit[] = [];
   let view: Viewport = fitView(scene.bounds, container.clientWidth, container.clientHeight, FIT_PADDING_PX);
@@ -117,7 +117,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
     if (click && options.onPick) {
       const rect = canvas.getBoundingClientRect();
       const blocks = aircraftBlocks(ctx, aircraft, view).map((b) => b.box);
-      options.onPick(hitTest(aircraft, view, [ev.clientX - rect.left, ev.clientY - rect.top], blocks));
+      options.onPick(hitTest(aircraft, view, [ev.clientX - rect.left, ev.clientY - rect.top], blocks), { shift: ev.shiftKey });
     }
   };
   canvas.addEventListener('pointerup', (ev) => endDrag(ev, true));
@@ -128,8 +128,8 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
       aircraft = next;
       redraw();
     },
-    setSelected(callsign) {
-      selected = callsign;
+    setSelected(colors) {
+      selected = colors;
       redraw();
     },
     setHighlightedGates(ids) {
