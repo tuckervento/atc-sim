@@ -256,13 +256,49 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
     approved, "cross 4L". The clock went on 4:58 → 5:10; no error; the card dropped its wait.
   - No soak run: `waitingOf` is only called by the cards, never by the sim or the bot.
 
+- [x] P.14 — No arrival call once already handed off — done 2026-11-23 (agent J, a836e4f; merge
+  66a65e0) — verified:
+  - **The change:** `speakCalls` (`voice.ts`) skips an `arrived` call when the destination is a
+    runway and the aircraft is handed to tower, or a ramp entrance and it's handed to ramp. The
+    event log is untouched.
+  - **Tests (`voice.test.ts`):**
+    - handed to tower: not aired, logged. Red: "Ground, Delta four, holding short two seven at
+      Alpha niner." was aired.
+    - handed to ramp: not aired, logged. Red: the entrance call was aired.
+    - without the handoff, and with a handoff to the other facility: still aired.
+  - **Not heard live:** no voice run. That's for Q's play.
+- [x] P.16 — Calling a pilot drops their queued calls — done 2026-11-23 (agent J, 0502f6a; merge
+  66a65e0) — verified:
+  - **The change:** `Radio.dropQueued(callsign)` drops that flight's queued calls (clips
+    released). The one airing, a cut one waiting to replay, and readbacks stay.
+    `speaker.transmission()` drops the queued calls of every callsign in the batch's events
+    before queuing, which covers the T key (`crossing-requested`).
+  - **Tests:**
+    - `radio.test.ts`: two. Red: `radio.dropQueued is not a function`.
+    - `voice.test.ts`: three.
+      - "DAL4 hold" drops DAL4's queued call; the readback airs and BAW2's call stays. Red:
+        DAL4's call aired after the readback.
+      - an airing call finishes.
+      - "DAL4 request-crossing" drops DAL4's queued call.
+  - **Not heard live:** no voice run.
+- [x] P.17 — Keys 1, 2, 4 set the speed — done 2026-11-23 (me, fa433b5) — verified:
+  - `hotkeys.test.ts`, red first: "expected null to be 'speed-1'".
+  - **In Chrome:** key 4 lit 4× and ran 12 sim seconds in 3 real ones; key 1 ran 3.
+- **Wave 3's full suite on main** (66a65e0, after P.17): `npm test` **881 of 881**. No soak: no
+  sim code merged (P.15 wasn't).
+- [ ] **P.15 — replaced, not done** (Q, 2026-11-23).
+  - Agent K built data-file exit weights (branch `worktree-agent-a89b30f61537efcc1`, 071823c, not
+    merged). They stopped because "U1–U3" doesn't match a usable 31R exit:
+    - the exits on U2 and U3 sit beyond the braking range
+    - there's no exit onto U1
+  - Q's end state instead: a player-set priority list (P.19) and a new rollout model that makes
+    far exits practical (P.18).
+  - K's branch is dropped (Q). Its code stays on the branch if weights are wanted later.
+
 ## In Progress
 
-- **P.13, Q's playtest**, under way. Q's notes so far became P.14–P.17 (Q: "do them now").
-- **Wave 3** (plan approved by Q, 2026-11-23):
-  - agent J: P.14, then P.16
-  - agent K: P.15
-  - me: P.17
+- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.17 (done) and P.18–P.19
+  (next).
 
 ## Blocked
 
@@ -410,10 +446,5 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
 
 ## Next Up
 
-- **P.13 — Q's playtest.** Q plays KJFK, by voice or typing, for at least 20 minutes, and checks
-  each of the 8 notes and P.12. The verdicts go here; new notes go to BACKLOG.md. Things to
-  judge in play, from the Deviations:
-  - aqua in the selection palette
-  - the occupied band's subtlety
-  - the card wording
-  - crossings shown as runway ids on the card
+- **P.18 — the rollout model, measured first** (30, 40 and 60 kt; Q picks). Then P.19, the
+  player-set exit priorities, which depends on it. P.13 carries on after.

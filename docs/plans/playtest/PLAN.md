@@ -422,6 +422,58 @@ The typed console and the Pages build keep working.
     - `hotkeys.test.ts`: 1/2/4 map to the speeds, and nothing in a text field (red first)
     - in Chrome, pressing 4 shows 4× and the clock runs faster
 
+### Replacing P.15 (Q, 2026-11-23)
+
+P.15's data weights are dropped. Q: "an ideal endstate is i am able to tell the tower which exits i
+would like them to prioritize, and they will always pick them if they meet the other conditions
+and are not occupied". That's P.19. P.18 makes far exits practical.
+
+- [ ] **P.18 — Rollout: brake early, then roll at a runway speed**
+  - Scope: `src/sim/tower.ts` (the rollout plan and the exit choice's braking test, around
+    `ROLLOUT_DECEL_*` and `planExit` / `decideLanding`).
+    - Today: one constant deceleration from touchdown to the exit's speed at the exit. Exits
+      needing under 1.2 m/s² are left out, as too slow.
+    - The new model: brake from touchdown at a fixed rate (about autobrake MED) down to a runway
+      rollout speed. Roll at that speed. Then slow to the exit's turn speed (`EXIT_SPEEDS_KT`) in
+      time for the exit.
+    - An exit is usable if it can be made braking no harder than the maximum, so far exits come
+      back in.
+    - Q: "it should be touchdown at high speed with braking covering a lot of ground at first
+      while the plane is still at high speed, until it comes down to the fastest taxi speed it
+      can, at which point it travels that speed the rest of the way".
+    - Landing long on purpose isn't modelled (not normal practice).
+  - **Measure first (Q's pick):**
+    - runway occupancy, threshold to clear, per 31L and 31R exit
+    - 31R capacity (`tower-capacity.test.ts`)
+    - a 0.75 soak sweep
+    - at rollout speeds of 30, 40 and 60 kt
+    - Q picks the speed from the numbers.
+  - Depends on: none
+  - Acceptance:
+    - the measurements in `investigations/rollout-model.md`, and Q's pick in STATUS
+    - tests, red first: a far exit is now usable; occupancy per exit matches the model's own
+      arithmetic
+    - existing tests that pin the old model (e.g. "braking between 1.2 and 3.5 m/s²") are
+      changed only with Q's OK
+    - `npm run test:soak` green at the chosen speed
+
+- [ ] **P.19 — Tower's exit priorities, set by the player**
+  - Scope:
+    - A console command for a standing, ordered priority list per runway end. For example
+      `tower exits 31R U2 U3 C5` sets it, and `tower exits 31R` clears it. Use the terse
+      parser's command form.
+    - The list is kept in the sim's state and shown in the side panel.
+    - Tower always takes the first listed exit that's usable and clear, under the P.18 model and
+      `leadOffClear` (Q: "not occupied"). Otherwise it picks as today.
+    - Exits are named as the map labels them; unnamed exits need a spoken name or are left out:
+      the plan says which.
+  - Depends on: P.18 (the choice runs through the new usability test; both edit `decideLanding`)
+  - Acceptance:
+    - tests, red first: a listed usable and clear exit is always taken; a listed one that's
+      occupied or unusable is skipped for the next; no list means today's pick; the command
+      parses, sets, clears and errors clearly on an unknown exit
+    - in Chrome: set a list for 31R and watch a few landings take it
+
 ## Parallelizable Tracks
 
 - **Sim and UI:** P.1 and P.2 → P.3 → P.7. P.4 needs only P.2. P.2, P.3, P.4 and P.7 all touch
