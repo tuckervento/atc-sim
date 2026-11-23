@@ -3,15 +3,15 @@
 // the radio's sink is where the audio goes (voice-setup.ts in the browser, a fake in tests).
 //
 // - Calls: a frame's events that eventLine gives a line for go on the air as they come: pilots'
-//   check-ins, clear-of-runway and holding-short calls, and tower's crossing answers (in tower's
-//   own voice).
+//   check-ins, clear-of-runway and holding-short calls. Tower never speaks: its crossing answers
+//   are text in the event log only (P.12).
 // - Answers: a typed command opens one reply, ahead of any call (radio.ts):
 //   - what applied is read back, followed by any unable or "left or right", as one line
 //   - say-again: the pilot repeats the last line they had on the air
 //   - "? say-again" (no callsign): whoever called last repeats their call; nothing if no one has
 //   - not on ground's frequency: nothing
 //   - no such aircraft: "station calling Ground, say again", in a pilot voice drawn for it
-//   - a crossing request (T) is the player asking tower: no reply; tower answers later, as a call
+//   - a crossing request (T) is the player asking tower: no reply, and tower's answer later is log text only
 // - Spoken transmissions (2.6) answer into the reply opened at key-up, the same way; one the game
 //   couldn't work out gets the pilot's "say again", or "station calling Ground" with no callsign.
 // - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest
@@ -29,12 +29,12 @@ import { eventLine, readback, sayAgainLine, stationCallingLine, styleFor, type L
 import { radioNames } from '../../voice/names.ts';
 import type { Radio, Reply } from '../../voice/radio.ts';
 import { pick, seededRng } from '../../voice/rng.ts';
-import { PILOT_VOICES, TOWER_VOICE, VoiceAssigner } from '../../voice/voice-assign.ts';
+import { PILOT_VOICES, VoiceAssigner } from '../../voice/voice-assign.ts';
 import type { VoiceSpec } from '../../voice/voices.ts';
 import type { SessionRadio } from './session.ts';
 
-/** How many neighbours a new flight's voice should differ from (5 pilot voices: 4 others). */
-export const NEARBY_COUNT = 4;
+/** How many neighbours a new flight's voice should differ from (6 pilot voices, Daniel's among them since P.12: 5 others). */
+export const NEARBY_COUNT = 5;
 
 /** One airing of a line: a line cut by pause and replayed is two entries. */
 export interface TraceEntry {
@@ -81,8 +81,6 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
     rng,
   };
 
-  /** Aircraft whose crossing request tower answered "hold": its next approval is the callback (as event-log.ts). */
-  const held = new Set<string>();
   /** Lines from pilots' own calls, as opposed to answers: "? say-again" repeats the last of these. */
   const calls = new WeakSet<RadioLine>();
   const lastLine = new Map<string, { line: RadioLine; voice: VoiceSpec }>();
@@ -130,15 +128,12 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
   };
 
   const voiceOf = (line: RadioLine): VoiceSpec => {
-    if (line.speaker === 'tower') return TOWER_VOICE;
     return line.callsign === null ? pick(rng, PILOT_VOICES) : pilotVoice(line.callsign);
   };
 
   const speakCalls = (events: readonly SimEvent[]) => {
     for (const event of events) {
-      const line = eventLine(event, ctx, { callback: event.type === 'crossing-approved' && held.has(event.callsign) });
-      if (event.type === 'crossing-held') held.add(event.callsign);
-      else if (event.type === 'crossing-approved' || event.type === 'crossing-unable' || event.type === 'crossing-cancelled') held.delete(event.callsign);
+      const line = eventLine(event, ctx);
       if (line === null) continue;
       calls.add(line);
       radio.say(line, voiceOf(line));

@@ -34,6 +34,12 @@ describe('parseLogRow', () => {
     expect(parseLogRow(copy(failed))).toEqual(failed);
   });
 
+  it("still loads a line row from before P.12, whose speaker is 'tower'; any other speaker is refused", () => {
+    const legacy: LineRow = { ...line, speaker: 'tower', text: 'Delta four, crossing three six approved.' };
+    expect(parseLogRow(copy(legacy))).toEqual(legacy);
+    expect(() => parseLogRow({ ...line, speaker: 'ground' })).toThrow(/speaker/);
+  });
+
   it('refuses an unknown kind, an extra or missing field, and a field of the wrong type', () => {
     expect(() => parseLogRow({ ...line, kind: 'audio' })).toThrow(/kind/);
     expect(() => parseLogRow({ ...line, pcm: 'AAAA' })).toThrow(/pcm/);
