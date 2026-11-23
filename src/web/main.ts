@@ -23,7 +23,7 @@ import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.t
 import { mountMap, type MapHandle } from './map/map-view.ts';
 import { buildScene } from './map/scene.ts';
 import { DELAYED_COLOR, RUNWAY_USE_COLOR } from './map/style.ts';
-import { committedExits, gatesFor, occupiedSegments, TICK_HZ, trackAhead } from '../sim/sim.ts';
+import { committedExits, entrancesFor, gatesFor, occupiedSegments, TICK_HZ, trackAhead } from '../sim/sim.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('index.html is missing the #app element');
@@ -112,6 +112,8 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     gatesShownAt = performance.now();
     const lead = primary(selection);
     map.setHighlightedGates(lead === null ? [] : gatesFor(session.sim, lead));
+    // Its ramp entrances, open or not (P.7): where to route it, before it gets there.
+    map.setHighlightedEntrances(lead === null ? [] : entrancesFor(session.sim, lead).map((e) => ({ id: e.id, open: e.gates.length > 0 })));
   }
 
   /** The selected aircraft's cards (card.ts), redrawn about once a second like the gates. */

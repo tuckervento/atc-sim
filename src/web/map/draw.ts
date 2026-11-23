@@ -7,7 +7,7 @@ import { BLOCK_DX, BLOCK_DY, BLOCK_LINE_PX, dataBlockLayout, type DataBlock } fr
 import type { LabelKind, LabelLayer, MeasureLabel, PlacedLabel } from './labels.ts';
 import { aircraftBox, aircraftMarkerRadius, aircraftOutline, aircraftScale } from './outline.ts';
 import type { Scene, ScenePlace, SceneRunway } from './scene.ts';
-import { AIRCRAFT_FONT, LABEL_FONT, MIN_WIDTH_PX, OCCUPIED_COLOR, PALETTE, roleColor, RUNWAY_USE_COLOR } from './style.ts';
+import { AIRCRAFT_FONT, ENTRANCE_CLOSED_COLOR, LABEL_FONT, MIN_WIDTH_PX, OCCUPIED_COLOR, PALETTE, roleColor, RUNWAY_USE_COLOR } from './style.ts';
 import { worldToScreen, type Viewport } from './view.ts';
 
 /** Box padding around label text, px. */
@@ -43,6 +43,12 @@ export interface MapPath {
   color: string;
 }
 
+/** A ramp entrance serving the selected arrival's terminal (sim.ts entrancesFor); `open`: it has a gate for it now. */
+export interface MapEntrance {
+  id: string;
+  open: boolean;
+}
+
 export function drawMap(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -60,6 +66,8 @@ export function drawMap(
   paths: readonly MapPath[] = [],
   /** The taxiway segments with an aircraft on them (sim.ts occupiedSegments), one polyline per edge. */
   occupied: readonly Point[][] = [],
+  /** The selected arrival's ramp entrances (P.7): filled where it has a gate, hollow and muted where not. */
+  entrances: readonly MapEntrance[] = [],
 ): void {
   ctx.fillStyle = PALETTE.background;
   ctx.fillRect(0, 0, view.widthPx, view.heightPx);
@@ -125,6 +133,29 @@ export function drawMap(
       ctx.fill();
       ctx.beginPath();
       ctx.arc(x, y, 7, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+  }
+  // The selected arrival's ramp entrances (P.7): a diamond, filled in the arrival color where it
+  // has a gate it could be given from there, hollow and muted where it has none.
+  if (entrances.length > 0) {
+    const open = new Map(entrances.map((e) => [e.id, e.open]));
+    ctx.lineWidth = 2;
+    for (const entrance of scene.entrances) {
+      const isOpen = open.get(entrance.id);
+      if (isOpen === undefined) continue;
+      const [x, y] = px(entrance.at);
+      ctx.beginPath();
+      ctx.moveTo(x, y - 8);
+      ctx.lineTo(x + 8, y);
+      ctx.lineTo(x, y + 8);
+      ctx.lineTo(x - 8, y);
+      ctx.closePath();
+      if (isOpen) {
+        ctx.fillStyle = roleColor('arrival');
+        ctx.fill();
+      }
+      ctx.strokeStyle = isOpen ? roleColor('arrival') : ENTRANCE_CLOSED_COLOR;
       ctx.stroke();
     }
   }

@@ -50,6 +50,15 @@ describe('buildScene', () => {
     expect(LABEL_RULES.place.sameTextGapPx).toBeGreaterThanOrEqual(1000);
   });
 
+  it("has each ramp entrance with its id, name and node's point, to highlight those an arrival can use (P.7)", () => {
+    const scene = buildScene(TEST);
+    const node = (id: string) => TEST.nodes.find((n) => n.id === id);
+    expect(scene.entrances).toEqual(
+      TEST.rampHandoffs.map((h) => ({ id: h.id, name: h.name, at: [node(h.node)?.x, node(h.node)?.y] })),
+    );
+    expect(scene.entrances.map((e) => e.id)).toEqual(['rh7', 'rhTB', 'rhTC']);
+  });
+
   it('bounds everything drawn, place and hangar outlines included', () => {
     // TEST's Delta hangar outline reaches x = −1720, west of every node (−1640).
     const { bounds } = buildScene(TEST);

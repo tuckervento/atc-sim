@@ -6,7 +6,8 @@ import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, applyCommand, createSim, getAircraft, step, waitingOf, type Sim, type Waiting } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
-import { cardLines } from './card.ts';
+import { cardLines, cardsOf } from './card.ts';
+import { click, emptySelection } from './selection.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 
@@ -43,6 +44,22 @@ describe('cardLines', () => {
     step(sim, 50);
     expect(getAircraft(sim, 'DAL4').location).toMatchObject({ kind: 'edge', edge: 'aC-aTC' });
     expect(cardOf(sim, 'DAL4').lines).toContain('where: on A, toward A/TC');
+  });
+
+  it("on a runway, the junction ahead doesn't repeat that runway (TEST, on 9/27 toward D; Q 2026-11-23)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'edge', edge: 'r1W-r1D', from: 'r1W', distanceM: 50 } });
+    expect(cardOf(sim, 'DAL4').lines).toContain('where: on runway 9/27, toward D');
+  });
+
+  it('on a runway, a junction named after that runway reads as where on it, and other runways stay (TEST 9/27 and 18/36)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'edge', edge: 'r1C-rX', from: 'r1C', distanceM: 20 } });
+    addAircraft(sim, { callsign: 'DAL2', type: 'A320', at: { kind: 'edge', edge: 'rX-r2L', from: 'rX', distanceM: 20 } });
+    addAircraft(sim, { callsign: 'DAL3', type: 'A320', at: { kind: 'edge', edge: 'r2N-r2A', from: 'r2A', distanceM: 20 } });
+    expect(cardOf(sim, 'DAL1').lines).toContain('where: on runway 9/27, toward J (runway 18/36)');
+    expect(cardOf(sim, 'DAL2').lines).toContain('where: on runway 18/36, south of J (runway 9/27)');
+    expect(cardOf(sim, 'DAL3').lines).toContain('where: on runway 18/36, north of A');
   });
 
   it('at a node it names the junction (TEST, at aC: A/C)', () => {
@@ -116,5 +133,27 @@ describe('cardLines: waiting', () => {
     transmit(sim, 'DAL4 taxi 27 via A');
     step(sim, 50);
     expect(cardOf(sim, 'DAL4').lines.some((l) => l.includes('waiting'))).toBe(false);
+  });
+});
+
+describe('cardsOf: an arrival whose terminal has no gate free (P.7)', () => {
+  /** BAW1, an A320 for T2, on A at TC, before it's routed anywhere; `full`: both T2 gates taken. */
+  function arrivalFor(full: boolean): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'UAE1', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B1' } });
+    if (full) addAircraft(sim, { callsign: 'UAE2', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B2' } });
+    addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
+    step(sim, 1);
+    return sim;
+  }
+
+  it('says no gate is free at its terminal, before it reaches an entrance', () => {
+    const [card] = cardsOf(arrivalFor(true), click(emptySelection, 'BAW1', false));
+    expect(card?.lines).toContain('no gate free at T2 right now');
+  });
+
+  it('says nothing about gates while one is free', () => {
+    const [card] = cardsOf(arrivalFor(false), click(emptySelection, 'BAW1', false));
+    expect(card?.lines.some((l) => l.includes('no gate free'))).toBe(false);
   });
 });

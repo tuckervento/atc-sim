@@ -35,6 +35,9 @@ export const SELECTION_PALETTE: readonly string[] = [
  */
 export const OCCUPIED_COLOR = '#8fa3b8';
 
+/** A ramp entrance a selected arrival could be routed to but that has no gate for it now (P.7): muted, hollow. */
+export const ENTRANCE_CLOSED_COLOR = '#9aa4ae';
+
 const ROLE_COLOR: Record<AircraftRole, string> = {
   departure: RUNWAY_USE_COLOR.departures,
   arrival: RUNWAY_USE_COLOR.arrivals,

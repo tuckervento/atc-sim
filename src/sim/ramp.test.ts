@@ -10,7 +10,7 @@ import { loadAirport } from '../airport/load.ts';
 import { AIRCRAFT_TYPES } from './aircraft-types.ts';
 import { departurePlanFor, departurePlansFor } from './ramp.ts';
 import { reserveParked } from './reservations.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, gatesFor, getAircraft, getGate, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, entrancesFor, footprintsOverlap, gatesFor, getAircraft, getGate, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -685,5 +685,36 @@ describe('departures', () => {
     transmit(sim, 'DAL4 taxi 31L via KF L:A G Z');
     expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
     expect(getAircraft(sim, 'DAL4').clearance?.path.destination).toMatchObject({ kind: 'runway', runwayEnd: '31L' });
+  });
+});
+
+describe('ramp entrances an arrival can use (entrancesFor, P.7)', () => {
+  it("lists each entrance serving the arrival's terminal, with no gates when its terminal is full (TEST T2, both gates taken)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'UAE1', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B1' } });
+    addAircraft(sim, { callsign: 'UAE2', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B2' } });
+    addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
+    expect(entrancesFor(sim, 'BAW1')).toEqual([
+      { id: 'rhTB', name: 'TB', gates: [] },
+      { id: 'rhTC', name: 'TC', gates: [] },
+    ]);
+  });
+
+  it('agrees with gatesFor: the union over entrances is every gate the arrival can be given (KJFK T1, a B77W)', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'EVA1', type: 'B77W', role: 'arrival', terminal: 'T1', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+    const entrances = entrancesFor(sim, 'EVA1');
+    expect(entrances.length).toBeGreaterThan(0);
+    expect(entrances.some((e) => e.gates.length > 0)).toBe(true);
+    const union = [...new Set(entrances.flatMap((e) => e.gates))].sort();
+    expect(union).toEqual(gatesFor(sim, 'EVA1'));
+  });
+
+  it('is empty for a departure, and for an arrival ramp has already given a gate (TEST)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', role: 'departure', at: { kind: 'gate', gate: 'T2-B1' } });
+    addAircraft(sim, { callsign: 'UAE2', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B2' } });
+    expect(entrancesFor(sim, 'DAL4')).toEqual([]);
+    expect(entrancesFor(sim, 'UAE2')).toEqual([]);
   });
 });

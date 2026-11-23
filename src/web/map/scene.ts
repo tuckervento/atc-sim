@@ -44,6 +44,8 @@ export interface Scene {
   runways: SceneRunway[];
   places: ScenePlace[];
   gates: { id: string; name: string; at: Point }[];
+  /** Ramp entrances (the data's ramp handoffs), to highlight those a selected arrival can use (P.7). */
+  entrances: { id: string; name: string; at: Point }[];
   labels: LabelCandidate[];
 }
 
@@ -127,6 +129,7 @@ export function buildScene(airport: Airport): Scene {
   }
 
   const gates = airport.gates.map((g) => ({ id: g.id, name: g.name, at: nodeAt(g.node) }));
+  const entrances = airport.rampHandoffs.map((h) => ({ id: h.id, name: h.name, at: nodeAt(h.node) }));
   for (const gate of gates) labels.push({ text: gate.name, kind: 'gate', at: gate.at, sizeM: 0 });
 
   return {
@@ -140,6 +143,7 @@ export function buildScene(airport: Airport): Scene {
     runways,
     places,
     gates,
+    entrances,
     labels,
   };
 }

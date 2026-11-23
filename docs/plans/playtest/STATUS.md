@@ -1,14 +1,15 @@
 # STATUS
 
-_Last updated: 2026-11-23 (wave 2 done: P.3, P.4, P.6; P.7 next)_
+_Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
 
 ## Snapshot
 
-11 of 13 tasks done: P.1–P.6 and P.8–P.12.
-- **Wave 2** (P.3, P.4, P.6) is merged into main (9b7cb30).
-- After all its merges: `npm test` **860 of 860**, the soak 10 of 10, Chrome checks for P.3 and
-  P.4 passed.
-- Left: P.7 (ramp entrances; P.1 and P.3 are done, so it's unblocked), then P.13 (Q's playtest).
+12 of 13 tasks done: P.1–P.12.
+- P.7 is done: a selected arrival's ramp entrances are drawn, filled where it has a gate and
+  hollow where not, and its card warns "no gate free at T right now".
+- Also fixed, at Q's ask: the card no longer repeats the runway it's on.
+- `npm test` 868 of 868; the soak 10 of 10.
+- Left: **P.13, Q's playtest**.
 
 ## Completed
 
@@ -182,6 +183,43 @@ _Last updated: 2026-11-23 (wave 2 done: P.3, P.4, P.6; P.7 next)_
     every exit × type × entrance) dumped before and after, 0 diff lines (agent I).
   - The 2.13 whole-KJFK sweep and P.5's stub sweep still pass.
   - No airport data changed, so there's no FAA diagram check. The new paths are shown to Q.
+- [x] P.7 — Ramp entrances that can take an arrival — done 2026-11-23 (me, inline on main) —
+  verified:
+  - **The code:**
+    - `entrancesFor(sim, cs)` (`ramp.ts`, next to `gatesFor`): each entrance serving the
+      arrival's terminal, with `gatesFor` from that entrance
+    - the card line in `cardsOf`
+    - `Scene.entrances`
+    - diamonds in `draw.ts`: filled in the arrival colour where open; hollow `#9aa4ae` where not
+    - `main.ts` sets them with the gate highlight
+  - **Tests, red first where noted:**
+    - `ramp.test.ts`, TEST T2 full: rhTB and rhTC, no gates. Red: `entrancesFor is not a
+      function`.
+    - `ramp.test.ts`, KJFK T1 B77W: the union over entrances equals `gatesFor`. Green on first
+      run.
+    - `ramp.test.ts`, a departure and an arrival with a gate: `[]`. Green on first run.
+    - `card.test.ts`: "no gate free at T2 right now" with T2 full. Red: the line was missing.
+      None with a gate free.
+    - `scene.test.ts`: the entrances come from `rampHandoffs`. Red: `undefined`.
+  - The KJFK T8 S-versus-NC case wasn't reproduced: its setup is the seed-666 scenario, more
+    than a few lines.
+  - **In Chrome** (KJFK seed 5): EVA5194 (B77W, T1) just landed and selected. Three filled
+    diamonds at T1's entrances, beside its gate rings; no warning line, since T1 has gates.
+    - No full terminal came up, so the hollow diamond is only covered by its test.
+  - `npm run typecheck` exit 0; **`npm test` 868 of 868** (a quiet rerun); **`npm run
+    test:soak` 10 of 10, exit 0** (700 s).
+- [x] Card wording: the runway it's on isn't said twice — done 2026-11-23 (Q's ask, after
+  P.7's Chrome check) — verified:
+  - It was "on runway 13R/31L, toward Y (runway 13R/31L)" and "… toward runway 13R/31L
+    south-east of K".
+  - `onRunway` in `card.ts` drops that runway from any "(runway …)" bracket, and turns a
+    junction named after it into "on runway X, south-east of K".
+  - **Tests** (`card.test.ts`), each red first:
+    - "on runway 9/27, toward D"
+    - "on runway 9/27, toward J (runway 18/36)"
+    - "on runway 18/36, south of J (runway 9/27)"
+    - "on runway 18/36, north of A"
+  - **In Chrome:** EVA5194 reads "where: on runway 13R/31L, north-west of Y".
 
 ## In Progress
 
@@ -319,7 +357,22 @@ _Last updated: 2026-11-23 (wave 2 done: P.3, P.4, P.6; P.7 next)_
     - two `route.test.ts` refusals carry the "E2 joins them" wording
   - **Not tested:** the "more than one joiner" case.
 
+- **P.7: the "no gate free" warning is a card line, not a `WaitReason`.** PLAN said "P.1's status
+  gains it". But a wait exists only while the aircraft is stopped, and this warning matters most
+  while it's on final or still taxiing in.
+  - It shows for an arrival with no gate yet whose every serving entrance has no gate for it.
+  - It stops once the aircraft is waiting at the entrance, where "awaiting gate assignment"
+    takes over.
+- **P.7: a full `npm test` run during the soak failed 7 tests** (193 s, against the usual
+  ~75 s). That's load: wave 1's lesson, repeated by me. Rerun quietly with Q's OK: 868 of 868.
+  Don't run the suite while the soak runs.
+
 ## Next Up
 
-- P.7 — Ramp entrances that can take an arrival (P.1 and P.3 are done). Then P.13, Q's
-  playtest.
+- **P.13 — Q's playtest.** Q plays KJFK, by voice or typing, for at least 20 minutes, and checks
+  each of the 8 notes and P.12. The verdicts go here; new notes go to BACKLOG.md. Things to
+  judge in play, from the Deviations:
+  - aqua in the selection palette
+  - the occupied band's subtlety
+  - the card wording
+  - crossings shown as runway ids on the card

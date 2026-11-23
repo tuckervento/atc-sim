@@ -9,7 +9,7 @@
 
 import { junctionName, type AirportIndex } from '../../airport/graph.ts';
 import type { Destination, Instruction } from '../../sim/commands.ts';
-import { TICK_HZ, getAircraft, waitingOf, type AircraftView, type Sim, type Waiting } from '../../sim/sim.ts';
+import { TICK_HZ, entrancesFor, getAircraft, waitingOf, type AircraftView, type Sim, type Waiting } from '../../sim/sim.ts';
 import type { DepartureHold } from '../../sim/world.ts';
 import { toTerse } from '../../voice/answer.ts';
 import type { Selection } from './selection.ts';
@@ -68,8 +68,27 @@ function whereIs(v: AircraftView, index: AirportIndex): string {
   if (loc.kind === 'node') return `at ${junctionName(index, loc.node)}`;
   const edge = index.edges.get(loc.edge);
   if (!edge) throw new Error(`${v.callsign}: on edge "${loc.edge}", which the airport doesn't have`);
-  const on = edge.kind === 'runway' ? `runway ${edge.runway}` : edge.name !== undefined ? edge.name : 'an unnamed connector';
-  return `on ${on}, toward ${junctionName(index, loc.to)}`;
+  const ahead = junctionName(index, loc.to);
+  if (edge.kind === 'runway' && edge.runway !== undefined) return onRunway(edge.runway, ahead);
+  return `on ${edge.name !== undefined ? edge.name : 'an unnamed connector'}, toward ${ahead}`;
+}
+
+/**
+ * Where an aircraft on `runway` is, from the junction ahead (graph.ts junctionName), without
+ * saying that runway twice (Q, 2026-11-23):
+ * - "Y (runway 13R/31L)" → "on runway 13R/31L, toward Y"
+ * - "runway 13R/31L south-east of K" → "on runway 13R/31L, south-east of K"
+ * - other runways in a bracket stay
+ */
+function onRunway(runway: string, junction: string): string {
+  const lead = `runway ${runway}`;
+  const text = junction.replace(/ \(runway ([^)]*)\)/g, (_whole, list: string) => {
+    const rest = list.split(', ').filter((r) => r !== runway);
+    return rest.length > 0 ? ` (runway ${rest.join(', ')})` : '';
+  });
+  if (text === lead) return `on ${lead}`;
+  if (text.startsWith(`${lead} `)) return `on ${lead}, ${text.slice(lead.length + 1)}`;
+  return `on ${lead}, toward ${text}`;
 }
 
 // ---- instructions ---------------------------------------------------------------------------
@@ -144,8 +163,23 @@ export interface PanelCard extends Card {
 
 /** A card for each selected aircraft, in selection order. Throws for a callsign the sim no longer has (the caller prunes first). */
 export function cardsOf(sim: Sim, selection: Selection): PanelCard[] {
-  return selection.map((s) => ({
-    color: s.color,
-    ...cardLines(getAircraft(sim, s.callsign), waitingOf(sim, s.callsign), { index: sim.index, tick: sim.world.tick }),
-  }));
+  return selection.map((s) => {
+    const view = getAircraft(sim, s.callsign);
+    const waiting = waitingOf(sim, s.callsign);
+    const card = cardLines(view, waiting, { index: sim.index, tick: sim.world.tick });
+    const warning = gateWarning(sim, view, waiting);
+    return { color: s.color, header: card.header, lines: warning === null ? card.lines : [...card.lines, warning] };
+  });
+}
+
+/**
+ * For an arrival not yet given a gate: a line when no entrance serving its terminal has a gate it
+ * could be given now (playtest P.7; Q: "i should know this before i start routing the aircraft
+ * over"). Not once it's waiting at an entrance: its waiting line says so then.
+ */
+function gateWarning(sim: Sim, view: AircraftView, waiting: Waiting | null): string | null {
+  if (view.role !== 'arrival' || view.terminal === null || waiting?.kind === 'gate') return null;
+  const entrances = entrancesFor(sim, view.callsign);
+  if (entrances.length === 0 || entrances.some((e) => e.gates.length > 0)) return null;
+  return `no gate free at ${view.terminal} right now`;
 }

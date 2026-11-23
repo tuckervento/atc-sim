@@ -1026,6 +1026,31 @@ export function gatesFor(sim: Sim, callsign: string, rampHandoff?: RampHandoffId
   return [...found].sort();
 }
 
+/** A ramp entrance an arrival could be routed to, and the gates it could be given from there. */
+export interface EntranceView {
+  id: RampHandoffId;
+  name: string;
+  /** By the ramp's own test (`gatesFor` from this entrance); empty: none for it now. */
+  gates: GateId[];
+}
+
+/**
+ * Each ramp entrance serving arrival `callsign`'s terminal, in the airport's order, with the
+ * gates it could be given from there now (playtest P.7; Q, 2026-11-23: "i should know this before
+ * i start routing the aircraft over; maybe highlight entrances for possible gates"). Empty for a
+ * departure, with no terminal, or once ramp has taken it (a gate assigned).
+ */
+export function entrancesFor(sim: Sim, callsign: string): EntranceView[] {
+  const ac = aircraftOf(sim, callsign);
+  if (ac.role !== 'arrival') return [];
+  if (sim.world.ramp.aircraft.some((r) => r.callsign === callsign)) return [];
+  const terminal = terminalOf(sim, ac);
+  if (!terminal) return [];
+  return sim.index.airport.rampHandoffs
+    .filter((h) => h.terminals === undefined || h.terminals.includes(terminal.id))
+    .map((h) => ({ id: h.id, name: h.name, gates: gatesFor(sim, callsign, h.id) }));
+}
+
 /** The edge `ac` arrived along at the node its nose is on. Throws if it's mid-edge or has no heading. */
 function arrivedEdge(sim: Sim, ac: Aircraft): Edge {
   const place = placeOf(ac.track, ac.s);

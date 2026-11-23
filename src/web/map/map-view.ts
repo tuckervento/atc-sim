@@ -3,7 +3,7 @@
 
 import type { Point } from '../../airport/types.ts';
 import type { MapAircraft } from './aircraft.ts';
-import { aircraftBlocks, drawMap, labelMeasurer, type MapExit, type MapPath } from './draw.ts';
+import { aircraftBlocks, drawMap, labelMeasurer, type MapEntrance, type MapExit, type MapPath } from './draw.ts';
 import { hitTest } from './hit.ts';
 import { createLabelLayer } from './labels.ts';
 import type { Scene } from './scene.ts';
@@ -24,6 +24,8 @@ export interface MapHandle {
   setSelected(colors: ReadonlyMap<string, string>): void;
   /** Highlights these gates (the selected arrival's, sim.ts gatesFor), or none. */
   setHighlightedGates(ids: readonly string[]): void;
+  /** Highlights the selected arrival's ramp entrances (sim.ts entrancesFor), open or not, or none (P.7). */
+  setHighlightedEntrances(entrances: readonly MapEntrance[]): void;
   /** Draws these committed arrivals' ways out (sim.ts committedExits; main calls this every frame). */
   setCommittedExits(exits: readonly MapExit[]): void;
   /** Draws each selected aircraft's path ahead (sim.ts trackAhead) in its color; main calls this every frame. */
@@ -55,6 +57,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
   let exits: readonly MapExit[] = [];
   let paths: readonly MapPath[] = [];
   let occupied: readonly Point[][] = [];
+  let entrances: readonly MapEntrance[] = [];
   let view: Viewport = fitView(scene.bounds, container.clientWidth, container.clientHeight, FIT_PADDING_PX);
   let fitted = true;
   let frame = 0;
@@ -65,7 +68,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
       frame = 0;
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawMap(ctx, scene, view, aircraft, labels, selected, highlighted, exits, paths, occupied);
+      drawMap(ctx, scene, view, aircraft, labels, selected, highlighted, exits, paths, occupied, entrances);
     });
   };
 
@@ -141,6 +144,10 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
     },
     setHighlightedGates(ids) {
       highlighted = new Set(ids);
+      redraw();
+    },
+    setHighlightedEntrances(next) {
+      entrances = next;
       redraw();
     },
     setCommittedExits(next) {
