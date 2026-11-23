@@ -411,10 +411,37 @@ parallel wave").
     - **terse:** 29 and 30 of 33 exact; interpreter median 929 and 863 ms, p95 1499 and 1328 ms.
     - **json:** 29 of 33; interpreter median 1348 ms, p95 2521 ms (2.9's: 28, 1303 / 2217 ms).
     - Spend **$0.0363 + $0.0382 + $0.0363 = $0.1108**.
-  - **Next:** Q's OK or no on making terse the game's interpreter. With an OK, the switch
-    follows, with its own short plan and tests: the server's request without the schema, the
-    browser building `terseStaticPrompt` and reading with `readTerse`. With a no, 2.10 closes with
-    the doc.
+  - **The dev switch, so Q can play both before deciding (Q, 2026-11-22). Done, verified by me:**
+    - `?interp=terse` plays the terse interpreter; no parameter (or `?interp=json`) plays the
+      game as it is today; anything else is refused with a message (`parseInterpParam`,
+      `src/web/game/params.ts`).
+    - The parameter is read only in the dev build. The `Transmitter` takes a required `interp`,
+      which picks its prompt, schema and reader. The status line says which interpreter is on.
+    - Each transmission row carries `interp`, checked by `parseLogRow`. `voice-report` prints
+      "Interpreter: …", counting a row from before 2.10 as json.
+    - Tests, each red first:
+      - `params.test.ts`, 2
+      - `transmit.test.ts`, 2: terse sends `terseStaticPrompt` with no schema, applies
+        `DAL4 taxi 27 via A`, gives "say again" for `JBU11 hold?`, and logs terse; json sends the
+        schema and logs json
+      - `session-log.test.ts`, 1
+      - `voice-report.test.ts`, 1, plus its pinned full report gaining the line
+    - `npm run typecheck` exit 0; `npm test` **763 of 763**. `npm run build` exit 0, and `dist/`
+      has no voice-server reference and no `interp`.
+    - **Chrome, dev build plus `npm run voice-server -- --max-spend 1`:**
+      - `&interp=x` shows "Bad interp "x": use json or terse, e.g. ?interp=terse."
+      - `&interp=terse` at KJFK seed 5 shows "Voice on (terse interpreter).".
+      - After WJA3571's check-in (6:17), `atcTransmitSpeech("Westjet three five seven one, runway
+        three one left, taxi via Golf")` was heard and read as `WJA3571 taxi 31L via G`, then
+        read back ("Golf to runway three one left, WestJet thirty-five seventy-one.").
+      - The release-to-answer time was 1.1 s (speech-to-text 0.05 s, interpreter 0.87 s).
+      - The log row has `"interp":"terse"`, and `voice-report` prints "Interpreter: terse (1
+        transmission)".
+      - Console: no errors, warnings or issues.
+      - Spend **$0.0318**.
+  - **Next:** Q plays a session with each interpreter (`docs/voice-latency.md`, "Trying both in
+    the game"), then decides the default. With a yes, the game's default changes to terse,
+    with a short plan and tests. With a no, 2.10 closes with the doc and the switch.
 
 ## Blocked
 

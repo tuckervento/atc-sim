@@ -63,6 +63,11 @@ export function voiceReport(rows: readonly LogRow[], name: string): string {
     `Transmissions: ${transmissions.length}. Understood ${understood}, not understood ${transmissions.length - understood}. ` +
       `Answered on the air ${answered.length} (timed ${timed}, audio never played ${answered.length - timed}), no reply ${transmissions.length - answered.length}.`,
   );
+  // Which interpreter read them (2.10's `?interp=`). Logs from before 2.10 have no mark: json's.
+  const byInterp = new Map<string, number>();
+  for (const t of transmissions) byInterp.set(t.interp ?? 'json', (byInterp.get(t.interp ?? 'json') ?? 0) + 1);
+  const modes = [...byInterp].sort(([a], [b]) => a.localeCompare(b)).map(([mode, n]) => `${mode} (${n} transmission${n === 1 ? '' : 's'})`);
+  if (modes.length > 0) out.push(`Interpreter: ${modes.join(', ')}.`);
   const lines = rows.filter((r) => r.kind === 'line');
   const pilot = lines.filter((l) => l.speaker === 'pilot').length;
   const cut = lines.filter((l) => l.cut !== null).length;

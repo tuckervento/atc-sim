@@ -3,6 +3,8 @@ import testAirport from '../../../data/airports/TEST.json' with { type: 'json' }
 import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, drainEvents } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
+import { terseStaticPrompt, staticPrompt } from '../../voice/prompt.ts';
+import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
 import { MIC_GAP_MS, Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
 import type { TransmissionRow } from '../../voice/session-log.ts';
 import { voiceNamed } from '../../voice/voices.ts';
@@ -96,7 +98,7 @@ function answer(terse: string): string {
 const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** A TEST session with voice, DAL4 and JBU11 on ground's frequency, and nothing moving. */
-function setup() {
+function setup(interp: 'json' | 'terse' = 'json') {
   const clock = new FakeClock();
   const sink = new FakeSink(clock);
   const radio = new Radio(sink, clock);
@@ -108,7 +110,7 @@ function setup() {
   const server = new StubServer();
   const log: LogLine[] = [];
   const rows: TransmissionRow[] = [];
-  const tx = new Transmitter({ session, radio, server, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines), writeRow: (row) => rows.push(row) });
+  const tx = new Transmitter({ session, radio, server, interp, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines), writeRow: (row) => rows.push(row) });
   /** Holds the key from `down` to `up` (ms), with a frame of audio. */
   const transmit = (down: number, up: number) => {
     clock.advanceTo(down);
@@ -243,6 +245,7 @@ describe('the player speaks', () => {
         stt: { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 1000, usd: 0 },
         interpreter: { ms: 1500, serverMs: 1400, newConnection: false, usd: 0 },
         error: null,
+        interp: 'json',
       } satisfies TransmissionRow,
     ]);
     expect(dal.line.text).toMatch(/Delta four\.$/);
@@ -297,5 +300,40 @@ describe('the player speaks', () => {
       },
     ]);
     expect(v.tx.timings).toEqual([]);
+  });
+
+  it('with the terse interpreter (2.10): asks for terse output with no schema, applies and reads back a terse answer, says again for a garbled one, and logs which', async () => {
+    const v = setup('terse');
+    v.transmit(0, 1000);
+    v.transmit(1300, 2300);
+    v.server.turns[0]?.resolve('delta four taxi two seven via alpha');
+    v.server.turns[1]?.resolve('jetblue eleven hold');
+    await settle();
+    expect(v.server.asked.map((a) => a.req.schema)).toEqual([null, null]);
+    expect(v.server.asked[0]?.req.prompt).toBe(terseStaticPrompt(TEST));
+    v.server.asked[0]?.resolve('DAL4 taxi 27 via A');
+    v.server.asked[1]?.resolve('JBU11 hold?');
+    await settle();
+    expect(v.log.filter((l) => l.kind === 'player').map((l) => l.text)).toEqual(['“delta four taxi two seven via alpha” → DAL4 taxi 27 via A', '“jetblue eleven hold” → not understood']);
+    v.clock.advanceTo(20_000);
+    const said = v.sink.started.map((s) => [s.clip.line.callsign, s.clip.line.text]);
+    expect(said.map(([cs]) => cs)).toEqual(['DAL4', 'JBU11']);
+    expect(said[1]?.[1]).toMatch(/[Ss]ay again(,| for) JetBlue eleven\.$/);
+    expect(v.rows.map((r) => [r.n, r.interp, r.command])).toEqual([
+      [1, 'terse', 'DAL4 taxi 27 via A'],
+      [2, 'terse', null],
+    ]);
+  });
+
+  it('with the json interpreter, the default: the strict schema and the JSON prompt, logged as json', async () => {
+    const v = setup();
+    v.transmit(0, 1000);
+    v.server.turns[0]?.resolve('jetblue eleven hold position');
+    await settle();
+    expect(v.server.asked[0]?.req).toMatchObject({ schema: TRANSMISSION_SCHEMA, prompt: staticPrompt(TEST) });
+    v.server.asked[0]?.resolve(answer('JBU11 hold'));
+    await settle();
+    v.clock.advanceTo(10_000);
+    expect(v.rows.map((r) => r.interp)).toEqual(['json']);
   });
 });

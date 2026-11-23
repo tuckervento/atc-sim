@@ -13,7 +13,7 @@ import { withCallsign } from './game/console.ts';
 import { counterRows, scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseSeedParam } from './game/params.ts';
+import { parseInterpParam, parseSeedParam } from './game/params.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
@@ -47,7 +47,16 @@ async function start(): Promise<void> {
     throw e;
   }
   document.title = `${airport.id} — ATC Ground`;
-  const voice = import.meta.env.DEV ? await (await import('./game/voice-setup.ts')).startVoice(airport, seed.seed) : null;
+  let voice: VoiceStart | null = null;
+  if (import.meta.env.DEV) {
+    // Dev only (2.10): which interpreter reads spoken transmissions, so Q can play both.
+    const interp = parseInterpParam(window.location.search);
+    if (!interp.ok) {
+      showError(interp.message, []);
+      return;
+    }
+    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, seed.seed, interp.interp);
+  }
   play(airport, seed.seed, voice);
 }
 

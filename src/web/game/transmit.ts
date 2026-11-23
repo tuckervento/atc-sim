@@ -19,11 +19,11 @@
 //   came out, when its line ends.
 
 import { listAircraft, TICK_HZ } from '../../sim/sim.ts';
-import { readAnswer, type Interpretation } from '../../voice/answer.ts';
+import { readAnswer, readTerse, type Interpretation } from '../../voice/answer.ts';
 import { liveContext, onFrequency } from '../../voice/context.ts';
 import type { RadioLine } from '../../voice/lines.ts';
-import { staticPrompt } from '../../voice/prompt.ts';
-import type { InterpretTimings, SttTimings } from '../../voice/protocol.ts';
+import { staticPrompt, terseStaticPrompt } from '../../voice/prompt.ts';
+import type { InterpretTimings, JsonSchema, SttTimings } from '../../voice/protocol.ts';
 import type { Clip, Radio, Reply } from '../../voice/radio.ts';
 import type { AnswerEvent, TransmissionRow } from '../../voice/session-log.ts';
 import type { VoiceSpec } from '../../voice/voices.ts';
@@ -53,6 +53,8 @@ export interface TransmitterOptions {
   session: Session;
   radio: Radio;
   server: Pick<VoiceClient, 'sttStart' | 'interpret'>;
+  /** Which interpreter reads transmissions (2.10, `?interp=`): strict JSON, or terse output. */
+  interp: 'json' | 'terse';
   /** Page time, ms (performance.now): the sink's first-sample times are on this clock. */
   now(): number;
   /** Each flight's last line on the air, for the interpreter's context. */
@@ -90,6 +92,9 @@ export class Transmitter {
   readonly timings: TransmissionTiming[] = [];
   private readonly options: TransmitterOptions;
   private readonly prompt: string;
+  /** Strict JSON in this shape, or null for terse output. */
+  private readonly schema: JsonSchema | null;
+  private readonly read: (text: string, onFrequency: ReadonlySet<string>) => Interpretation;
   private readonly hints: string[];
   private talking: { turn: SttTurn; downAt: number } | null = null;
   private readonly queue: Transmission[] = [];
@@ -100,7 +105,10 @@ export class Transmitter {
 
   constructor(options: TransmitterOptions) {
     this.options = options;
-    this.prompt = staticPrompt(options.session.airport);
+    const terse = options.interp === 'terse';
+    this.prompt = (terse ? terseStaticPrompt : staticPrompt)(options.session.airport);
+    this.schema = terse ? null : TRANSMISSION_SCHEMA;
+    this.read = terse ? readTerse : readAnswer;
     this.hints = sttHints(options.session.airport);
     // An answer that ends with no first sample: its audio never came out (the sink reported why).
     options.radio.onEvent((e) => {
@@ -151,8 +159,8 @@ export class Transmitter {
         const transcript = await t.turn.end();
         stt = transcript.timings;
         heard = transcript.text;
-        const answer = await server.interpret({ prompt: this.prompt, context, transcript: heard, schema: TRANSMISSION_SCHEMA });
-        return { heard, interpretation: readAnswer(answer.text, heardFrom), stt, interpreter: answer.timings, error: null };
+        const answer = await server.interpret({ prompt: this.prompt, context, transcript: heard, schema: this.schema });
+        return { heard, interpretation: this.read(answer.text, heardFrom), stt, interpreter: answer.timings, error: null };
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         return { heard, interpretation: { ok: false, callsign: null, reason: error }, stt, interpreter: null, error };
@@ -250,6 +258,7 @@ export class Transmitter {
       stt: outcome.stt,
       interpreter: outcome.interpreter,
       error: outcome.error,
+      interp: this.options.interp,
     });
   }
 

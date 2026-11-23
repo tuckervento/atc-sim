@@ -15,6 +15,7 @@ describe('voice-report', () => {
         '6.0 min, 2026-11-22T20:00:00.000Z to 2026-11-22T20:06:00.000Z (wall time, pause included)',
         '',
         'Transmissions: 4. Understood 3, not understood 1. Answered on the air 3 (timed 3, audio never played 0), no reply 1.',
+        'Interpreter: json (4 transmissions).',
         'Radio airings: 6 (pilot 5, tower 1), 1 cut by pause, 0 replayed from audio already heard.',
         '',
         'Latency (nearest rank; targets PRD §6.3)',
@@ -39,6 +40,15 @@ describe('voice-report', () => {
     expect(text).toContain('voice first byte    5   0.18 s   0.25 s');
     expect(text).toContain('Spend (estimated at list prices): $0.0065 over 12 requests, 1 failed');
     expect(text).toContain('  speech-to-text $0.0006, interpreter $0.0006, voices $0.0053');
+  });
+
+  it("says which interpreter read the transmissions (2.10); a row from before 2.10, with no mark, is json's", () => {
+    const fixture = readFileSync(FIXTURE, 'utf8');
+    expect(voiceReport(readLog(fixture), 'voice-session.jsonl')).toContain('Interpreter: json (4 transmissions).');
+    const terse = fixture.replaceAll('"interp":"json"', '"interp":"terse"');
+    expect(voiceReport(readLog(terse), 'voice-session.jsonl')).toContain('Interpreter: terse (4 transmissions).');
+    const mixed = fixture.replace('"interp":"json"', '"interp":"terse"').replace(/,"interp":"json"\}/, '}');
+    expect(voiceReport(readLog(mixed), 'voice-session.jsonl')).toContain('Interpreter: json (3 transmissions), terse (1 transmission).');
   });
 
   it('refuses a log line that is not JSON or has no kind, naming its line', () => {

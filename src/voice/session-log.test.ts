@@ -21,6 +21,7 @@ const transmission: TransmissionRow = {
   stt: { connectMs: 400, readyBeforeRelease: true, finalMs: 120, audioMs: 1500, usd: 0.0002 },
   interpreter: { ms: 1500, serverMs: 1300, newConnection: false, usd: 0.0001 },
   error: null,
+  interp: 'json',
 };
 
 const line: LineRow = { kind: 'line', clip: 3, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 500, end: 3100, cut: null, replayed: false };
@@ -50,5 +51,13 @@ describe('parseLogRow', () => {
     const { replayed: _replayed, ...unmarked } = line;
     expect(() => parseLogRow(unmarked)).toThrow('row.replayed is missing');
     expect(() => parseLogRow({ ...line, replayed: 'yes' })).toThrow('row.replayed must be true or false');
+  });
+
+  it("carries a transmission's interpreter (2.10): json or terse; a row without one, or with another, is refused", () => {
+    const terse: TransmissionRow = { ...transmission, interp: 'terse' };
+    expect(parseLogRow(copy(terse))).toEqual(terse);
+    const { interp: _interp, ...unmarked } = transmission;
+    expect(() => parseLogRow(unmarked)).toThrow('row.interp is missing');
+    expect(() => parseLogRow({ ...transmission, interp: 'tool' })).toThrow('row.interp');
   });
 });

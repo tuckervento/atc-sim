@@ -22,6 +22,7 @@ import { MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 import { Radio, type Clock } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
+import type { InterpMode } from './params.ts';
 import { webAudioSink, type PcmSource } from './radio-audio.ts';
 import type { Session, SessionRadio } from './session.ts';
 import { Transmitter } from './transmit.ts';
@@ -70,7 +71,7 @@ export interface GameVoice {
 
 export type VoiceStart = { on: true; voice: GameVoice } | { on: false; reason: string };
 
-export async function startVoice(airport: Airport, seed: number): Promise<VoiceStart> {
+export async function startVoice(airport: Airport, seed: number, interp: InterpMode): Promise<VoiceStart> {
   let client: VoiceClient;
   const socket = new WebSocket(VOICE_SERVER_URL);
   let timer: number | undefined;
@@ -130,9 +131,9 @@ export async function startVoice(airport: Airport, seed: number): Promise<VoiceS
       pause: () => radio.pause(),
       resume: () => radio.resume(),
       onProblem: (listener) => problems.push(listener),
-      status: audio.state === 'suspended' ? 'Voice on. Click the page or press a key to start the radio.' : 'Voice on.',
+      status: `Voice on (${interp} interpreter).${audio.state === 'suspended' ? ' Click the page or press a key to start the radio.' : ''}`,
       attach(session, log) {
-        const tx = new Transmitter({ session, radio, server: client, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });
+        const tx = new Transmitter({ session, radio, server: client, interp, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });
         transmitter = tx;
         window.atcTransmitSpeech = (text, voice = 'Rob') => transmitSpeech(client, tx, text, voice);
         return microphone(tx, problem);

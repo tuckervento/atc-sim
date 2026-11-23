@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSeedParam } from './params.ts';
+import { parseInterpParam, parseSeedParam } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -17,5 +17,19 @@ describe('parseSeedParam', () => {
         message: `Bad seed "${bad}": use a whole number from 0 to 4294967295, e.g. ?seed=7.`,
       });
     }
+  });
+});
+
+describe('parseInterpParam (2.10: try the json and terse interpreters)', () => {
+  it('gives json when absent or empty, and the mode named', () => {
+    expect(parseInterpParam('')).toEqual({ ok: true, interp: 'json' });
+    expect(parseInterpParam('?seed=5&interp=')).toEqual({ ok: true, interp: 'json' });
+    expect(parseInterpParam('?interp=json')).toEqual({ ok: true, interp: 'json' });
+    expect(parseInterpParam('?seed=5&interp=terse')).toEqual({ ok: true, interp: 'terse' });
+  });
+
+  it('refuses anything else, saying what to use', () => {
+    expect(parseInterpParam('?interp=TERSE')).toEqual({ ok: false, message: 'Bad interp "TERSE": use json or terse, e.g. ?interp=terse.' });
+    expect(parseInterpParam('?interp=x')).toEqual({ ok: false, message: 'Bad interp "x": use json or terse, e.g. ?interp=terse.' });
   });
 });

@@ -105,3 +105,22 @@ If Q agrees, the switch is small:
   understood"
 
 The JSON path stays in the code for the regression tool.
+
+## Trying both in the game (Q, 2026-11-22)
+
+Q decides the default after playing both. The dev build has a switch for it:
+`?interp=terse` plays the terse interpreter, and no parameter (or `?interp=json`) plays the game
+as it is today. Anything else is refused with a message. The Pages build has no voice, so the
+switch isn't there.
+
+1. `npm run voice-server -- --max-spend 1`, and in another terminal `npm run dev`.
+2. In Chrome, open `http://localhost:5173/?airport=KJFK&seed=5` for json, or
+   `http://localhost:5173/?airport=KJFK&seed=5&interp=terse` for terse. The event log's first
+   line says which: "Voice on (json interpreter)." or "Voice on (terse interpreter).".
+3. Play by voice, holding Space to talk.
+4. Each page load writes its own log to `voice-logs/`. `npm run voice-report --
+   voice-logs/<file>` prints the session's latency and spend, and says "Interpreter: json" or
+   "Interpreter: terse".
+
+What to listen for with terse: transmissions the game should have understood that get "say
+again" instead. JSON can't break that way, but terse can, on a slip in syntax.

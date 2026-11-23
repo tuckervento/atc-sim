@@ -51,6 +51,8 @@ export interface TransmissionRow {
   interpreter: InterpretTimings | null;
   /** A failure on the way (speech-to-text, the interpreter, the spend cap). */
   error: string | null;
+  /** Which interpreter read it (2.10): strict JSON, or terse output. */
+  interp: 'json' | 'terse';
 }
 
 /** One airing, on the radio's clock (page ms). `end`: played through; `cut`: stopped by pause. */
@@ -153,6 +155,7 @@ const transmissionRow = shape({
   stt: orNull(sttTimings),
   interpreter: orNull(interpretTimings),
   error: orNull(str),
+  interp: oneOf('json', 'terse'),
 });
 
 const lineRow = shape({
