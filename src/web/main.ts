@@ -22,7 +22,7 @@ import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.t
 import { mountMap, type MapHandle } from './map/map-view.ts';
 import { buildScene } from './map/scene.ts';
 import { DELAYED_COLOR, RUNWAY_USE_COLOR } from './map/style.ts';
-import { committedExits, gatesFor, TICK_HZ } from '../sim/sim.ts';
+import { committedExits, gatesFor, occupiedSegments, TICK_HZ, trackAhead } from '../sim/sim.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('index.html is missing the #app element');
@@ -163,6 +163,8 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
     map.setAircraft(aircraft);
     map.setCommittedExits(committedExits(session.sim));
+    map.setOccupiedSegments(occupiedSegments(session.sim));
+    map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
     refreshClock(session, panel);
     panel.setCounters(counterRows(session.counters.read()));
     if (!banner) {

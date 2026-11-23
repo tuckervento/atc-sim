@@ -1,8 +1,9 @@
 // Mounts the map in a container: a canvas sized to it (sharp on high-DPI screens), pan by
 // drag, zoom by wheel around the cursor. Redraws on the next animation frame after a change.
 
+import type { Point } from '../../airport/types.ts';
 import type { MapAircraft } from './aircraft.ts';
-import { aircraftBlocks, drawMap, labelMeasurer, type MapExit } from './draw.ts';
+import { aircraftBlocks, drawMap, labelMeasurer, type MapExit, type MapPath } from './draw.ts';
 import { hitTest } from './hit.ts';
 import { createLabelLayer } from './labels.ts';
 import type { Scene } from './scene.ts';
@@ -25,6 +26,10 @@ export interface MapHandle {
   setHighlightedGates(ids: readonly string[]): void;
   /** Draws these committed arrivals' ways out (sim.ts committedExits; main calls this every frame). */
   setCommittedExits(exits: readonly MapExit[]): void;
+  /** Draws each selected aircraft's path ahead (sim.ts trackAhead) in its color; main calls this every frame. */
+  setSelectedPaths(paths: readonly MapPath[]): void;
+  /** Draws the taxiway segments with an aircraft on them (sim.ts occupiedSegments); main calls this every frame. */
+  setOccupiedSegments(lines: readonly Point[][]): void;
   /** Back to the whole-airport view. */
   fit(): void;
   getView(): Viewport;
@@ -48,6 +53,8 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
   let selected: ReadonlyMap<string, string> = new Map();
   let highlighted: ReadonlySet<string> = new Set();
   let exits: readonly MapExit[] = [];
+  let paths: readonly MapPath[] = [];
+  let occupied: readonly Point[][] = [];
   let view: Viewport = fitView(scene.bounds, container.clientWidth, container.clientHeight, FIT_PADDING_PX);
   let fitted = true;
   let frame = 0;
@@ -58,7 +65,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
       frame = 0;
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawMap(ctx, scene, view, aircraft, labels, selected, highlighted, exits);
+      drawMap(ctx, scene, view, aircraft, labels, selected, highlighted, exits, paths, occupied);
     });
   };
 
@@ -138,6 +145,14 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
     },
     setCommittedExits(next) {
       exits = next;
+      redraw();
+    },
+    setSelectedPaths(next) {
+      paths = next;
+      redraw();
+    },
+    setOccupiedSegments(next) {
+      occupied = next;
       redraw();
     },
     fit() {
