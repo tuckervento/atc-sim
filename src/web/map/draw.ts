@@ -7,7 +7,7 @@ import { BLOCK_DX, BLOCK_DY, BLOCK_LINE_PX, dataBlockLayout, type DataBlock } fr
 import type { LabelKind, LabelLayer, MeasureLabel, PlacedLabel } from './labels.ts';
 import { aircraftBox, aircraftMarkerRadius, aircraftOutline, aircraftScale } from './outline.ts';
 import type { Scene, ScenePlace, SceneRunway } from './scene.ts';
-import { AIRCRAFT_FONT, LABEL_FONT, MIN_WIDTH_PX, PALETTE, roleColor, RUNWAY_USE_COLOR } from './style.ts';
+import { AIRCRAFT_FONT, LABEL_FONT, MIN_WIDTH_PX, OCCUPIED_COLOR, PALETTE, roleColor, RUNWAY_USE_COLOR } from './style.ts';
 import { worldToScreen, type Viewport } from './view.ts';
 
 /** Box padding around label text, px. */
@@ -37,6 +37,12 @@ export interface MapExit {
   stop: Point | null;
 }
 
+/** A selected aircraft's path ahead (sim.ts trackAhead), in its selection color. */
+export interface MapPath {
+  line: Point[];
+  color: string;
+}
+
 export function drawMap(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
@@ -50,6 +56,10 @@ export function drawMap(
   highlightGates: ReadonlySet<string> = new Set(),
   /** Committed arrivals' ways out (sim.ts committedExits): keeping them clear is the player's job. */
   exits: readonly MapExit[] = [],
+  /** Each selected aircraft's path ahead (sim.ts trackAhead), dashed in its selection color. */
+  paths: readonly MapPath[] = [],
+  /** The taxiway segments with an aircraft on them (sim.ts occupiedSegments), one polyline per edge. */
+  occupied: readonly Point[][] = [],
 ): void {
   ctx.fillStyle = PALETTE.background;
   ctx.fillRect(0, 0, view.widthPx, view.heightPx);
@@ -117,6 +127,35 @@ export function drawMap(
       ctx.arc(x, y, 7, 0, 2 * Math.PI);
       ctx.stroke();
     }
+  }
+
+  // Every taxiway segment with an aircraft on it (Q, 2026-11-23): one muted color, under the
+  // selected aircraft's paths and the exit cue, so it never competes with them.
+  if (occupied.length > 0) {
+    ctx.save();
+    ctx.strokeStyle = OCCUPIED_COLOR;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 5;
+    for (const line of occupied) {
+      path(ctx, line.map(px), false);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Each selected aircraft's path ahead (Q, 2026-11-23), dashed like the exit cue below, in its
+  // selection color; thinner than the cue.
+  if (paths.length > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    for (const { line, color } of paths) {
+      ctx.strokeStyle = color;
+      path(ctx, line.map(px), false);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Each committed arrival's way out (Q, 2026-11-21): from tower's commit, about 20 s before

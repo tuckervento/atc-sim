@@ -28,6 +28,13 @@ export const SELECTION_PALETTE: readonly string[] = [
   '#c8a27a', // tan
 ];
 
+/**
+ * The taxiway segments with an aircraft on them (PLAN P.4): a pale, desaturated steel blue, a
+ * lighter shade of the taxiway gray, drawn thin and translucent so it reads as less bold than any
+ * selection color or role color.
+ */
+export const OCCUPIED_COLOR = '#8fa3b8';
+
 const ROLE_COLOR: Record<AircraftRole, string> = {
   departure: RUNWAY_USE_COLOR.departures,
   arrival: RUNWAY_USE_COLOR.arrivals,

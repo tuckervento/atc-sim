@@ -60,6 +60,7 @@ export { PEAK_WINDOW_S, type Rates, type ScoreView } from './score.ts';
 export { TICK_HZ, TICK_S } from './movement.ts';
 export { canDepartFrom, gatesFor } from './ramp.ts';
 export { waitingOf, type Waiting, type WaitReason } from './waiting.ts';
+export { occupiedSegments, trackAhead } from './paths.ts';
 export type { DepartureHold } from './world.ts';
 export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions } from './ramp.ts';
 export type { ArrivalFlight, ArrivalStream, TowerOptions } from './tower.ts';

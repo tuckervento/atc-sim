@@ -1158,7 +1158,7 @@ function arrivalBound(sim: Sim, handoff: RampHandoffId | null): boolean {
 }
 
 /** A departure plan's tracks. Cached; don't change them. */
-function departureTracks(sim: Sim, gate: GateId, type: AircraftTypeCode, i: number): { plan: DeparturePlan; push: Track; out: Track } {
+export function departureTracks(sim: Sim, gate: GateId, type: AircraftTypeCode, i: number): { plan: DeparturePlan; push: Track; out: Track } {
   const key = `${gate}|${type}|${i}`;
   const cached = sim.ramp.departureTracks.get(key);
   if (cached) return cached;
