@@ -218,13 +218,28 @@ export function resolveRoute(index: AirportIndex, taxi: Taxi, start: RouteStart)
   return resolveVia(index, taxi, start, arrived, wayIn);
 }
 
+/**
+ * The name of the stub taxiway at ramp handoff node `node`: the one name its named taxiway edges
+ * carry. Null where `node` isn't a handoff's, or its taxiway edges carry none or several names
+ * (KJFK's NA, where NA and N meet): no one stub to say it's on.
+ */
+function rampStubName(index: AirportIndex, node: NodeId): string | null {
+  if (!index.airport.rampHandoffs.some((h) => h.node === node)) return null;
+  const names = new Set(edgesAt(index, node).flatMap((e) => (e.kind === 'taxiway' && e.name !== undefined ? [e.name] : [])));
+  const [only] = names;
+  return names.size === 1 && only !== undefined ? only : null;
+}
+
 /** The route, its start and destination checked, to the destination's way in `wayIn`. */
 function resolveVia(index: AirportIndex, taxi: Taxi, start: RouteStart, arrived: Edge | null, wayIn: WayIn): RouteResult {
   const first = taxi.via[0];
   if (!first) throw new Error('checkRoute passed an empty route');
   // The taxiway it's on: the name of the edge it arrived along. A ramp lane's name counts: the
   // stub out of the ramp may carry it (TEST's lane 7 and stub 7). Runway edges carry no name.
-  const current = arrived && arrived.kind !== 'runway' ? (arrived.name ?? null) : null;
+  // At a ramp handoff, arrived along a lane, it's the entrance's stub taxiway (P.5): whatever the
+  // lane is called (or if it's unnamed), "taxi 31L via A" leaves by the stub as "via VV A" does.
+  const stub = arrived?.kind === 'rampLane' ? rampStubName(index, start.node) : null;
+  const current = stub ?? (arrived && arrived.kind !== 'runway' ? (arrived.name ?? null) : null);
   const ctx: Context = { index, via: taxi.via, wayIn, start: start.node, current };
 
   if (first.taxiway === current && first.turn !== null) {
