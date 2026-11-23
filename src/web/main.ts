@@ -14,6 +14,7 @@ import { counterRows, scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseInterpParam, parseSeedParam } from './game/params.ts';
+import { cardsOf } from './game/card.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
@@ -99,6 +100,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     selection = next;
     map.setSelected(colorsOf(next));
     highlightGates();
+    refreshCards();
     const lead = primary(next);
     // Not for an aircraft that left: that is no click, and the console may hold a half-typed line.
     if (prefill && lead !== null) panel.setInput(withCallsign(panel.getInput(), lead));
@@ -110,6 +112,13 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     gatesShownAt = performance.now();
     const lead = primary(selection);
     map.setHighlightedGates(lead === null ? [] : gatesFor(session.sim, lead));
+  }
+
+  /** The selected aircraft's cards (card.ts), redrawn about once a second like the gates. */
+  let cardsShownAt = 0;
+  function refreshCards(): void {
+    cardsShownAt = performance.now();
+    panel.setCards(cardsOf(session.sim, selection));
   }
 
   function togglePause(): void {
@@ -161,6 +170,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     if (pruned !== selection) select(pruned, false);
     // Gates come and go as aircraft park and leave: kept up to date about once a second.
     if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
+    if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
     map.setAircraft(aircraft);
     map.setCommittedExits(committedExits(session.sim));
     map.setOccupiedSegments(occupiedSegments(session.sim));

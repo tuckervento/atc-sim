@@ -1,0 +1,151 @@
+// The text of a selected aircraft's panel card (playtest PLAN P.3; Q's note: an info window for
+// the selected aircraft, with its active instructions "as the pilot understood them", where it
+// is, who it talks to, and what it's waiting on). Pure: no DOM, so it's tested in node.
+//
+// Instructions are rendered from what the sim holds (`clearance.taxi` with any corrections
+// already applied, `crossings`, `holdPosition`, `advisories.handoff`), never from the typed or
+// heard text. Each is written in the console's syntax (`toTerse`), so the player reads what they
+// can type.
+
+import { junctionName, type AirportIndex } from '../../airport/graph.ts';
+import type { Destination, Instruction } from '../../sim/commands.ts';
+import { TICK_HZ, getAircraft, waitingOf, type AircraftView, type Sim, type Waiting } from '../../sim/sim.ts';
+import type { DepartureHold } from '../../sim/world.ts';
+import { toTerse } from '../../voice/answer.ts';
+import type { Selection } from './selection.ts';
+
+export interface CardContext {
+  index: AirportIndex;
+  /** The sim's current tick (`sim.world.tick`), for how long an aircraft has waited. */
+  tick: number;
+}
+
+export interface Card {
+  /** "DAL4 · B738 · T4 · departure → runway 31L". */
+  header: string;
+  /** Who it is talking to, where it is, each active instruction, then why it waits. */
+  lines: string[];
+}
+
+export function cardLines(view: AircraftView, waiting: Waiting | null, ctx: CardContext): Card {
+  const lines = [`talking to ${view.controller}`, `where: ${whereIs(view, ctx.index)}`];
+  const given = instructionsOf(view);
+  if (given.length === 0) lines.push('no instructions');
+  else lines.push(...given.map((i) => `› ${terse(view.callsign, i)}`));
+  if (waiting !== null) lines.push(`${waitText(waiting)} (waiting ${clock(ctx.tick - waiting.sinceTick)})`);
+  return { header: headerOf(view), lines };
+}
+
+// ---- header ---------------------------------------------------------------------------------
+
+function headerOf(v: AircraftView): string {
+  const to = v.clearance === null ? 'no destination yet' : `→ ${destination(v.clearance.taxi.to)}`;
+  return [v.callsign, v.type, v.terminal ?? 'no terminal', v.role, to].join(' · ');
+}
+
+function destination(d: Destination): string {
+  switch (d.kind) {
+    case 'runway': return `runway ${d.name}`;
+    case 'ramp': return d.name === null ? 'its ramp' : `ramp ${d.name}`;
+    case 'pad': return d.name === null ? 'a pad' : `pad ${d.name}`;
+    case 'penalty-box': return d.name === null ? 'the penalty box' : `penalty box ${d.name}`;
+    case 'hardstand': return d.name === null ? 'a hardstand' : `hardstand ${d.name}`;
+    case 'hangar': return d.name === null ? 'a hangar' : `hangar ${d.name}`;
+    default: return d satisfies never;
+  }
+}
+
+// ---- where ----------------------------------------------------------------------------------
+
+/**
+ * On a named edge: "on B, toward B/F" (the edge's name, and the junction it is heading for,
+ * which `junctionName` words: "B/F", or "north of F" off a junction). On a runway edge, "on
+ * runway 9/27, toward ..." likewise; on an unnamed edge, "on an unnamed connector, toward ...".
+ * At a node: "at B/F".
+ */
+function whereIs(v: AircraftView, index: AirportIndex): string {
+  const loc = v.location;
+  if (loc.kind === 'node') return `at ${junctionName(index, loc.node)}`;
+  const edge = index.edges.get(loc.edge);
+  if (!edge) throw new Error(`${v.callsign}: on edge "${loc.edge}", which the airport doesn't have`);
+  const on = edge.kind === 'runway' ? `runway ${edge.runway}` : edge.name !== undefined ? edge.name : 'an unnamed connector';
+  return `on ${on}, toward ${junctionName(index, loc.to)}`;
+}
+
+// ---- instructions ---------------------------------------------------------------------------
+
+function instructionsOf(v: AircraftView): Instruction[] {
+  const out: Instruction[] = [];
+  if (v.clearance) out.push(v.clearance.taxi);
+  for (const c of v.crossings) out.push({ type: 'cross', runways: c.runways, at: c.at });
+  if (v.holdPosition) out.push({ type: 'hold-position' });
+  const h = v.advisories.handoff;
+  if (h) out.push({ type: 'handoff', mode: h.mode, facility: h.facility, frequency: h.frequency });
+  return out;
+}
+
+/** One instruction in console syntax, without the callsign `toTerse` leads with. */
+function terse(callsign: string, i: Instruction): string {
+  const line = toTerse({ type: 'transmission', callsign, instructions: [i] });
+  const lead = `${callsign} `;
+  if (!line.startsWith(lead)) throw new Error(`toTerse didn't lead with "${lead}": ${line}`);
+  return line.slice(lead.length);
+}
+
+// ---- waiting --------------------------------------------------------------------------------
+
+/** m:ss. */
+function clock(ticks: number): string {
+  const s = Math.max(0, Math.floor(ticks / TICK_HZ));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** One line per reason (waiting.ts `WaitReason`). */
+function waitText(w: Waiting): string {
+  switch (w.kind) {
+    case 'hold-position': return 'holding position: say "continue" to move';
+    case 'traffic': return `stopped behind ${w.behind}`;
+    case 'crossing': {
+      const rw = `runway ${w.runways.join(', ')}`;
+      if (w.state === 'not-requested') return `at the hold line for ${rw}, no crossing requested (T asks tower)`;
+      if (w.state === 'requested') return `asked tower to cross ${rw}, no answer yet`;
+      return `tower is holding its crossing of ${rw}${w.reason === null ? '' : `: ${w.reason}`}`;
+    }
+    case 'hold-short': return `holding short of ${w.target.kind === 'runway' ? 'runway ' : ''}${w.target.name}, until you say "continue"`;
+    case 'departure-queue': return `awaiting takeoff slot, runway ${w.runwayEnd}${w.hold === null ? '' : `: ${holdText(w.hold)}`}`;
+    case 'gate': return `awaiting gate assignment${w.terminal === null ? '' : ` at ${w.terminal}`}`;
+    case 'handoff': return `awaiting handoff to ${w.facility}`;
+    case 'instructions': return 'awaiting instructions';
+    default: return w satisfies never;
+  }
+}
+
+function holdText(h: DepartureHold): string {
+  switch (h.kind) {
+    case 'behind': return `behind ${h.callsign} in the queue`;
+    case 'beat': return 'tower has just taken it';
+    case 'runway-occupied': return `${h.callsign} on the runway`;
+    case 'too-close-ahead': return `${h.callsign} departed just ahead`;
+    case 'crossing-approved': return 'a crossing is approved over the runway';
+    case 'crossing-waiting': return "a held crossing's turn comes first";
+    case 'spacing': return 'departure or wake spacing behind the last roll';
+    case 'arrival': return `arrival ${h.callsign} on final`;
+    case 'rolling': return 'lined up, about to roll';
+    default: return h satisfies never;
+  }
+}
+
+// ---- the panel's cards ----------------------------------------------------------------------
+
+export interface PanelCard extends Card {
+  /** The aircraft's selection colour, for the card's left edge. */
+  color: string;
+}
+
+/** A card for each selected aircraft, in selection order. Throws for a callsign the sim no longer has (the caller prunes first). */
+export function cardsOf(sim: Sim, selection: Selection): PanelCard[] {
+  return selection.map((s) => ({
+    color: s.color,
+    ...cardLines(getAircraft(sim, s.callsign), waitingOf(sim, s.callsign), { index: sim.index, tick: sim.world.tick }),
+  }));
+}

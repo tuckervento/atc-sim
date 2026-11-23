@@ -4,6 +4,7 @@
 
 import type { ParseError } from '../../sim/terse.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
+import type { PanelCard } from './card.ts';
 import type { CounterRow } from './counters.ts';
 import type { LogLine } from './event-log.ts';
 
@@ -23,6 +24,8 @@ export interface SidePanel {
   setClock(text: string, paused: boolean): void;
   setSpeed(speed: number): void;
   setCounters(rows: CounterRow[]): void;
+  /** One card per selected aircraft (card.ts); none hides the area. */
+  setCards(cards: PanelCard[]): void;
   appendLines(lines: LogLine[]): void;
   /** The console's text (for pre-filling a callsign); setting it keeps focus where it is. */
   getInput(): string;
@@ -53,8 +56,12 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
   // Counters (counters.ts, over the sim's score).
   const counters = el('dl', 'counters');
 
+  // Cards for the selected aircraft (card.ts); hidden with none.
+  const cards = el('div', 'cards');
+  cards.hidden = true;
+
   // Log.
-  const log = el('ol', 'log');
+  const log =el('ol', 'log');
   const fatal = el('p', 'fatal');
   fatal.hidden = true;
 
@@ -111,9 +118,10 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     input.setSelectionRange(start, end);
   }
 
-  side.append(bar, counters, fatal, log, form);
+  side.append(bar, counters, cards, fatal, log, form);
 
   let lastCounters = '';
+  let lastCards = '';
   return {
     element: side,
     setClock(text, paused) {
@@ -129,6 +137,21 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
       if (key === lastCounters) return;
       lastCounters = key;
       counters.replaceChildren(...rows.flatMap((r) => [el('dt', '', r.label), el('dd', '', r.value)]));
+    },
+    setCards(list) {
+      // Redrawn only when the text changes, so a scrolled list stays where it is.
+      const key = JSON.stringify(list);
+      if (key === lastCards) return;
+      lastCards = key;
+      cards.hidden = list.length === 0;
+      cards.replaceChildren(
+        ...list.map((c) => {
+          const card = el('section', 'card');
+          card.style.borderLeftColor = c.color;
+          card.append(el('h2', '', c.header), ...c.lines.map((l) => el('p', '', l)));
+          return card;
+        }),
+      );
     },
     appendLines(lines) {
       if (lines.length === 0) return;
