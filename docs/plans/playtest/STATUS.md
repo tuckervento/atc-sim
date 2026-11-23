@@ -1,18 +1,14 @@
 # STATUS
 
-_Last updated: 2026-11-23 (wave 1 done: P.2, P.5, P.8, P.9, P.10, P.11, P.12; P.3 next)_
+_Last updated: 2026-11-23 (wave 2 done: P.3, P.4, P.6; P.7 next)_
 
 ## Snapshot
 
-8 of 13 tasks done: P.1, P.2, P.5, P.8, P.9, P.10, P.11 and P.12.
-- **Wave 1** ran in parallel subagents (Q's ask) and merged into main (5af641d).
-- After all the merges:
-  - `npm test` **808 of 808** on a quiet machine
-  - the soak 10 of 10
-  - paid checks and Chrome checks passed
-  - spend $0.070 in all
-- Left: P.3 (cards) and P.4 (path and occupied segments), both unblocked now; P.6 (junctions,
-  unblocked); P.7 (needs P.3); P.13 (Q's playtest).
+11 of 13 tasks done: P.1–P.6 and P.8–P.12.
+- **Wave 2** (P.3, P.4, P.6) is merged into main (9b7cb30).
+- After all its merges: `npm test` **860 of 860**, the soak 10 of 10, Chrome checks for P.3 and
+  P.4 passed.
+- Left: P.7 (ramp entrances; P.1 and P.3 are done, so it's unblocked), then P.13 (Q's playtest).
 
 ## Completed
 
@@ -130,6 +126,62 @@ _Last updated: 2026-11-23 (wave 1 done: P.2, P.5, P.8, P.9, P.10, P.11, P.12; P.
     - the event log's `LogKind`
     - none of them a radio speaker
   - BACKLOG's "splice tower's crossing approvals" is marked superseded.
+- **Wave 2, checks after the merges** (main at 9b7cb30), verified by me:
+  - After P.4 and P.3: typecheck exit 0, `npm test` 845 of 845, soak 10 of 10 (620 s).
+  - After P.6 and its four test updates: typecheck exit 0, **`npm test` 860 of 860** (100
+    files), **soak 10 of 10, exit 0** (599 s).
+- [x] P.4 — The path ahead of selected aircraft, and occupied taxiway segments — done 2026-11-23
+  (agent H, d06d99c; merge 6eaaaf3) — verified:
+  - **The code:** `src/sim/paths.ts`, with `trackAhead` and `occupiedSegments`, read only.
+  - **Tests:** `paths.test.ts`, 9 tests, each red first (most by stubbing to `[]`):
+    - a cleared taxi's path shrinks, and is empty at the end
+    - a pushback runs back to its push point, then the taxi-out (red: the first version ran the
+      push the wrong way)
+    - a taxi-in ends at the gate
+    - mid-segment, through a two-edge node, across a junction, and holding short each give the
+      right segments
+    - two aircraft on one segment give it once
+    - none at a gate, on a ramp lane, on a runway or on final
+  - **In Chrome** (me, KJFK seed 5): WJA3571 and ANA7953 selected.
+    - WJA3571's white dashed path runs G → Z → 31L. ANA7953's orange path crosses 31R at W to
+      T7.
+    - Zoomed in, a pale band (`#8fa3b8`) shows the segment WJA3571 occupies on G.
+    - At 6:27 there was none: it was still on G's ramp lane, which shares the taxiway's name
+      (ramp lanes are left out by design).
+- [x] P.3 — A panel card for each selected aircraft — done 2026-11-23 (agent G, 935ea4f; merge
+  389829c) — verified:
+  - **Tests:** `card.test.ts`, 28 tests:
+    - corrected taxi, location, crossings, handoff, hold position
+    - every `WaitReason` and `DepartureHold` kind
+    - a waiting time
+  - **In Chrome** (me, KJFK seed 5): two cards, edged white and orange. For example:
+    - "WJA3571 · B738 · T4 · departure · → runway 31L / talking to ground / where: on G, toward
+      B/G / › taxi 31L via G"
+    - ANA7953 at W: "at the hold line for runway 31R, no crossing requested (T asks tower)
+      (waiting 0:00)"
+- [x] P.6 — The three junctions Q found — done 2026-11-23 (agent I: probe 3f66342, fixes
+  11222c4; merge 9108bbc; test updates 9b7cb30) — verified:
+  - **The probe:** `investigations/playtest-junctions.md` has 12 cases. Q decided on four rules:
+    - no bridge rule; instead, the refusal names the taxiway that joins the two
+    - the clearly shorter completion wins, at least 3× (`CLEARLY_SHORTER`)
+    - a turn said on the first item gets 2.13's look-ahead
+    - NA's ramp lane can lead out along either NA or N
+  - **New tests in `route-kjfk.test.ts`, red first** (the shortest-way cases made red by setting
+    the ratio to 1e9):
+    - B/Z: "…: F joins them (via B F Z)"
+    - `B U A VV` 380 m; `B U A VA` 479 m (was 6.6 km)
+    - `A F Z` from DA 2,480 m
+    - `A A4` from F 1,037 m (was 5.9 km)
+    - `L:F` first item: `A F` (was "F doesn't go left…")
+    - `R:A A4` first item
+    - `A F` northbound reaches T5
+    - a close two-way case stays ambiguous
+    - NA "via B"
+    - G's refusal names the 4L/22R crossing
+  - **The bot's routes are unchanged:** all 908 (every departure handoff × lane × 31L/31R, and
+    every exit × type × entrance) dumped before and after, 0 diff lines (agent I).
+  - The 2.13 whole-KJFK sweep and P.5's stub sweep still pass.
+  - No airport data changed, so there's no FAA diagram check. The new paths are shown to Q.
 
 ## In Progress
 
@@ -238,7 +290,36 @@ _Last updated: 2026-11-23 (wave 1 done: P.2, P.5, P.8, P.9, P.10, P.11, P.12; P.
 - **Chrome checks run on `npm run dev` at port 5173:** the voice server only accepts that origin
   (`DEV_ORIGINS`, `src/server/server.ts:17`). My first run on 5199 couldn't connect.
 
+- **Wave 2: run as three parallel worktree agents** (Q's ask). The agents ran only the tests
+  they touched (wave 1's lesson); I ran the full suite and the soak after merging. No load
+  timeouts this time.
+- **P.3:**
+  - Instructions are shown in console syntax, through `toTerse`. Crossings show the sim's runway
+    ids (`cross 18/36`), not what's typed (`36`).
+  - The location reads "on X, toward <junction>" or "at <junction>".
+  - The waiting lines are my wording, for Q to judge in play, e.g. "(T asks tower)".
+  - Most of the 28 tests weren't red first. The corrected-taxi test got a mutation check.
+- **P.4:**
+  - `ramp.ts`'s `departureTracks` is now exported, for the pushback path.
+  - On final, the path ahead is the whole track.
+  - A body only occupies an edge it strictly overlaps.
+  - The occupied band is a thin 5 px line at 0.7 opacity: subtle at full-airport zoom, for Q to
+    judge.
+- **P.6:**
+  - Q chose no bridge rule (keep naming the joining taxiway). The refusal names it instead
+    (`JOIN_MAX_M` 300 m; with none or several joiners, the old text).
+  - **The shortest rule reaches further than the probe's list** (Q: keep). A junction within
+    60 m that's at least 3× shorter wins even when the first junction would complete the route,
+    in both `walkItem` and `leadOut`. Shared path tails are stripped before comparing.
+  - NA: its two taxiways leave about 11° either side of the unnamed lane, so either can be the
+    lead-out (Q: keep). From lane N, it's N.
+  - Four existing tests were updated, with Q's OK (9b7cb30):
+    - "both ways along A complete the route" now expects a path
+    - 2.13's `C1 U1 U A VA` is 31 nodes, not 70
+    - two `route.test.ts` refusals carry the "E2 joins them" wording
+  - **Not tested:** the "more than one joiner" case.
+
 ## Next Up
 
-- P.3 — A panel card for each selected aircraft (P.1 and P.2 are done). P.4 and P.6 are
-  unblocked too, and can run beside it.
+- P.7 — Ramp entrances that can take an arrival (P.1 and P.3 are done). Then P.13, Q's
+  playtest.
