@@ -430,6 +430,23 @@ A hold-short given on its own, without `neg` (`DAL4 hs 31R`), **adds** to the li
 correction's `hs` **replaces** the list. Use `neg` when the readback had a wrong hold-short
 that must be removed.
 
+**After a refused taxi** (playtest P.20). A taxi the pilot can't follow (unable, or ambiguous)
+leaves the clearance it had. But the pilot remembers the refused taxi until the **next
+transmission** to them. A correction in that transmission corrects the refused taxi, not the
+older clearance. So its destination and hold-shorts stand unless the correction gives new ones:
+
+    DAL4 taxi 31L via Q     → unable (the route doesn't connect)
+    DAL4 neg via A KE       → taxi 31L via A KE, from where it is
+
+- If that correction is refused too, it becomes the refused taxi, so the destination still
+  stands for the next try.
+- A transmission that is only `say-again` doesn't end it: the pilot repeats the unable, then you
+  correct.
+- Any other transmission does end it. So does an applied taxi, even in the same transmission.
+  After that, `neg` corrects the clearance being flown, as above.
+- A crossing request (a key, not a transmission) doesn't touch it.
+- The readback names only the corrected parts, as with any `neg`.
+
 ## How the sim applies commands
 
 This is the intended meaning, the contract for tasks 1.8–1.12. Those tasks implement it. If

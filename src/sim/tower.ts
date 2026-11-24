@@ -617,7 +617,7 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   }
 
   d.hold = null;
-  Object.assign(ac, { track, s, clearance: null, crossings: [], holdPosition: false, motion: 'controller', status: 'lining-up', blockedBy: null });
+  Object.assign(ac, { track, s, clearance: null, crossings: [], holdPosition: false, refusedTaxi: null, motion: 'controller', status: 'lining-up', blockedBy: null });
   d.lineupAt = lineupAt;
   d.airborneByTick = airborneBy;
   emit(sim, { type: 'lining-up', tick: sim.world.tick, callsign: ac.callsign, runwayEnd: d.runwayEnd });

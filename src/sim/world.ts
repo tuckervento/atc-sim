@@ -460,6 +460,12 @@ export interface Aircraft {
   crossings: CrossingClearance[];
   /** Told to hold position, and not yet released. */
   holdPosition: boolean;
+  /**
+   * The last taxi it was given and couldn't follow (unable or ambiguous), kept until the next
+   * transmission to it (a say-again alone doesn't end it). A route correction ("negative, via …")
+   * in that time corrects this taxi, so its destination stands (P.20). null: none.
+   */
+  refusedTaxi: Taxi | null;
   status: AircraftStatus;
   /**
    * The aircraft whose body sets its nearest stop point (see-and-avoid, traffic.ts), whether

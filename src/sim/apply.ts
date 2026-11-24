@@ -46,7 +46,13 @@ export function applyCommand(sim: Sim, command: Command): void {
     emit(sim, { tick: sim.world.tick, callsign: ac.callsign, type: 'not-on-frequency', controller: ac.controller });
     return;
   }
+  const kept = ac.refusedTaxi;
   for (const instruction of command.instructions) applyInstruction(sim, ac, instruction);
+  // A refused taxi is kept for the next transmission only (P.20): "negative" answers the exchange
+  // just before it. A say-again alone doesn't count (the pilot repeats their unable), and a new
+  // refusal in this transmission is kept for the next one.
+  const onlySayAgain = command.instructions.every((i) => i.type === 'say-again');
+  if (ac.refusedTaxi === kept && !onlySayAgain) ac.refusedTaxi = null;
 }
 
 function applyInstruction(sim: Sim, ac: Aircraft, instruction: Instruction): void {
@@ -108,14 +114,20 @@ function unable(sim: Sim, ac: Aircraft, instruction: Instruction, reason: string
 
 /**
  * `taxi`: a new clearance from where the aircraft is now (rerouteFromHere). It releases a
- * hold-position. Unable or ambiguous: it keeps the clearance it had.
+ * hold-position. Unable or ambiguous: it keeps the clearance it had, and remembers the taxi as
+ * refused, for a correction to fix (`refusedTaxi`, P.20).
  */
 function applyTaxi(sim: Sim, ac: Aircraft, taxi: Taxi): void {
   let crossings = ac.crossings;
   for (const target of taxi.holdShort) {
     if (target.kind === 'runway') crossings = withdrawCrossing(sim, crossings, target.name);
   }
-  if (settle(sim, ac, taxi, rerouteFromHere(sim, ac, taxi, crossings))) ac.holdPosition = false;
+  if (settle(sim, ac, taxi, rerouteFromHere(sim, ac, taxi, crossings))) {
+    ac.holdPosition = false;
+    ac.refusedTaxi = null;
+  } else {
+    ac.refusedTaxi = copyTaxi(taxi);
+  }
 }
 
 /**
@@ -192,6 +204,11 @@ function applyHoldShort(sim: Sim, ac: Aircraft, instruction: HoldShort): void {
  * All or nothing: if any part can't be followed, it's unable (or ambiguous) and nothing
  * changes. `cross` replaces the latest crossing clearance not yet used, or adds one. A
  * correction leaves a hold-position as it is.
+ *
+ * Right after a refused taxi (`refusedTaxi`, P.20), the route parts correct that taxi instead,
+ * so its destination and hold-shorts stand unless given. It was never flown, so it's resolved
+ * from where the aircraft is. Applied, it's no longer refused; refused, the corrected taxi is the
+ * refused one now, so the destination still stands for the next try.
  */
 function applyCorrection(sim: Sim, ac: Aircraft, correction: Correction): void {
   let crossings = ac.crossings;
@@ -206,18 +223,25 @@ function applyCorrection(sim: Sim, ac: Aircraft, correction: Correction): void {
     return applied(sim, ac, correction);
   }
   const clearance = ac.clearance;
-  if (!clearance) return unable(sim, ac, correction, 'no taxi clearance to correct');
-  let via = correction.via ?? clearance.taxi.via;
+  const refused = ac.refusedTaxi;
+  const base = refused ?? clearance?.taxi;
+  if (!base) return unable(sim, ac, correction, 'no taxi clearance to correct');
+  let via = correction.via ?? base.via;
   for (const fix of correction.turns) {
     const i = via.findIndex((item) => item.taxiway === fix.taxiway);
     if (i < 0) return unable(sim, ac, correction, `the route has no taxiway ${fix.taxiway} to turn ${fix.turn} onto`);
     via = via.map((item, k) => (k === i ? { ...item, turn: fix.turn } : item));
   }
-  const holdShort = correction.holdShort ?? clearance.taxi.holdShort;
-  const taxi: Taxi = { type: 'taxi', to: correction.to ?? clearance.taxi.to, via, holdShort };
+  const holdShort = correction.holdShort ?? base.holdShort;
+  const taxi: Taxi = copyTaxi({ type: 'taxi', to: correction.to ?? base.to, via, holdShort });
   for (const target of correction.holdShort ?? []) {
     if (target.kind === 'runway') crossings = withdrawCrossing(sim, crossings, target.name);
   }
+  if (refused) {
+    ac.refusedTaxi = settle(sim, ac, correction, rerouteFromHere(sim, ac, taxi, crossings)) ? null : taxi;
+    return;
+  }
+  if (!clearance) throw new Error(`${ac.callsign}: a correction base with no clearance and no refused taxi`);
   const fromStart = rerouteFromStart(sim, ac, clearance, taxi, crossings);
   settle(sim, ac, correction, fromStart.kind !== 'ok' && correction.via !== null ? rerouteFromHere(sim, ac, taxi, crossings) : fromStart);
 }
@@ -368,6 +392,16 @@ function runwayIds(sim: Sim, designators: string[]): RunwayId[] | string {
     if (!ids.includes(runway.id)) ids.push(runway.id);
   }
   return ids;
+}
+
+/** A copy of `taxi` sharing nothing with it, so the command object and the sim's state can't alias. */
+function copyTaxi(taxi: Taxi): Taxi {
+  return {
+    type: 'taxi',
+    to: { ...taxi.to },
+    via: taxi.via.map((item) => ({ ...item })),
+    holdShort: taxi.holdShort.map((target) => ({ ...target })),
+  };
 }
 
 function samePath(a: RoutePath, b: RoutePath): boolean {

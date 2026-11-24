@@ -474,6 +474,67 @@ and are not occupied". That's P.19. P.18 makes far exits practical.
       parses, sets, clears and errors clearly on an unknown exit
     - in Chrome: set a list for 31R and watch a few landings take it
 
+### Added from P.13's play: radio (Q, 2026-11-23)
+
+Q: "two radio feedbacks that would greatly improve the experience".
+
+- [ ] **P.20 — "Negative, via …" keeps the destination of a refused taxi**
+  - Today: a taxi the pilot can't follow (unable, or ambiguous) leaves the clearance it had before.
+    So `neg via …` then either says "no taxi clearance to correct", or corrects the *old*
+    clearance's destination.
+  - Q: "if the route doesn't work, or they misinterpret me, i should be able to just say the route
+    again without telling them 'taxi 31l' again"; "i still say 'negative, via ..' and say the
+    correct route, but the destination stands even if it wasn't available given the previous
+    (incorrect) route".
+  - Scope:
+    - `src/sim/apply.ts` (`applyTaxi`, `applyCorrection`), and the aircraft state in
+      `src/sim/world.ts` (covered by the state hash)
+    - the pilot keeps the last taxi it was given and couldn't follow
+    - a correction right after that corrects that taxi: its destination (and its hold-shorts)
+      stand unless the correction gives new ones
+    - once a taxi or correction is applied, the refused one is forgotten
+    - the misread-readback case already works (the readback is the clearance); it's kept as is
+  - Open, for the task's plan:
+    - does a refused one expire (time, or the next unrelated instruction)?
+    - does the voice prompt's `neg` wording need a line about it?
+  - Depends on: none
+  - Acceptance: tests, red first:
+    - with no clearance: an unable `taxi 31L via X`, then `neg via A B`, gives a clearance to
+      31L via A B
+    - with a clearance to the ramp: an unable `taxi 31L via X`, then `neg via …`, goes to 31L,
+      not the ramp
+    - after a refused taxi then an applied one, `neg via` corrects the applied one
+    - existing correction tests unchanged
+
+- [ ] **P.21 — Pilots don't call while an exchange is going on**
+  - Today (`src/voice/radio.ts`): a queued pilot call airs 0.5 s after a readback ends
+    (LINE_GAP_MS), so a pilot can call between the readback and the player's next word.
+  - Q: "they should follow FAA etiquette - they won't call me until i've finished an exchange with
+    another aircraft"; asked what counts: "readback + my turn, but holding for long time (10s)".
+  - Scope: `src/voice/radio.ts` (and `src/web/game/voice.ts` for which calls want an answer):
+    - after a readback, other pilots' calls wait up to 10 s
+    - the player keying up in that time continues the exchange (the window starts again after
+      the next readback)
+    - a pilot's own call that wants an answer ("ready to taxi") holds the frequency up to 10 s for
+      the player's answer
+    - readbacks are never held
+  - Open, for the task's plan:
+    - which calls want an answer
+    - whether tower's calls (crossing approved / hold) wait too
+    - whether the window ends early when the player talks to a different aircraft (that starts a
+      new exchange anyway)
+    - a consequence to check in play: in a busy session, queued calls only get in after 10 s of
+      quiet. P.16 already drops a pilot's queued calls once the player calls them.
+  - Depends on: none (P.20 is sim-only, so the two don't share files)
+  - Acceptance:
+    - `radio.test.ts`, red first:
+      - a call queued during a readback waits 10 s after it
+      - keying up within 10 s keeps it waiting
+      - after 10 s of quiet it airs
+      - a pilot's call that wants an answer holds others for 10 s
+      - readbacks aren't held
+    - existing radio tests changed only where they pin the 0.5 s gap after a readback, with Q's OK
+
 ## Parallelizable Tracks
 
 - **Sim and UI:** P.1 and P.2 → P.3 → P.7. P.4 needs only P.2. P.2, P.3, P.4 and P.7 all touch

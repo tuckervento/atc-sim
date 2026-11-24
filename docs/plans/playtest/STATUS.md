@@ -1,15 +1,15 @@
 # STATUS
 
-_Last updated: 2026-11-23 (P.19 done; P.13, Q's playtest, carries on)_
+_Last updated: 2026-11-23 (P.20 done; P.21 next)_
 
 ## Snapshot
 
-17 of 19 tasks done: P.1–P.12, P.14, P.16–P.19. P.15 was replaced (by P.18 and P.19).
-- P.19 is done. `tower exits 31R U2 C5` sets tower's exit priorities for an end: tower takes the
-  first listed exit that's usable and clear. `tower exits 31R` clears it. The side panel shows the
-  list.
-- `npm test` 894 of 894; the soak 10 of 10.
-- Left: **P.13, Q's playtest**, under way.
+18 of 21 tasks done: P.1–P.12, P.14, P.16–P.20. P.15 was replaced (by P.18 and P.19).
+- P.20 is done. After a refused taxi, `neg via …` corrects that taxi, so its destination stands
+  (`taxi 31L via Q` → unable → `neg via A F Z` goes to 31L). It's kept until the next
+  transmission.
+- `npm test` 901 of 901; the soak 10 of 10.
+- Left: **P.21** (pilots wait out an exchange), and **P.13, Q's playtest**, under way.
 
 ## Completed
 
@@ -369,10 +369,46 @@ _Last updated: 2026-11-23 (P.19 done; P.13, Q's playtest, carries on)_
     - `tower exits 31R` cleared it, and the panel line hid. No console errors but the absent
       voice server.
 
+- [x] P.20 — "Negative, via …" keeps the destination of a refused taxi — done 2026-11-23 (me,
+  inline on main) — verified:
+  - **The change** (`apply.ts`, `world.ts`):
+    - A taxi the pilot can't follow is kept as `Aircraft.refusedTaxi`.
+    - A route correction while it's kept corrects it, resolved from where the aircraft is. Its
+      destination and hold-shorts stand unless given.
+    - It's cleared by an applied taxi or route correction, by line-up and the hand to ramp, and
+      after the next transmission (not a say-again alone).
+    - A refused correction of it becomes the new refused taxi.
+  - **Tests**, `sim.test.ts`, "a correction after a refused taxi (P.20)", 7 tests, on TEST from
+    `aC`, with `taxi 27 via F` as the real refusal. Each was red first, by its missing code or by
+    breaking the code on purpose, then reverting:
+    - no clearance before: `neg via A` goes to 27 and holds short at `aH1`. Red: "no taxi
+      clearance to correct".
+    - flying a ramp T2 clearance: `neg via A` goes to 27, not T2. Red with the refused taxi not
+      kept.
+    - the refused taxi's `hs TC` stands. Red with the hold-shorts defaulting to `[]`.
+    - a refused correction keeps 27. Red with a refused correction forgetting it.
+    - after `DAL4 hold` (a transmission), `neg via A` is "no taxi clearance to correct". Red with
+      no clearing after a transmission.
+    - after `DAL4 say-again`, it still corrects to 27. Red with say-again counted.
+    - a refused then an applied taxi in one transmission: `neg via A` corrects the applied T2.
+      Red with the applied taxi not clearing it.
+  - **Checks:**
+    - `npm run typecheck` exit 0
+    - **`npm test` 901 of 901** (100 files, run alone)
+    - **`npm run test:soak` 10 of 10, exit 0** (547 s, run alone)
+    - No existing test edited.
+  - **In Chrome** (KJFK seed 5, paused at 6:08):
+    - `JBU6330 taxi 31L via Q`: unable, "reaching Q means crossing runway 13L/31R on D …".
+    - `neg via B` and `neg via B K`: each unable, "… doesn't lead to runway **31L**'s departure
+      line", so 31L stood through each refusal.
+    - `neg via A F Z`: applied. The card reads "→ runway 31L · taxi 31L via A F Z", and the map
+      draws the route down Z to 31L.
+  - `docs/terse-syntax.md`, "Corrections": a paragraph "After a refused taxi".
+
 ## In Progress
 
-- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.19: all done, except P.15,
-  which was replaced.
+- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.21. P.14 and P.16–P.20 are
+  done; P.15 was replaced; P.21 is left.
 
 ## Blocked
 
@@ -556,7 +592,25 @@ _Last updated: 2026-11-23 (P.19 done; P.13, Q's playtest, carries on)_
   - **Console slip:** the console pre-fills the selected callsign, so `DAL4 tower exits …` gets
     its own error, "'tower exits' starts the line, without a callsign".
 
+- **P.20** (decisions PLAN left open; my calls, in the approved plan):
+  - **Kept until the next transmission to that aircraft.** "Negative" answers the exchange just
+    before it, so an old refusal never takes over a later `neg` meant for the clearance being
+    flown.
+    - A say-again-only transmission doesn't end it.
+    - A crossing request (a key) doesn't touch it.
+    - A new refusal in the same transmission is kept for the next one.
+  - **A refused correction of it becomes the refused taxi**, so the destination stands for the
+    next try (seen in Chrome: two wrong routes, then the right one).
+  - **Corrected from where the aircraft is** (`rerouteFromHere`): the refused taxi was never
+    flown, so there's no progress to keep.
+  - **The readback, voice prompt and command format are unchanged.** The readback names only the
+    corrected parts, as any `neg` does.
+  - **Also cleared at the hand to ramp** (`ramp.ts`), beside line-up. The plan named only
+    line-up; both reset the clearance there.
+
 ## Next Up
 
-- **P.13, Q's playtest**, carries on: every task in PLAN is done or replaced. P.18 and P.19
-  (rollout, exit priorities) are new to play.
+- **P.21, pilots don't call while an exchange is going on** (Q's P.13 radio note, 2026-11-23).
+  The plan must settle its open points: which calls want an answer, whether tower's calls wait
+  too, and whether talking to another aircraft ends the window.
+- **P.13, Q's playtest**, carries on. P.18–P.20 are new to play.

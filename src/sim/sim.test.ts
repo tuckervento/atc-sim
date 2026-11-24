@@ -282,6 +282,91 @@ describe('corrections', () => {
   });
 });
 
+describe('a correction after a refused taxi (P.20)', () => {
+  // Q: "i still say 'negative, via ..' and say the correct route, but the destination stands even
+  // if it wasn't available given the previous (incorrect) route".
+
+  it('corrects the refused taxi: its destination stands (no clearance before)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi 27 via F');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['unable']);
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi).toEqual({ type: 'taxi', to: { kind: 'runway', name: '27' }, via: [{ taxiway: 'A', turn: null }], holdShort: [] });
+    step(sim, 2000);
+    expect(getAircraft(sim, 'DAL4')).toMatchObject({ status: 'holding-short', location: { kind: 'node', node: 'aH1' } });
+  });
+
+  it("corrects the refused taxi, not the clearance it's still flying (ramp T2, then a refused taxi to 27)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi ramp T2 via A');
+    step(sim, 50);
+    transmit(sim, 'DAL4 taxi 27 via F');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied', 'unable']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi.to).toEqual({ kind: 'ramp', name: 'T2' });
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi).toEqual({ type: 'taxi', to: { kind: 'runway', name: '27' }, via: [{ taxiway: 'A', turn: null }], holdShort: [] });
+  });
+
+  it("keeps the refused taxi's hold-shorts unless the correction gives new ones", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi 27 via F hs TC');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['unable']);
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi.holdShort).toEqual([{ kind: 'taxiway', name: 'TC' }]);
+  });
+
+  it('keeps the destination through a correction that is refused too', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi 27 via F');
+    transmit(sim, 'DAL4 neg via F');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['unable', 'unable']);
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi.to).toEqual({ kind: 'runway', name: '27' });
+  });
+
+  it('is kept until the next transmission: after one, a correction is as today', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi 27 via F');
+    transmit(sim, 'DAL4 hold');
+    drainEvents(sim);
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim)).toEqual([
+      { type: 'unable', tick: expect.any(Number), callsign: 'DAL4', instruction: { type: 'correction', to: null, via: [{ taxiway: 'A', turn: null }], turns: [], holdShort: null, cross: null }, reason: 'no taxi clearance to correct' },
+    ]);
+  });
+
+  it('is kept through a say-again: the pilot repeats the unable, then the correction fixes it', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi 27 via F');
+    transmit(sim, 'DAL4 say-again');
+    drainEvents(sim);
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi.to).toEqual({ kind: 'runway', name: '27' });
+  });
+
+  it('is forgotten once a taxi is applied: a correction then corrects that clearance', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    // One transmission, so it's the applied taxi that forgets it, not the next transmission.
+    transmit(sim, 'DAL4 taxi 27 via F, taxi ramp T2 via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['unable', 'command-applied']);
+    transmit(sim, 'DAL4 neg via A');
+    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
+    expect(getAircraft(sim, 'DAL4').clearance?.taxi.to).toEqual({ kind: 'ramp', name: 'T2' });
+  });
+});
+
 describe('determinism', () => {
   /** A scripted session: spawns, then commands at fixed ticks, run for 10,000 ticks. */
   function run(seed: number, script: [tick: number, command: string][]): string {

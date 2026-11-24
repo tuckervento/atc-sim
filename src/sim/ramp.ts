@@ -1131,6 +1131,7 @@ function startTaxiIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
     clearance: null,
     crossings: [],
     holdPosition: false,
+    refusedTaxi: null,
     status: 'taxiing',
     blockedBy: null,
     cruiseMps: Math.min(ac.cruiseMps, RAMP_TAXI_KT * KNOT_MPS),

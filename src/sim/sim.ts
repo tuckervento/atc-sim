@@ -193,6 +193,7 @@ export function addAircraft(sim: Sim, spec: AircraftSpec): void {
     clearance: null,
     crossings: [],
     holdPosition: false,
+    refusedTaxi: null,
     status: onFinal ? 'on-final' : atGate ? 'parked' : 'idle',
     blockedBy: null,
     runways: [],
