@@ -9,7 +9,7 @@
 
 import { junctionName, type AirportIndex } from '../../airport/graph.ts';
 import type { Destination, Instruction } from '../../sim/commands.ts';
-import { TICK_HZ, entrancesFor, getAircraft, waitingOf, type AircraftView, type Sim, type Waiting } from '../../sim/sim.ts';
+import { TICK_HZ, entrancesFor, exitPriorities, getAircraft, waitingOf, type AircraftView, type Sim, type Waiting } from '../../sim/sim.ts';
 import type { DepartureHold } from '../../sim/world.ts';
 import { toTerse } from '../../voice/answer.ts';
 import type { Selection } from './selection.ts';
@@ -188,4 +188,11 @@ function gateWarning(sim: Sim, view: AircraftView, waiting: Waiting | null): str
   const entrances = entrancesFor(sim, view.callsign);
   if (entrances.length === 0 || entrances.some((e) => e.gates.length > 0)) return null;
   return `no gate free at ${view.terminal} right now`;
+}
+
+/** Tower's exit priorities (P.19) as the panel's one line, e.g. "Tower exits · 31R: U2 C5 · 31L: PA"; null with none set. */
+export function exitPrioritiesText(sim: Sim): string | null {
+  const lists = exitPriorities(sim);
+  if (lists.length === 0) return null;
+  return ['Tower exits', ...lists.map((p) => `${p.runwayEnd}: ${p.exits.join(' ')}`)].join(' · ');
 }

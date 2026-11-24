@@ -200,6 +200,11 @@ export interface TowerState {
   rolls: { runway: RunwayId; tick: number; type: AircraftTypeCode }[];
   /** Committed arrivals' ways out, kept clear of other aircraft until each has left its own (exit-guards.ts). */
   exitGuards: ExitGuard[];
+  /**
+   * The player's exit priorities (P.19, `tower exits 31R U2 U3`): per runway end, exits' spoken
+   * names in priority order, never empty (clearing removes the entry). In the order first set.
+   */
+  exitPriorities: { runwayEnd: RunwayEndDesignator; exits: string[] }[];
 }
 
 export interface ExitGuard {
@@ -618,7 +623,11 @@ export type SimEvent =
   /** A transmission or request named a callsign that isn't in the sim. */
   | { tick: number; type: 'unknown-callsign'; callsign: string }
   /** "Aircraft calling Ground, say again your callsign" (an unknown-station transmission). */
-  | { tick: number; type: 'say-again-callsign'; callsign: null };
+  | { tick: number; type: 'say-again-callsign'; callsign: null }
+  /** The player set tower's exit priorities for `runwayEnd` (P.19); `exits` empty: cleared. */
+  | { tick: number; type: 'exit-priorities'; callsign: null; runwayEnd: string; exits: string[] }
+  /** The player's exit priorities weren't taken, and nothing changed: `reason` says why. */
+  | { tick: number; type: 'exit-priorities-unable'; callsign: null; runwayEnd: string; reason: string };
 
 export function emit(sim: Sim, event: SimEvent): void {
   sim.events.push(event);

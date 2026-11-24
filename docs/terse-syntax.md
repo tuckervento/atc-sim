@@ -30,6 +30,7 @@ Every object shown below was printed by the parser itself.
 | C11 | Follow / give way | *Not supported (cut first, PRD §7)* |
 | C12 | Delays and restrictions | `DAL1204 ground-stop ATL`, `JBU615 release 1452`, `UAL1416 hold-for-release`, `RPA3560 delay 20` |
 | — | Crossing request to tower (T key, PRD §4.5) | `DAL4 request-crossing`, `DAL4 request-crossing 31R` |
+| — | Tower's exit priorities (typed only, playtest P.19) | `tower exits 31R U2 U3 C5`, `tower exits 31R` (clears) |
 
 Several instructions in one transmission are separated by commas:
 `DAL2340 atis P alt 2992, taxi 31L via A KD hs B`.
@@ -155,6 +156,7 @@ the loader should normalize them the same way, so names compare equal.
 ```
 command       = callsign transmission
               | callsign "request-crossing" [runway]
+              | "tower" "exits" runway { name }
               | "?" "say-again"
 transmission  = instruction { "," instruction }
 
@@ -369,6 +371,28 @@ DAL4 request-crossing 31R  → {"type":"crossing-request","callsign":"DAL4","run
 of it if it has no route (PRD §4.5). In the game this comes from the T key. The terse form
 exists for the console and for tests.
 
+### Tower's exit priorities (typed only, not a radio call)
+
+```
+tower exits 31R U2 U3 C5  → {"type":"exit-priorities","runwayEnd":"31R","exits":["U2","U3","C5"]}
+tower exits 31R           → {"type":"exit-priorities","runwayEnd":"31R","exits":[]}
+```
+
+It's a standing list for one runway end, addressed to no aircraft. Tower takes the first listed
+exit that's usable and clear for each arrival there, and otherwise picks as it does with no list
+(playtest P.19). The rules:
+- **Usable and clear:** reachable braking at most 3.5 m/s², with the way out clear. There's no
+  1.2 m/s² "too slow" floor, as there is in tower's own pick.
+- **Names:** an exit's name is its taxiway's. A name two exits share (31R's D) covers both,
+  nearer first.
+- **Unnamed exits:** they can't be listed, but tower still uses them when it picks.
+- **Refused:** a name the end has no configured exit for, a name listed twice, or a runway not
+  landing arrivals in the configuration. The log says why, and nothing changes.
+- **Replacing and clearing:** a new list for the same end replaces the old one, and no names
+  clears it.
+
+The voice interpreter never produces it.
+
 ## Corrections
 
 A pilot sometimes reads back wrong: wrong runway, wrong taxiway, wrong turn, or a missed
@@ -526,6 +550,7 @@ Examples, all of them tested:
 | `DAL4` | `expected an instruction after 'DAL4', got end of input` |
 | `? taxi 31L via A` | `only 'say-again' can be addressed to an unknown station '?', got 'taxi'` |
 | `DAL4 request-crossing, hold` | `'request-crossing' is a key-press action, not a radio call; it can't be combined with other input, got ','` |
+| `DAL4 tower exits 31R U2` | `'tower exits' starts the line, without a callsign, got 'tower' after 'DAL4'` |
 
 The full list is the `malformed input` table in `src/sim/terse.test.ts`.
 

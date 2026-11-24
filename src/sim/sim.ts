@@ -413,6 +413,11 @@ export function getAircraft(sim: Sim, callsign: string): AircraftView {
   return view(sim, ac);
 }
 
+/** The player's exit priorities for tower (P.19), per runway end, in the order first set. A copy. */
+export function exitPriorities(sim: Sim): { runwayEnd: string; exits: string[] }[] {
+  return sim.world.tower.exitPriorities.map((p) => ({ runwayEnd: p.runwayEnd, exits: [...p.exits] }));
+}
+
 /** A committed arrival's way out, for the map (`committedExits`). */
 export interface CommittedExitView {
   callsign: string;

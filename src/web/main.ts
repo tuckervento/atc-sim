@@ -14,7 +14,7 @@ import { counterRows, scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseInterpParam, parseSeedParam } from './game/params.ts';
-import { cardsOf } from './game/card.ts';
+import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
@@ -74,6 +74,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
       const result = submit(session, text);
       if (!result.ok) return result.error;
       panel.appendLines(result.lines);
+      panel.setExitPriorities(exitPrioritiesText(session.sim));
       const lead = primary(selection);
       panel.setInput(lead ? withCallsign('', lead) : '');
       return null;

@@ -236,5 +236,17 @@ export interface CrossingRequest {
   runway: string | null;
 }
 
-/** Everything the player can do to an aircraft: talk to it, or request a crossing for it. */
-export type Command = Transmission | CrossingRequest;
+/**
+ * The player's standing exit priorities for tower (playtest P.19), typed in the console, not
+ * said on the radio: `tower exits 31R U2 U3 C5`. Tower takes the first listed exit that's usable
+ * and clear for each arrival on `runwayEnd`, else picks as it does with no list. `exits` are
+ * exits' spoken (taxiway) names, in priority order; `[]` clears the list.
+ */
+export interface ExitPriorities {
+  type: 'exit-priorities';
+  runwayEnd: string;
+  exits: string[];
+}
+
+/** Everything the player can do: talk to an aircraft, request a crossing for it, or set tower's exit priorities. */
+export type Command = Transmission | CrossingRequest | ExitPriorities;

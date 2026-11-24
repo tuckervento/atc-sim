@@ -7,7 +7,7 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { edgePolyline, indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, listAircraft, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
@@ -860,6 +860,94 @@ describe('the rollout (playtest P.18; Q: brake early, hold a fast rollout speed,
       const measured = rolloutOccupancy(sim, '31R', exit.id, 37.6);
       expect(measured, `seed ${seed}`).not.toBeNull();
       expect(Math.abs((clear - threshold) / TICK_HZ - (measured?.toClearS ?? NaN)), `seed ${seed}, ${exit.id}`).toBeLessThanOrEqual(0.2);
+    }
+  });
+});
+
+describe("tower's exit priorities (playtest P.19; Q: tower always takes a listed exit that's usable and not occupied)", () => {
+  /** An A320 on KJFK 31R final at `seed`, after `commands`: the exit tower commits it to. */
+  function committedExit(seed: number, commands: string[], type: AircraftTypeCode = 'A320', setup: (sim: Sim) => void = () => {}): string {
+    const sim = createSim(KJFK, { seed });
+    setup(sim);
+    for (const c of commands) transmit(sim, c);
+    addAircraft(sim, { callsign: 'JBU1', type, at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+    let exit: string | undefined;
+    stepUntil(sim, () => (exit = sim.world.tower.arrivals.find((a) => a.callsign === 'JBU1')?.exit?.id) !== undefined, 3000);
+    if (exit === undefined) throw new Error('no exit');
+    return exit;
+  }
+
+  it('always takes the first listed exit when it is usable and clear (31R U2, seeds 1–5)', () => {
+    for (const seed of [1, 2, 3, 4, 5]) expect(committedExit(seed, ['tower exits 31R U2']), `seed ${seed}`).toBe('x31R-U2');
+  });
+
+  it('with no list, picks as before: a list set and then cleared leaves the whole state as if never set (31R, seeds 1–5)', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const run = (commands: string[]) => {
+        const sim = createSim(KJFK, { seed });
+        for (const c of commands) transmit(sim, c);
+        addAircraft(sim, { callsign: 'JBU1', type: 'A320', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+        step(sim, 1500);
+        return sim;
+      };
+      const never = run([]);
+      const cleared = run(['tower exits 31R U2 C5', 'tower exits 31R']);
+      expect(cleared.world.tower.exitPriorities, `seed ${seed}`).toEqual([]);
+      expect(stateHash(cleared), `seed ${seed}`).toBe(stateHash(never));
+    }
+  });
+
+  it("still makes tower's one random draw when a listed exit is taken, so a list doesn't shift later draws (31R U2, seeds 1–3)", () => {
+    for (const seed of [1, 2, 3]) {
+      const rngAtCommit = (commands: string[]) => {
+        const sim = createSim(KJFK, { seed });
+        for (const c of commands) transmit(sim, c);
+        addAircraft(sim, { callsign: 'JBU1', type: 'A320', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
+        stepUntil(sim, () => sim.world.tower.arrivals.find((a) => a.callsign === 'JBU1')?.committed === true, 3000);
+        return { tick: sim.world.tick, rng: sim.world.rng.state };
+      };
+      expect(rngAtCommit(['tower exits 31R U2']), `seed ${seed}`).toEqual(rngAtCommit([]));
+    }
+  });
+
+  it('says what it set or cleared; refuses, changing nothing, an exit it has no such name for or a runway not landing arrivals', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    const answer = (text: string) => {
+      transmit(sim, text);
+      return drainEvents(sim).map((e) => (e.type === 'exit-priorities' ? `set ${e.runwayEnd}: ${e.exits.join(' ')}` : e.type === 'exit-priorities-unable' ? `unable: ${e.reason}` : e.type));
+    };
+    expect(answer('tower exits 31R U2 D')).toEqual(['set 31R: U2 D']);
+    const exits31R = 'D, WW, W, V, C5, U3, C3, U2';
+    expect(answer('tower exits 31R ZZ U3')).toEqual([`unable: runway 31R has no exit ZZ (its exits: ${exits31R})`]);
+    // Unnamed exits can't be listed: the player has no name for them.
+    expect(answer('tower exits 31R U1787')).toEqual([`unable: runway 31R has no exit U1787 (its exits: ${exits31R})`]);
+    // MB is a 31L exit, but not one tower uses in this configuration.
+    expect(answer('tower exits 31L MB')).toEqual(['unable: runway 31L has no exit MB (its exits: MC, MD, PA, PC, PD, PE, PF)']);
+    expect(answer('tower exits 31R U2 U3 U2')).toEqual(['unable: exit U2 is listed twice']);
+    expect(answer('tower exits 4L PA')).toEqual(["unable: runway 4L isn't landing arrivals now (landing: 31L, 31R)"]);
+    expect(sim.world.tower.exitPriorities).toEqual([{ runwayEnd: '31R', exits: ['U2', 'D'] }]);
+    // A new list for the same end replaces it in place; clearing removes it.
+    expect(answer('tower exits 31L PA')).toEqual(['set 31L: PA']);
+    expect(answer('tower exits 31R C5')).toEqual(['set 31R: C5']);
+    expect(sim.world.tower.exitPriorities).toEqual([{ runwayEnd: '31R', exits: ['C5'] }, { runwayEnd: '31L', exits: ['PA'] }]);
+    expect(answer('tower exits 31R')).toEqual(['set 31R: ']);
+    expect(sim.world.tower.exitPriorities).toEqual([{ runwayEnd: '31L', exits: ['PA'] }]);
+    // A departures-only end (TEST east: 9 departs, 18 lands).
+    const test = createSim(TEST, { seed: 1, configuration: 'east' });
+    transmit(test, 'tower exits 9 D');
+    expect(drainEvents(test)).toEqual([{ tick: 0, type: 'exit-priorities-unable', callsign: null, runwayEnd: '9', reason: "runway 9 isn't landing arrivals now (landing: 18)" }]);
+  });
+
+  it("skips a listed exit whose way out is occupied for the next listed; with none left, picks as with no list (31R U2 blocked)", () => {
+    // Stopped on U, past where an arrival off U2 would stop but before U2's way out ends at U1:
+    // U2's way out isn't clear. Off every runway, or tower would send JBU1 around instead.
+    const blockU2 = (sim: Sim) => {
+      addAircraft(sim, { callsign: 'DAL9', type: 'B738', at: { kind: 'node', node: 'n45294136', arrivedVia: 'w5784731-n45294136-n8025529412' } });
+      expect(sim.world.aircraft.find((a) => a.callsign === 'DAL9')?.runways).toEqual([]);
+    };
+    for (const seed of [1, 2, 3]) {
+      expect(committedExit(seed, ['tower exits 31R U2 C5'], 'A320', blockU2), `seed ${seed}`).toBe('x31R-C5');
+      expect(committedExit(seed, ['tower exits 31R U2'], 'A320', blockU2), `seed ${seed}`).toBe(committedExit(seed, [], 'A320', blockU2));
     }
   });
 });

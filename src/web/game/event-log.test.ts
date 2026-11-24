@@ -47,6 +47,20 @@ describe('logEvents: what happened', () => {
     ]);
   });
 
+  it("tower's exit priorities: set, cleared, or refused with the reason (P.19)", () => {
+    expect(
+      lines(
+        { tick: 10, type: 'exit-priorities', callsign: null, runwayEnd: '31R', exits: ['U2', 'C5'] },
+        { tick: 20, type: 'exit-priorities', callsign: null, runwayEnd: '31R', exits: [] },
+        { tick: 30, type: 'exit-priorities-unable', callsign: null, runwayEnd: '31R', reason: 'runway 31R has no exit ZZ (its exits: D, U2)' },
+      ),
+    ).toEqual([
+      { tick: 10, time: '0:01', kind: 'info', callsign: null, text: 'Tower exits 31R: U2 C5' },
+      { tick: 20, time: '0:02', kind: 'info', callsign: null, text: 'Tower exits 31R cleared' },
+      { tick: 30, time: '0:03', kind: 'unable', callsign: null, text: 'Tower exits 31R unable: runway 31R has no exit ZZ (its exits: D, U2)' },
+    ]);
+  });
+
   it('shows no line for the events that are only bookkeeping, or that the map already shows', () => {
     const taxi: Taxi = { type: 'taxi', to: { kind: 'runway', name: '31L' }, via: [{ taxiway: 'A', turn: null }], holdShort: [] };
     const quiet: SimEvent[] = [

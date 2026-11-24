@@ -127,6 +127,10 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
       return { kind: 'info', text: `${event.callsign} took off ${event.runwayEnd}` };
     case 'go-around':
       return { kind: 'info', text: `${event.callsign} going around ${event.runwayEnd}: ${event.reason}` };
+    case 'exit-priorities':
+      return { kind: 'info', text: `Tower exits ${event.runwayEnd}${event.exits.length === 0 ? ' cleared' : `: ${event.exits.join(' ')}`}` };
+    case 'exit-priorities-unable':
+      return { kind: 'unable', text: `Tower exits ${event.runwayEnd} unable: ${event.reason}` };
     // Bookkeeping, or shown on the map: command-applied, arrived at a pad, penalty box,
     // hardstand or hangar, entered- and
     // crossed-runway, stopped-for-traffic, crossing-requested (the app echoes the player's own

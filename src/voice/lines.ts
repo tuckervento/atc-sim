@@ -332,7 +332,9 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
       return stationCallingLine();
     // Off the air: not ground's to hear, shown on the map or in the log, or answered elsewhere
     // (say-again-callsign: whoever called last repeats it, which the radio keeps track of).
-    // Tower's crossing answers are log text only (P.12).
+    // Tower's crossing answers are log text only (P.12), as are tower's exit priorities (P.19).
+    case 'exit-priorities':
+    case 'exit-priorities-unable':
     case 'crossing-approved':
     case 'crossing-held':
     case 'crossing-unable':

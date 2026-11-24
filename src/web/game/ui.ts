@@ -24,6 +24,8 @@ export interface SidePanel {
   setClock(text: string, paused: boolean): void;
   setSpeed(speed: number): void;
   setCounters(rows: CounterRow[]): void;
+  /** Tower's exit priorities, one line (card.ts exitPrioritiesText); null hides it. */
+  setExitPriorities(text: string | null): void;
   /** One card per selected aircraft (card.ts); none hides the area. */
   setCards(cards: PanelCard[]): void;
   appendLines(lines: LogLine[]): void;
@@ -55,6 +57,10 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
 
   // Counters (counters.ts, over the sim's score).
   const counters = el('dl', 'counters');
+
+  // Tower's exit priorities (P.19); hidden with none set.
+  const exits = el('p', 'exits');
+  exits.hidden = true;
 
   // Cards for the selected aircraft (card.ts); hidden with none.
   const cards = el('div', 'cards');
@@ -118,7 +124,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     input.setSelectionRange(start, end);
   }
 
-  side.append(bar, counters, cards, fatal, log, form);
+  side.append(bar, counters, exits, cards, fatal, log, form);
 
   let lastCounters = '';
   let lastCards = '';
@@ -137,6 +143,10 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
       if (key === lastCounters) return;
       lastCounters = key;
       counters.replaceChildren(...rows.flatMap((r) => [el('dt', '', r.label), el('dd', '', r.value)]));
+    },
+    setExitPriorities(text) {
+      exits.hidden = text === null;
+      exits.textContent = text ?? '';
     },
     setCards(list) {
       // Redrawn only when the text changes, so a scrolled list stays where it is.

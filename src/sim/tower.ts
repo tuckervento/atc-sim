@@ -307,6 +307,7 @@ export function initialTowerState(setup: TowerSetup): TowerState {
     approvals: [],
     rolls: [],
     exitGuards: [],
+    exitPriorities: [],
   };
 }
 
@@ -428,6 +429,31 @@ function cancelApproval(sim: Sim, approval: CrossingApproval, reason: string): v
   emit(sim, { type: 'crossing-cancelled', tick: sim.world.tick, callsign: approval.callsign, runways, designators: designators(sim, runways), reason });
 }
 
+/**
+ * The player's exit priorities for `runwayEnd` (P.19): `names` in priority order, `[]` clears.
+ * Each name must be the spoken name of an exit tower uses on that end in this configuration
+ * (unnamed exits can't be listed); a name used by two exits (31R's D) covers both, nearer first.
+ * Anything else changes nothing, and says why.
+ */
+export function setExitPriorities(sim: Sim, runwayEnd: string, names: string[]): void {
+  const tick = sim.world.tick;
+  const unable = (reason: string) => emit(sim, { tick, type: 'exit-priorities-unable', callsign: null, runwayEnd, reason });
+  const end = sim.tower.ends.get(runwayEnd);
+  const arrivalEnds = [...sim.tower.ends.values()].filter((e) => e.arrivals).map((e) => e.end);
+  if (!end?.arrivals) return unable(`runway ${runwayEnd} isn't landing arrivals now (landing: ${arrivalEnds.join(', ') || 'none'})`);
+  const named = [...new Set(end.exits.flatMap((x) => (x.taxiway === undefined ? [] : [x.taxiway])))];
+  const unknown = names.filter((n) => !named.includes(n));
+  if (unknown.length > 0) return unable(`runway ${runwayEnd} has no exit ${unknown.join(', ')} (its exits: ${named.join(', ')})`);
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice !== undefined) return unable(`exit ${twice} is listed twice`);
+  const tower = sim.world.tower;
+  const set = tower.exitPriorities.find((p) => p.runwayEnd === runwayEnd);
+  if (names.length === 0) tower.exitPriorities = tower.exitPriorities.filter((p) => p !== set);
+  else if (set) set.exits = [...names];
+  else tower.exitPriorities.push({ runwayEnd, exits: [...names] });
+  emit(sim, { tick, type: 'exit-priorities', callsign: null, runwayEnd, exits: [...names] });
+}
+
 /** At the decision point: cleared to land, with an exit, or go around. */
 function decideLanding(sim: Sim, arrival: TowerArrival): void {
   if (toThreshold(sim, arrival) / APPROACH_MPS > DECISION_S) return;
@@ -447,7 +473,14 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   const nearest = clear.reduce<(ExitPlan & { wayOut: { edges: EdgeId[]; junction: NodeId | null } }) | null>((best, p) => (best === null || p.planned.nodeAt < best.planned.nodeAt ? p : best), null);
   const options = inRange.length > 0 ? inRange : nearest === null ? [] : [nearest];
   if (options.length === 0) return goAround(sim, ac, arrival, 'no exit clear');
-  const pick = options[Math.floor(nextFloat(sim.world.rng) * options.length)];
+  // Drawn even when a listed exit is taken, so setting a list doesn't shift later draws.
+  const draw = nextFloat(sim.world.rng);
+  // The player's list (P.19): its first exit that's usable and clear, any distance in (no 1.2 m/s² floor).
+  const listed = sim.world.tower.exitPriorities.find((p) => p.runwayEnd === end.end)?.exits ?? [];
+  const preferred = listed
+    .map((name) => clear.filter((p) => p.exit.taxiway === name).sort((a, b) => a.planned.nodeAt - b.planned.nodeAt)[0])
+    .find((p) => p !== undefined);
+  const pick = preferred ?? options[Math.floor(draw * options.length)];
   if (!pick) throw new Error('exit pick out of range');
   const i = end.nodes.indexOf(pick.exit.node);
   ac.track = buildTrack(sim.index, [...end.nodes.slice(0, i + 1), ...pick.nodes.slice(1)], [...end.edges.slice(0, i), ...pick.edges]);

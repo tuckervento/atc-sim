@@ -191,6 +191,8 @@ function parseCommand(c: Cursor): Command {
     return { type: 'transmission', callsign: null, instructions: [{ type: 'say-again' }] };
   }
 
+  if (keyword(first) === 'tower') return parseExitPriorities(c);
+
   const callsign = parseCallsign(c, first);
 
   if (keyword(c.peek()) === 'request-crossing') {
@@ -272,9 +274,28 @@ function parseInstruction(c: Cursor): Instruction[] {
         `'request-crossing' is a key-press action, not a radio call; it can't be combined with other input`,
         tok,
       );
+    case 'tower':
+      // The console pre-fills the selected aircraft's callsign, so this is an easy slip (P.19).
+      return c.fail(`'tower exits' starts the line, without a callsign, got ${got(tok)} after '${after}'`, tok);
     default:
       return c.fail(`expected an instruction after '${after}', got ${got(tok)}`, tok);
   }
+}
+
+/**
+ * After `tower`: `exits <runway> [name …]`, tower's exit priorities for that runway end (P.19).
+ * No names clears the list. Names only: no commas, no keywords.
+ */
+function parseExitPriorities(c: Cursor): Command {
+  const word = c.next();
+  if (word === undefined || word.text.toLowerCase() !== 'exits') c.fail(`expected 'exits' after 'tower', got ${got(word)}`, word);
+  const runwayEnd = parseRunway(c, c.next(), 'exits');
+  const exits: string[] = [];
+  while (c.peek() !== undefined) {
+    const after = c.lastText();
+    exits.push(parseName(c, c.next(), 'exit name', after));
+  }
+  return { type: 'exit-priorities', runwayEnd, exits };
 }
 
 // ---------------------------------------------------------------------------------------------

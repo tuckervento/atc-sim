@@ -211,7 +211,7 @@ export function submit(session: Session, input: string): SubmitResult {
   const parsed = parseTerse(text);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const tick = session.sim.world.tick;
-  const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.callsign, text };
+  const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.type === 'exit-priorities' ? null : parsed.command.callsign, text };
   applyCommand(session.sim, parsed.command);
   const { events, lines } = drain(session);
   if (events.length > 0) session.radio?.transmission(events, session.sim);

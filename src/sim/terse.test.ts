@@ -366,6 +366,29 @@ describe('crossing request (key press, not a radio call)', () => {
   });
 });
 
+describe('tower exit priorities (P.19; typed, not a radio call)', () => {
+  it('sets a list, in order', () => {
+    expect(parse('tower exits 31R U2 U3 C5')).toEqual({ type: 'exit-priorities', runwayEnd: '31R', exits: ['U2', 'U3', 'C5'] });
+  });
+
+  it('clears with no names', () => {
+    expect(parse('tower exits 31R')).toEqual({ type: 'exit-priorities', runwayEnd: '31R', exits: [] });
+  });
+
+  it('is case-insensitive, normalizes the runway and takes #-escaped names', () => {
+    expect(parse('TOWER Exits 04l pa #13')).toEqual({ type: 'exit-priorities', runwayEnd: '4L', exits: ['PA', '13'] });
+  });
+
+  it('errors clearly', () => {
+    expect(errorOf('tower 31R U2').message).toBe("expected 'exits' after 'tower', got '31R'");
+    expect(errorOf('tower exits').message).toBe("expected runway after 'exits', got end of input");
+    expect(errorOf('tower exits U2').message).toBe("expected runway after 'exits', got 'U2'");
+    expect(errorOf('tower exits 31R U2, U3').message).toBe("expected exit name after 'U2', got ','");
+    expect(errorOf('tower exits 31R U2 hold').message).toBe("expected exit name after 'U2', got 'hold'");
+    expect(errorOf('DAL4 tower exits 31R U2')).toEqual({ message: "'tower exits' starts the line, without a callsign, got 'tower' after 'DAL4'", offset: 5 });
+  });
+});
+
 describe('runway normalization', () => {
   it('drops a leading zero and uppercases L/C/R', () => {
     expect(instructions('DAL4 cross 04L 4r 13 09C', 'DAL4')).toEqual([

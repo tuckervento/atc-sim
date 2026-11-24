@@ -6,7 +6,7 @@ import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, applyCommand, createSim, getAircraft, step, waitingOf, type Sim, type Waiting } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
-import { cardLines, cardsOf } from './card.ts';
+import { cardLines, cardsOf, exitPrioritiesText } from './card.ts';
 import { click, emptySelection } from './selection.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -163,5 +163,17 @@ describe('cardsOf: an arrival whose terminal has no gate free (P.7)', () => {
   it('says nothing about gates while one is free', () => {
     const [card] = cardsOf(arrivalFor(false), click(emptySelection, 'BAW1', false));
     expect(card?.lines.some((l) => l.includes('no gate free'))).toBe(false);
+  });
+});
+
+describe("exitPrioritiesText: tower's exit priorities, for the panel (P.19)", () => {
+  it('none set is null; set lists are shown in the order first set', () => {
+    const sim = createSim(TEST, { seed: 1, configuration: 'west' });
+    expect(exitPrioritiesText(sim)).toBeNull();
+    transmit(sim, 'tower exits 27 D C');
+    transmit(sim, 'tower exits 36 F');
+    expect(exitPrioritiesText(sim)).toBe('Tower exits · 27: D C · 36: F');
+    transmit(sim, 'tower exits 27');
+    expect(exitPrioritiesText(sim)).toBe('Tower exits · 36: F');
   });
 });

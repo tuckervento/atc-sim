@@ -16,11 +16,16 @@ import { MAX_DECEL_MPS2 } from './braking.ts';
 import type { Command, Continue, Correction, Cross, HoldShort, HoldShortTarget, Instruction, Taxi } from './commands.ts';
 import { resolveRoute, type RouteAmbiguous, type RoutePath, type RouteStart, type RouteUnable } from './route.ts';
 import { copyCrossings, nextStop, nodeAt, stopsAhead } from './stops.ts';
-import { requestCrossing } from './tower.ts';
+import { requestCrossing, setExitPriorities } from './tower.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { emit, type Aircraft, type Clearance, type CrossingClearance, type Sim } from './world.ts';
 
 export function applyCommand(sim: Sim, command: Command): void {
+  if (command.type === 'exit-priorities') {
+    // To tower, about no aircraft (P.19).
+    setExitPriorities(sim, command.runwayEnd, command.exits);
+    return;
+  }
   if (command.callsign === null) {
     emit(sim, { tick: sim.world.tick, type: 'say-again-callsign', callsign: null });
     return;

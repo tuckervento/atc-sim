@@ -1,15 +1,15 @@
 # STATUS
 
-_Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
+_Last updated: 2026-11-23 (P.19 done; P.13, Q's playtest, carries on)_
 
 ## Snapshot
 
-12 of 13 tasks done: P.1–P.12.
-- P.7 is done: a selected arrival's ramp entrances are drawn, filled where it has a gate and
-  hollow where not, and its card warns "no gate free at T right now".
-- Also fixed, at Q's ask: the card no longer repeats the runway it's on.
-- `npm test` 868 of 868; the soak 10 of 10.
-- Left: **P.13, Q's playtest**.
+17 of 19 tasks done: P.1–P.12, P.14, P.16–P.19. P.15 was replaced (by P.18 and P.19).
+- P.19 is done. `tower exits 31R U2 C5` sets tower's exit priorities for an end: tower takes the
+  first listed exit that's usable and clear. `tower exits 31R` clears it. The side panel shows the
+  list.
+- `npm test` 894 of 894; the soak 10 of 10.
+- Left: **P.13, Q's playtest**, under way.
 
 ## Completed
 
@@ -325,10 +325,54 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
     - The replay script and next steps are in `investigations/rollout-model.md`, and the item is
       in BACKLOG.md.
 
+- [x] P.19 — Tower's exit priorities, set by the player — done 2026-11-23 (me, inline on main) —
+  verified:
+  - **The command:** `tower exits 31R U2 U3 C5` sets the list; `tower exits 31R` clears it.
+    - It's a new `Command`, `exit-priorities`, parsed in `terse.ts`.
+    - It's kept in `TowerState.exitPriorities` and set by `setExitPriorities` (tower.ts).
+    - It's logged as `Tower exits 31R: U2 C5` / `… cleared` / `… unable: <reason>`.
+    - It's shown in the side panel as `Tower exits · 31R: U2 C5`.
+  - **The pick:** in `decideLanding`, the first listed name with a plan in `clear` (usable ≤ 3.5
+    m/s², way out clear), else today's pick.
+  - **Tests, each red first** (by its missing code, or by breaking the code on purpose, then
+    reverting):
+    - `terse.test.ts`, 4: set, clear, case and `#`, the errors. Red: "expected callsign … got
+      'tower'".
+    - `tower.test.ts`, 5:
+      - U2 listed: seeds 1–5 all commit to `x31R-U2`. Red: `x31R-D1`.
+      - U2's way out occupied (DAL9 on U, off the runway): `U2 C5` takes C5; `U2` alone takes
+        the unlisted pick. Red with `leadOffClear` ignored (took U2), and with only the first name
+        used (took W).
+      - set then cleared: the same `stateHash` as never set, seeds 1–5. Red with clearing keeping
+        an empty entry.
+      - the random draw is still made with a list: the same RNG state at commit, seeds 1–3. Red
+        with the draw made only when there's no list.
+      - the refusals and their exact reasons: unknown name, unnamed exit, MB (not configured), a
+        name twice, 4L (not landing), TEST east's 9 (departures only); set and replace order. Red
+        with the unknown-name check disabled.
+    - `event-log.test.ts`, 1: the three lines. Red: no lines.
+    - `card.test.ts`, 1: `exitPrioritiesText`. Red: "not a function".
+  - **Checks:**
+    - `npm run typecheck` exit 0
+    - **`npm test` 894 of 894** (100 files, run alone)
+    - **`npm run test:soak` 10 of 10, exit 0** (542 s, run alone)
+    - No existing test's body edited: two import lines gained a name.
+  - **In Chrome** (KJFK seed 5, 4×):
+    - `tower exits 31R U2 C5` at 4:26. The panel shows `Tower exits · 31R: U2 C5`, and so does the
+      log.
+    - ANA7953 cleared 31R at **U2** (6:05). WJA7466 cleared at **C5** (16:44), because ANA7953
+      was still on U2's way out. Its card: "on U, south of U1 · no instructions", left there by
+      me.
+    - 31L (no list) took MC and MD.
+    - `ANA7953 tower exits 31R` (the pre-filled callsign) was refused with the new message, and
+      nothing changed.
+    - `tower exits 31R` cleared it, and the panel line hid. No console errors but the absent
+      voice server.
+
 ## In Progress
 
-- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.17 (done) and P.18–P.19
-  (next).
+- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.19: all done, except P.15,
+  which was replaced.
 
 ## Blocked
 
@@ -488,7 +532,31 @@ _Last updated: 2026-11-23 (P.7 done, and the card's runway wording; P.13 next)_
   - **A "tick-ahead" fix was tried and reverted.** It was aimed at the 3.5 braking, but that came
     from the stopping reserve, not the braking curve.
 
+- **P.19** (decisions PLAN left open; my calls, in the approved plan):
+  - **Unnamed exits can't be listed** (31R's four, e.g. `x31R-U1787`). The player has no name
+    for them. Tower still uses them in its own pick.
+  - **A name covers every configured exit of that end with that taxiway name, nearer first**
+    (31R's D: D1, then D2).
+  - **Typed only.** `readTerse` already refuses a non-transmission, so voice can't set it.
+  - **Tower's random draw is always made**, so setting a list doesn't shift the session's later
+    draws. With no list the pick is today's, draw for draw.
+  - **Listed exits skip the 1.2 m/s² "too slow" floor.** Far exits are the point. A slow far
+    exit can push the next arrival around: that's the player's call (Q's hazard rule).
+  - **Checked when set, against the configuration.** It refuses a name with no configured exit
+    there (31L's MB isn't in `31s`), a name twice (not in the plan; added), and an end not landing
+    arrivals.
+  - **"A listed unusable exit is skipped" has no scenario test.** No configured named exit at
+    KJFK (31s, A320 and A388) or TEST (west 27) has `planExit` null on an empty field, and TEST
+    east's 18 can't take arrivals at all. Such an exit is dropped from `clear` exactly as an
+    occupied one is, which is tested. A `__fixtures__` override with a too-near exit could pin
+    it, if Q wants.
+  - **One of my test setups was wrong first.** I parked the blocker at U2's first node, and its
+    body lay on 31R, so tower sent JBU1 around ("DAL9 on the runway"). Reported to Q, then moved
+    the blocker onto U, and the test asserts it's off every runway.
+  - **Console slip:** the console pre-fills the selected callsign, so `DAL4 tower exits …` gets
+    its own error, "'tower exits' starts the line, without a callsign".
+
 ## Next Up
 
-- **P.19 — tower's exit priorities, set by the player** (`tower exits 31R U2 U3 …`). P.18 is done.
-  Then P.13, Q's playtest, carries on.
+- **P.13, Q's playtest**, carries on: every task in PLAN is done or replaced. P.18 and P.19
+  (rollout, exit priorities) are new to play.
