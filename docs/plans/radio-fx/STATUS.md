@@ -1,9 +1,16 @@
 # STATUS
 
-_Last updated: 2026-12-05 (R.3 done)_
+_Last updated: 2026-12-05 (R.5 done; plan complete)_
 
 ## Snapshot
 
+**5 of 5 tasks done. The plan is complete.** Order: R.1, R.2, R.4, R.3, R.5 (Q's choice).
+- **The radio sound is on by default** (Q, 2026-12-05: "good to go, let's make radio the
+  default"). `?radiofx=off` turns it off. The PRD records the change.
+- The branch merges into local main cleanly: main is 0 ahead, so it's a fast-forward, and
+  `merge-tree` is clean. Merging is Q's call; this plan stops here.
+
+Earlier snapshot, kept for the record:
 4 of 5 tasks done: R.1, R.2, R.4, R.3 (in that order, Q's choice).
 - **R.3 is a go.** Q, 2026-12-05: "yeah it's a go, this is a great start and the engine will
   support what we need". Q's tuned settings are now `RADIO_FX_DEFAULT`:
@@ -190,6 +197,28 @@ _Last updated: 2026-12-05 (R.3 done)_
     No console errors.
   - **Tests:** `npm run typecheck` exit 0; `npm test` 939 of 939. No test pinned the old
     values, and every new value is within its slider's range (`controls.test.ts`).
+- [x] R.5 — Q plays both and picks the default — done 2026-12-05 — verified:
+  - **Decision, quoted:** "good to go, let's make radio the default" (Q, 2026-12-05).
+  - **Default:** `parseRadioFxParam` returns `on` for an absent or empty `?radiofx`; `off` is
+    explicit.
+    - The `params.test.ts` default case was changed first and was red (`radioFx: 'off'`
+      received, `'on'` expected), then green: 6 of 6.
+    - The `main.ts` comment was updated to match. No other "off by default" wording remains
+      (grep).
+  - **PRD:**
+    - §6.2's "No radio effects. **[Q]**" now describes the light radio sound, "**[Q]**
+      (revised 2026-12-05 from "no radio effects" …)", in the PRD's existing "revised" style.
+    - The decisions row reads "Professional voices, real cadence, a light radio sound (revised
+      2026-12-05 from no radio effects)".
+    - The Phase 2 plan's historical non-goal is left as it was.
+  - **`npm run typecheck` exit 0; `npm test` 939 of 939 (105 files); build ok,** with no
+    `radiofx` in `dist/`.
+  - **Merge check** (`git merge-tree --write-tree main radio-fx`; no checkout touched):
+    - exit 0, no conflicts
+    - main 0 ahead, radio-fx 5 ahead
+    - the merge changes 21 files, all listed in Context or the approved deviations (`main.ts`)
+    - nothing in `src/voice/`, `src/server/`, `src/sim/`
+  - Committed as 9ab4e1d.
 
 ## In Progress
 
@@ -302,12 +331,15 @@ _Last updated: 2026-12-05 (R.3 done)_
 - **Rob reads quietest** at these settings, 1–2 dB under the others' RMS on lines 05, 06 and
   31. Within Q's tuning; noted for R.5's listen.
 
+- **Merge check by `git merge-tree`, not a scratch checkout (R.5; PLAN said `git merge
+  --no-commit --no-ff` in a scratch checkout, then abort).** The result is the same (conflicts
+  or not, and which files change), with no checkout to create, abort or clean up.
+- **The default flipped without an in-game check of the absent-param case.** The parser test
+  covers it, and `main.ts` passes the result straight to `startVoice`, which R.4 verified in
+  the browser with an explicit `?radiofx=on`. Running it again would have spent keys to
+  re-prove the same path.
+
 ## Next Up
 
-- R.5 — Q plays both and picks the default.
-  - Play: `npm run voice-server` in the main checkout. `npm run dev -- --port 5173` here (only
-    5173 can reach the voice server). Then `/?airport=KJFK&radiofx=on` and `…&radiofx=off`.
-  - Then:
-    - set `parseRadioFxParam`'s absent-param default per Q
-    - update PRD §6.2 "No radio effects" and its decisions-table row, with the date
-    - run the merge check against local main
+- None: **PLAN.md is complete.** Merging `radio-fx` into main (a fast-forward today) is Q's
+  call and outside this plan.
