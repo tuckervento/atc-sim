@@ -35,9 +35,9 @@ describe('parseInterpParam (2.10: try the json and terse interpreters)', () => {
 });
 
 describe('parseRadioFxParam (radio-fx R.4: the radio chain, on or off)', () => {
-  it('gives off when absent or empty, until Q picks a default (R.5), and the state named', () => {
-    expect(parseRadioFxParam('')).toEqual({ ok: true, radioFx: 'off' });
-    expect(parseRadioFxParam('?seed=5&radiofx=')).toEqual({ ok: true, radioFx: 'off' });
+  it('gives on, the default since Q played both (R.5), when absent or empty, and the state named', () => {
+    expect(parseRadioFxParam('')).toEqual({ ok: true, radioFx: 'on' });
+    expect(parseRadioFxParam('?seed=5&radiofx=')).toEqual({ ok: true, radioFx: 'on' });
     expect(parseRadioFxParam('?radiofx=on')).toEqual({ ok: true, radioFx: 'on' });
     expect(parseRadioFxParam('?seed=5&radiofx=off')).toEqual({ ok: true, radioFx: 'off' });
   });

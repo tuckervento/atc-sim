@@ -57,7 +57,7 @@ async function start(): Promise<void> {
       showError(interp.message, []);
       return;
     }
-    // Dev only (radio-fx R.4): the radio chain on the radio's lines; off unless ?radiofx=on.
+    // Dev only (radio-fx R.4): the radio chain on the radio's lines; on unless ?radiofx=off (Q, R.5).
     const radioFx = parseRadioFxParam(window.location.search);
     if (!radioFx.ok) {
       showError(radioFx.message, []);

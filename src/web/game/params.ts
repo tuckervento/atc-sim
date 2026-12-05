@@ -32,10 +32,10 @@ export type RadioFxMode = 'on' | 'off';
 
 export type RadioFxParamResult = { ok: true; radioFx: RadioFxMode } | { ok: false; message: string };
 
-/** `?radiofx=on|off` (dev only). Absent or empty: off, until Q has played both and picked (R.5). */
+/** `?radiofx=on|off` (dev only). Absent or empty: on, which Q chose after playing both (R.5, 2026-12-05). */
 export function parseRadioFxParam(search: string): RadioFxParamResult {
   const raw = new URLSearchParams(search).get('radiofx') ?? '';
-  if (raw === '' || raw === 'off') return { ok: true, radioFx: 'off' };
-  if (raw === 'on') return { ok: true, radioFx: 'on' };
+  if (raw === '' || raw === 'on') return { ok: true, radioFx: 'on' };
+  if (raw === 'off') return { ok: true, radioFx: 'off' };
   return { ok: false, message: `Bad radiofx "${raw}": use on or off, e.g. ?radiofx=on.` };
 }

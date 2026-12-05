@@ -287,7 +287,7 @@ The cheat sheet is generated from the same list of commands the game understands
 
 ### 6.2 Pilot output
 - Professional "pilot" voices at the speed and cadence of a busy frequency. **[Q]**
-- No radio effects. **[Q]**
+- A light radio sound on every line, so voices from different services sound like one frequency: band-limited, compressed and lightly driven, with hiss while keyed, a key click and a squelch tail. Tuned by ear on the radio bench (`/radio-bench.html`, dev build). **[Q]** (revised 2026-12-05 from "no radio effects": the providers sounded like they were in different rooms; `docs/plans/radio-fx/`)
 - Each flight keeps one voice from first call to handoff, and nearby aircraft get voices that are easy to tell apart. **[Proposal]**
 - Pilot lines follow real radio habits: short, with the callsign at the end of a readback ("Kilo, Alpha, hold short three one left, Delta four"). **[Proposal]**
 - **Lots of variety.** **[Q]** for variety; the method is **[Proposal]**.
@@ -536,7 +536,7 @@ Resolved:
 | Delays on departures and arrivals; tower won't launch early; every departure line has a way out, at the next exit taxiway | Q |
 | Pilots don't step on each other; occasional wrong readbacks | Q |
 | Back-to-back transmissions to different aircraft | Q |
-| Professional voices, real cadence, no radio effects | Q |
+| Professional voices, real cadence, a light radio sound (revised 2026-12-05 from no radio effects) | Q |
 | Accents later, but the voice service must support them | Q |
 | Templated pilot wording, with lots of variety | Q |
 | Natural phrasing; interpreter uses game context | Q |
