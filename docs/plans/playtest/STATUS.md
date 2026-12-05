@@ -1,15 +1,16 @@
 # STATUS
 
-_Last updated: 2026-11-23 (P.20 done; P.21 next)_
+_Last updated: 2026-11-23 (P.21 done; P.13, Q's playtest, carries on)_
 
 ## Snapshot
 
-18 of 21 tasks done: P.1–P.12, P.14, P.16–P.20. P.15 was replaced (by P.18 and P.19).
-- P.20 is done. After a refused taxi, `neg via …` corrects that taxi, so its destination stands
-  (`taxi 31L via Q` → unable → `neg via A F Z` goes to 31L). It's kept until the next
-  transmission.
-- `npm test` 901 of 901; the soak 10 of 10.
-- Left: **P.21** (pilots wait out an exchange), and **P.13, Q's playtest**, under way.
+19 of 21 tasks done: P.1–P.12, P.14, P.16–P.21. P.15 was replaced (by P.18 and P.19).
+- P.21 is done. A pilot's own call waits for quiet: 2.5 s after a readback or Q's mic (Q's turn,
+  to correct), and 10 s after another pilot's call Q hasn't answered. Readbacks aren't held.
+- P.20 is done. After a refused taxi, `neg via …` corrects that taxi, so its destination stands.
+- `npm test` 904 of 904; the soak 10 of 10.
+- Left: **P.13, Q's playtest**, under way. P.21 hasn't been heard in the browser: the voice server
+  wasn't running, and starting it spends Q's keys.
 
 ## Completed
 
@@ -405,10 +406,60 @@ _Last updated: 2026-11-23 (P.20 done; P.21 next)_
       draws the route down Z to 31L.
   - `docs/terse-syntax.md`, "Corrections": a paragraph "After a refused taxi".
 
+- [x] P.21 — Pilots don't call while an exchange is going on — done 2026-11-23 (me, inline on
+  main) — verified:
+  - **The change** (`src/voice/radio.ts`):
+    - `TURN_HOLD_MS = 2_500` and `ANSWER_HOLD_MS = 10_000`.
+    - In `pump()`, a queued pilot call starts:
+      - at `lastLineEnd + ANSWER_HOLD_MS` when the last line to end was a pilot's call and the mic
+        hasn't come up since
+      - otherwise at `max(lastLineEnd, lastMicUp) + TURN_HOLD_MS`
+    - Readbacks (reply slots) and a line cut by pause keep `LINE_GAP_MS` / `MIC_GAP_MS`.
+    - The headers of `radio.ts` and `voice.ts` say so.
+    - **Q's revision, after review:** 10 s everywhere at first. Q: "the pause after a completed
+      exchange should be shorter (i.e. when it's allowing me to make corrections), 2-3 seconds".
+      So it was split: the turn hold is 2.5 s, and the answer hold stays 10 s.
+  - **New tests**, `radio.test.ts`, "Radio: pilots wait out an exchange (P.21)", 3:
+    - a call queued during a readback waits `TURN_HOLD_MS` after it ends. Red before: it aired at
+      +0.5 s; red with the answer hold used for all.
+    - keying up 1 s after a readback (a transmission with no answer) holds it `TURN_HOLD_MS` from
+      the release. Red with the mic ignored.
+    - a call on a quiet frequency plays at once. Red with a hold from "now".
+  - **Covered by existing tests, checked by mutation, not duplicated:**
+    - a call holding the next call `ANSWER_HOLD_MS`: the renamed first test, the pause test and
+      the P.16 test. Red with the turn hold used for all.
+    - after a call the player keyed up over, only the turn hold: the mid-line test. Red without
+      the "keyed up since" check.
+    - readbacks and a cut line not held: with every clip treated as a call, 4 tests fail
+  - **Existing tests changed (Q's OK, in the approved plan).** Only the time a *call* is expected,
+    or the clock advanced further:
+    - `radio.test.ts`:
+      - "plays one line at a time…": renamed "…a pilot's call waits ANSWER_HOLD_MS after
+        another's (P.21…)"
+      - "puts the addressed pilot's readback ahead…"
+      - "lets a pilot mid-line play through…": renamed "…the next call waits TURN_HOLD_MS after
+        release (P.21)"
+      - "stops audio at once on pause…"
+      - "doesn't hold the frequency for a transmission with no answer": none() now comes after
+        the hold, so it still shows that only the slot held the call
+      - "drops a speaker's queued calls (P.16)"
+    - `transmit.test.ts`: "drops a tap and a hold the page lost focus during…": the call airs at
+      release + `TURN_HOLD_MS`, not + `MIC_GAP_MS`. Renamed "…pilots' calls wait only out the
+      exchange (P.21)".
+  - **Checks:**
+    - `npm run typecheck` exit 0
+    - **`npm test` 904 of 904** (100 files, run alone)
+    - **`npm run test:soak` 10 of 10, exit 0** (621 s, run alone, on the first 10 s version). Not
+      rerun for the split: the soak never builds a `Radio` (it's built only in `voice-setup.ts`
+      and three test files).
+    - After the split: typecheck exit 0, **`npm test` 904 of 904**.
+  - **Not checked in the browser.** The voice server was down. Without it the game runs "Voice
+    off" with no radio at all, and starting it spends Q's keys. Hearing it is Q's, in play.
+
 ## In Progress
 
-- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.21. P.14 and P.16–P.20 are
-  done; P.15 was replaced; P.21 is left.
+- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.21: all done, except P.15,
+  which was replaced.
 
 ## Blocked
 
@@ -608,9 +659,24 @@ _Last updated: 2026-11-23 (P.20 done; P.21 next)_
   - **Also cleared at the hand to ramp** (`ramp.ts`), beside line-up. The plan named only
     line-up; both reset the clearance there.
 
+- **P.21** (PLAN's open points, settled in the approved plan):
+  - **Two holds (Q's revision):**
+    - 2.5 s after a readback or the mic: Q's turn, to correct. Q said 2–3 s; I took the middle.
+    - 10 s after a pilot's call Q hasn't keyed up over since: time to answer it.
+  - **Which calls want an answer:** all of them. Every pilot call asks for something (check-in,
+    clear of runway, holding short, still holding short).
+  - **Tower's calls:** none are on the radio (P.12).
+  - **Talking to another aircraft doesn't end the window:** it's activity, so it holds calls too.
+    In a busy session, waiting calls get in only after 10 s of quiet. That's to check in play;
+    P.16 still drops a pilot's queued calls when Q calls them.
+  - **Real time:** the holds are real time, as all radio timing is (×4 in game time at 4×). After
+    resume, calls wait the hold that applied to the last line before the pause.
+  - **The event log** shows each call at once. Only the audio waits.
+  - **Planned new tests 3 and 4 weren't added as new tests.** Existing tests already pin them
+    exactly, and mutations show they fail without the rule.
+
 ## Next Up
 
-- **P.21, pilots don't call while an exchange is going on** (Q's P.13 radio note, 2026-11-23).
-  The plan must settle its open points: which calls want an answer, whether tower's calls wait
-  too, and whether talking to another aircraft ends the window.
-- **P.13, Q's playtest**, carries on. P.18–P.20 are new to play.
+- **P.13, Q's playtest**, carries on: every task in PLAN is done or replaced. P.18–P.21 are new to
+  play. P.21 hasn't been heard yet: listen for pilots holding off 2.5 s after a readback, and 10 s
+  after another's unanswered call.

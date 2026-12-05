@@ -5,7 +5,7 @@ import { addAircraft, drainEvents } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { terseStaticPrompt, staticPrompt } from '../../voice/prompt.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
-import { MIC_GAP_MS, Radio, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
+import { MIC_GAP_MS, Radio, TURN_HOLD_MS, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
 import type { TransmissionRow } from '../../voice/session-log.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
@@ -178,7 +178,7 @@ describe('the player speaks', () => {
     ]);
   });
 
-  it("drops a tap and a hold the page lost focus during: no reply slot, so pilots' calls aren't held", () => {
+  it("drops a tap and a hold the page lost focus during: no reply slot, so pilots' calls wait only out the exchange (P.21)", () => {
     const v = setup();
     v.transmit(0, 200);
     v.clock.advanceTo(500);
@@ -189,7 +189,7 @@ describe('the player speaks', () => {
     expect(v.server.turns.map((t) => t.cancelled)).toEqual([true, true]);
     expect(v.server.asked).toEqual([]);
     v.radio.say({ speaker: 'pilot', callsign: 'DAL4', text: 'Ground, Delta four, test.' }, voiceNamed('Gary'));
-    v.clock.advanceTo(1500 + MIC_GAP_MS);
+    v.clock.advanceTo(1500 + TURN_HOLD_MS);
     expect(v.sink.started.map((s) => s.clip.line.text)).toEqual(['Ground, Delta four, test.']);
     expect(v.rows).toEqual([]);
   });

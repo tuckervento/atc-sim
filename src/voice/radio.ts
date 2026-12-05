@@ -6,6 +6,9 @@
 // The rules:
 // - One speaker at a time. A line starts only when nothing is playing, the player's mic is up,
 //   the last line ended LINE_GAP_MS ago and the mic was released MIC_GAP_MS ago.
+// - Pilots wait out an exchange (P.21): a pilot's own call waits for quiet. After a readback or the
+//   mic's release, TURN_HOLD_MS: the controller's turn, to correct or go on. After another pilot's
+//   call the controller hasn't answered, ANSWER_HOLD_MS. Readbacks, and a line cut by pause, aren't held.
 // - The addressed pilot's readback goes ahead of new calls. Each transmission opens a reply slot
 //   (expectReply); while the oldest slot is still waiting for its answer, nothing else plays.
 // - Back-to-back transmissions: the mic is never refused (keyDown always works), each
@@ -32,6 +35,17 @@ export const LINE_GAP_MS = 500;
  * back-to-back transmission, and hidden behind the interpreter's ~1.6 s when there's a readback.
  */
 export const MIC_GAP_MS = 700;
+/**
+ * Pilots don't step into an exchange (playtest P.21). Q: "they won't call me until i've finished
+ * an exchange with another aircraft". Readbacks aren't held; a pilot's own call waits:
+ * - TURN_HOLD_MS after a readback ends or the mic comes up: the controller's turn, to correct it
+ *   or go on. Q: "the pause after a completed exchange should be shorter (i.e. when it's allowing
+ *   me to make corrections), 2-3 seconds".
+ * - ANSWER_HOLD_MS after another pilot's call ends, if the controller hasn't keyed up since: time
+ *   to answer it. Q: "holding for long time (10s)".
+ */
+export const TURN_HOLD_MS = 2_500;
+export const ANSWER_HOLD_MS = 10_000;
 
 export type TimerId = unknown;
 
@@ -91,6 +105,10 @@ export class Radio {
   private paused = false;
   private micDown = false;
   private lastLineEnd = Number.NEGATIVE_INFINITY;
+  /** Pilots' own calls (from `say`), as opposed to readbacks. */
+  private readonly callClips = new WeakSet<Clip>();
+  /** The line that ended last was a pilot's own call (P.21: the controller's answer is due). */
+  private lastEndedWasCall = false;
   private lastMicUp = Number.NEGATIVE_INFINITY;
   private timer: TimerId | null = null;
 
@@ -105,7 +123,9 @@ export class Radio {
 
   /** A pilot's or tower's own call: first in, first out, behind any reply. */
   say(line: RadioLine, voice: VoiceSpec): void {
-    this.calls.push(this.clip(line, voice));
+    const clip = this.clip(line, voice);
+    this.callClips.add(clip);
+    this.calls.push(clip);
     this.pump();
   }
 
@@ -213,7 +233,13 @@ export class Radio {
     const clip = this.next();
     if (clip === null) return;
     const now = this.clock.now();
-    const readyAt = Math.max(this.lastLineEnd + LINE_GAP_MS, this.lastMicUp + MIC_GAP_MS);
+    // A pilot's own call waits out the exchange (P.21); a readback, or a line cut by pause, doesn't.
+    const isCall = clip !== this.cut && this.calls[0] === clip;
+    const readyAt = isCall
+      ? this.lastEndedWasCall && this.lastLineEnd > this.lastMicUp
+        ? this.lastLineEnd + ANSWER_HOLD_MS
+        : Math.max(this.lastLineEnd, this.lastMicUp) + TURN_HOLD_MS
+      : Math.max(this.lastLineEnd + LINE_GAP_MS, this.lastMicUp + MIC_GAP_MS);
     this.clearTimer();
     if (now < readyAt) {
       this.timer = this.clock.setTimer(() => {
@@ -232,6 +258,7 @@ export class Radio {
     if (this.playing !== clip) return; // stopped by pause: it plays again on resume
     this.playing = null;
     this.lastLineEnd = this.clock.now();
+    this.lastEndedWasCall = this.callClips.has(clip);
     this.emit('end', clip);
     this.sink.release(clip.id);
     this.pump();

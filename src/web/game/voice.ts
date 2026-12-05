@@ -2,9 +2,11 @@
 // in each flight's voice (voice-assign.ts), on the one frequency (radio.ts). No DOM and no network:
 // the radio's sink is where the audio goes (voice-setup.ts in the browser, a fake in tests).
 //
-// - Calls: a frame's events that eventLine gives a line for go on the air as they come: pilots'
-//   check-ins, clear-of-runway and holding-short calls. Tower never speaks: its crossing answers
-//   are text in the event log only (P.12).
+// - Calls: a frame's events that eventLine gives a line for go on the air in turn: pilots'
+//   check-ins, clear-of-runway and holding-short calls. Each waits for quiet on the frequency:
+//   2.5 s after a readback or the mic, 10 s after an unanswered call (radio.ts, P.21). The event
+//   log shows it at once. Tower never speaks: its crossing answers are text in the event log only
+//   (P.12).
 // - Answers: a typed command opens one reply, ahead of any call (radio.ts), and drops the addressed
 //   flight's calls still waiting (P.16):
 //   - what applied is read back, followed by any unable or "left or right", as one line

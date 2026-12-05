@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RadioLine } from './lines.ts';
-import { LINE_GAP_MS, MIC_GAP_MS, Radio, type AudioSink, type Clip, type Clock } from './radio.ts';
+import { ANSWER_HOLD_MS, LINE_GAP_MS, MIC_GAP_MS, Radio, TURN_HOLD_MS, type AudioSink, type Clip, type Clock } from './radio.ts';
 import { voiceNamed } from './voices.ts';
 
 /** A clock that moves only when told, running due timers in order. */
@@ -84,16 +84,16 @@ function setup() {
 }
 
 describe('Radio', () => {
-  it('plays one line at a time, the next LINE_GAP_MS after the last ends', () => {
+  it("plays one line at a time; a pilot's call waits ANSWER_HOLD_MS after another's (P.21: the controller's answer)", () => {
     const { clock, sink, radio } = setup();
     radio.say(pilot('DAL4', 'Ground, Delta four, ready to taxi.'), GARY);
     radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready to taxi.'), ROB);
     clock.advanceTo(3000); // the first still plays
     sink.finishAt(clock, 3000);
-    clock.advanceTo(3000 + LINE_GAP_MS - 1);
+    clock.advanceTo(3000 + ANSWER_HOLD_MS - 1);
     expect(sink.plays()).toEqual(['0 play Ground, Delta four, ready to taxi.']);
-    clock.advanceTo(3000 + LINE_GAP_MS);
-    expect(sink.plays()).toEqual(['0 play Ground, Delta four, ready to taxi.', `${3000 + LINE_GAP_MS} play Ground, JetBlue eleven, ready to taxi.`]);
+    clock.advanceTo(3000 + ANSWER_HOLD_MS);
+    expect(sink.plays()).toEqual(['0 play Ground, Delta four, ready to taxi.', `${3000 + ANSWER_HOLD_MS} play Ground, JetBlue eleven, ready to taxi.`]);
   });
 
   it("puts the addressed pilot's readback ahead of calls queued before it and while it's pending", () => {
@@ -111,8 +111,8 @@ describe('Radio', () => {
     expect(sink.plays()).toEqual(['0 play Ground, United one, ready.']);
     reply.answer(pilot('DAL4', 'Hold short Bravo, Delta four.'), ROB);
     sink.finishAt(clock, 7000);
-    sink.finishAt(clock, 9000);
-    clock.advanceTo(9000 + LINE_GAP_MS);
+    sink.finishAt(clock, 7000 + TURN_HOLD_MS + 2000); // after the readback, the controller's turn (P.21)
+    clock.advanceTo(7000 + TURN_HOLD_MS + 2000 + ANSWER_HOLD_MS); // after a call, the controller's answer
     expect(sink.plays().map((l) => l.replace(/^\d+ play /, ''))).toEqual([
       'Ground, United one, ready.',
       'Hold short Bravo, Delta four.',
@@ -144,7 +144,7 @@ describe('Radio', () => {
     expect(sink.plays()).toEqual([`${4000 + MIC_GAP_MS} play Three one left via Alpha, Delta four.`, `${7000 + LINE_GAP_MS} play Monitor tower, JetBlue eleven.`]);
   });
 
-  it("lets a pilot mid-line play through when the player keys up, and answers MIC_GAP_MS after release", () => {
+  it("lets a pilot mid-line play through when the player keys up; the next call waits TURN_HOLD_MS after release (P.21)", () => {
     const { clock, sink, radio } = setup();
     radio.say(pilot('UAL1', 'Ground, United one, clear of three one right at Kilo Echo.'), GARY);
     radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
@@ -153,11 +153,11 @@ describe('Radio', () => {
     sink.finishAt(clock, 2000); // United one plays to its end
     clock.advanceTo(2600);
     radio.keyUp();
-    clock.advanceTo(2600 + MIC_GAP_MS - 1); // 2000 + LINE_GAP_MS has passed, but the mic gap hasn't
+    clock.advanceTo(2600 + TURN_HOLD_MS - 1); // the player keyed up after United's call: no answer hold
     expect(sink.log.filter((l) => / stop /.test(l))).toEqual([]);
     expect(sink.plays()).toHaveLength(1);
-    clock.advanceTo(2600 + MIC_GAP_MS);
-    expect(sink.plays()[1]).toBe(`${2600 + MIC_GAP_MS} play Ground, JetBlue eleven, ready.`);
+    clock.advanceTo(2600 + TURN_HOLD_MS);
+    expect(sink.plays()[1]).toBe(`${2600 + TURN_HOLD_MS} play Ground, JetBlue eleven, ready.`);
   });
 
   it('stops audio at once on pause, starts nothing until resume, then replays the cut line from its start (pinned)', () => {
@@ -177,8 +177,8 @@ describe('Radio', () => {
     expect(sink.plays()).toHaveLength(2);
     clock.advanceTo(60_000 + LINE_GAP_MS);
     sink.finishAt(clock, 63_000);
-    clock.advanceTo(63_000 + LINE_GAP_MS);
-    expect(sink.plays().slice(2)).toEqual([`${60_000 + LINE_GAP_MS} play Three one left via Alpha, Delta four.`, `${63_000 + LINE_GAP_MS} play Ground, JetBlue eleven, ready.`]);
+    clock.advanceTo(63_000 + ANSWER_HOLD_MS);
+    expect(sink.plays().slice(2)).toEqual([`${60_000 + LINE_GAP_MS} play Three one left via Alpha, Delta four.`, `${63_000 + ANSWER_HOLD_MS} play Ground, JetBlue eleven, ready.`]);
     expect(events.slice(0, 4)).toEqual([
       '0 start Three one left via Alpha, Delta four.',
       '1200 cut Three one left via Alpha, Delta four.',
@@ -194,10 +194,10 @@ describe('Radio', () => {
     radio.keyUp();
     const silent = radio.expectReply(); // to a callsign not on frequency
     radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
-    clock.advanceTo(5000);
+    clock.advanceTo(1000 + TURN_HOLD_MS + 4000); // past the turn hold (P.21): only the slot holds it
     expect(sink.plays()).toEqual([]);
     silent.none();
-    expect(sink.plays()).toEqual(['5000 play Ground, JetBlue eleven, ready.']);
+    expect(sink.plays()).toEqual([`${1000 + TURN_HOLD_MS + 4000} play Ground, JetBlue eleven, ready.`]);
     expect(() => silent.none()).toThrow('a reply was given twice');
   });
 
@@ -225,10 +225,10 @@ describe('Radio', () => {
     radio.say(pilot('DAL4', 'Ground, Delta four, clear.'), GARY);
     radio.dropQueued('DAL4');
     sink.finishAt(clock, 2000);
-    clock.advanceTo(2000 + LINE_GAP_MS);
-    sink.finishAt(clock, 4500);
+    clock.advanceTo(2000 + ANSWER_HOLD_MS);
+    sink.finishAt(clock, 2000 + ANSWER_HOLD_MS + 2500);
     clock.advanceTo(60000);
-    expect(sink.plays()).toEqual(['0 play Ground, United one, ready.', `${2000 + LINE_GAP_MS} play Ground, JetBlue eleven, ready.`]);
+    expect(sink.plays()).toEqual(['0 play Ground, United one, ready.', `${2000 + ANSWER_HOLD_MS} play Ground, JetBlue eleven, ready.`]);
     expect(sink.log.filter((l) => / release /.test(l))).toEqual(
       expect.arrayContaining(['0 release Ground, Delta four, holding short.', '0 release Ground, Delta four, clear.']),
     );
@@ -243,5 +243,43 @@ describe('Radio', () => {
     sink.finishAt(clock, 2000);
     clock.advanceTo(60000);
     expect(sink.plays()).toEqual(['0 play Ground, Delta four, holding short.']);
+  });
+});
+
+describe('Radio: pilots wait out an exchange (P.21)', () => {
+  it("holds a call queued during a readback until TURN_HOLD_MS after the readback ends: the controller's turn", () => {
+    const { clock, sink, radio } = setup();
+    radio.expectReply().answer(pilot('DAL4', 'Three one left via Alpha, Delta four.'), GARY); // plays at 0
+    radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
+    sink.finishAt(clock, 3000);
+    clock.advanceTo(3000 + TURN_HOLD_MS - 1);
+    expect(sink.plays()).toEqual(['0 play Three one left via Alpha, Delta four.']);
+    clock.advanceTo(3000 + TURN_HOLD_MS);
+    expect(sink.plays()[1]).toBe(`${3000 + TURN_HOLD_MS} play Ground, JetBlue eleven, ready.`);
+  });
+
+  it('keeps holding it while the player keys up within TURN_HOLD_MS: the exchange goes on', () => {
+    const { clock, sink, radio } = setup();
+    radio.expectReply().answer(pilot('DAL4', 'Three one left via Alpha, Delta four.'), GARY); // plays at 0
+    radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
+    sink.finishAt(clock, 3000);
+    clock.advanceTo(4000);
+    radio.keyDown(); // the player's turn, 1 s after the readback
+    clock.advanceTo(5000);
+    radio.keyUp();
+    radio.expectReply().none(); // to a flight not on frequency: no answer, but the frequency was busy
+    clock.advanceTo(5000 + TURN_HOLD_MS - 1);
+    expect(sink.plays()).toEqual(['0 play Three one left via Alpha, Delta four.']);
+    clock.advanceTo(5000 + TURN_HOLD_MS);
+    expect(sink.plays()[1]).toBe(`${5000 + TURN_HOLD_MS} play Ground, JetBlue eleven, ready.`);
+  });
+
+  it('plays a call at once on a frequency quiet for ANSWER_HOLD_MS', () => {
+    const { clock, sink, radio } = setup();
+    radio.expectReply().answer(pilot('DAL4', 'Three one left via Alpha, Delta four.'), GARY); // plays at 0
+    sink.finishAt(clock, 3000);
+    clock.advanceTo(20_000);
+    radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
+    expect(sink.plays()[1]).toBe('20000 play Ground, JetBlue eleven, ready.');
   });
 });
