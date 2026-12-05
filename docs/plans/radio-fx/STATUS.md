@@ -1,16 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-05 (R.1 done)_
+_Last updated: 2026-12-05 (R.2 done)_
 
 ## Snapshot
 
-1 of 5 tasks done: R.1.
-- R.1, the chain (`src/web/game/radio-fx.ts`), is built and tested on a fake context. Nothing
-  uses it yet, and nobody has heard it: its sound is unverified until R.2's bench and R.3's
-  tuning.
-- `npm test` 915 of 915 (101 files); `npm run typecheck` exit 0.
-- Next: R.2, the bench. It needs Q's go before generating the Rob and Russell clips. R.4 can run
-  in parallel.
+2 of 5 tasks done: R.1, R.2.
+- R.2, the bench, is built: `npm run dev` in this worktree, then `/radio-bench.html`. It has all
+  24 clips (6 voices × lines 05/06/24/31, at in-game speeds).
+- Its first measurement found the provisional chain clipping (+5 dBFS). Q chose to rebalance the
+  defaults (makeup 0 dB, output −6 dB) and to show clipping in red on the bench. With those
+  defaults, all six voices peak at −2.0 to −4.1 dBFS on line 06.
+- `npm test` 929 of 929 (104 files); `npm run typecheck` exit 0.
+- Next: **R.3, Q's tuning session** (go or no-go). R.4 is eligible in parallel.
 
 ## Completed
 
@@ -38,7 +39,8 @@ _Last updated: 2026-12-05 (R.1 done)_
         within [−1, 1], ±1 at the ends, bent
       - refuses a negative drive
     - `update`:
-      - the high-passes reach 400 Hz, compressor ratio 20, output −6 dB
+      - the high-passes reach 400 Hz, compressor ratio 20, output −6 dB (−9 dB since R.2: see
+        Deviations)
       - Gary's trim is removed (unity) and Daniel's is added on his existing stage
       - while keyed, the gate moves to −30 dBFS at `currentTime`
       - the next tail is 2880 samples (60 ms)
@@ -59,6 +61,63 @@ _Last updated: 2026-12-05 (R.1 done)_
     9312407 before any edit. The +11 are the new file's.
   - **`git status`:** only `radio-fx.ts`, `radio-fx.test.ts` and this plan's directory. No
     existing file modified.
+- [x] R.2 — Listening bench, with all six voices' clips — done 2026-12-05 — verified:
+  - **Clips:**
+    - Main checkout's `spikes/voice-loop/samples/` copied into the worktree (gitignored there
+      too; `git check-ignore` confirms).
+    - Rob and Russell generated with
+      `tts-bench.ts --provider elevenlabs --voice <id> --speed 1 --out <scratchpad>/tts-r2`, run
+      from the main checkout.
+      - The dry-run first: 16 requests and 1214 characters each, est. $0.049 each. Then Q's go.
+      - The runs: **0 failures each; spend est. $0.049 each, $0.098 total.**
+    - Lines 05/06/24/31 copied to `samples/elevenlabs/{rob,russell}/NN-x1.wav`. `file` on all 8:
+      PCM, 16-bit, mono, 24000 Hz.
+    - The spike and the game call ElevenLabs identically (`eleven_flash_v2_5`, `pcm_24000`,
+      `voice_settings.speed`), so the clips are what the game plays.
+  - **Unit tests: 14 of 14 pass, each file red first** (module missing):
+    - `src/web/radio-bench/wav.test.ts`, 6:
+      - mono 16-bit samples and rate
+      - a `LIST` chunk before `data`
+      - refuses non-RIFF, stereo, 8-bit, non-PCM
+      - Also checked on three real clips: samples × 2 + 44 equals each file's size.
+    - `clips.test.ts`, 4:
+      - 24 real names map to voices in order
+      - ignored: Sebastian's `-no-accent-field`, Derrick's `-model-sonic-3`, `x1` and `speed/`
+        files, Daniel at the wrong speed, OpenAI, line 02, `.wav.bak`
+      - missing clips named by path
+      - refuses two files for one voice and line
+    - `controls.test.ts`, 4:
+      - a slider for every numeric setting, each default in range
+      - trim slider ranges
+      - `withTrim` adds, replaces, drops at 0/0, never mutates
+  - **Build:** `npm run build` ok; `grep -rl radio-bench dist` empty; no `.wav` in `dist/`.
+  - **Browser** (chrome-devtools, `npm run dev -- --port 5199 --strictPort`, server stopped
+    after):
+    - `atcBench.clips.length` 24, `missing` []. The clips are fetched from
+      `/@fs/…/spikes/voice-loop/samples/…` with HTTP 200, so Vite serves `spikes/` with no
+      config.
+    - Table and sliders: 7 table rows, 35 sliders (17 chain + 3 × 6 trims).
+    - Console: no errors; one expected autoplay warning before the first click.
+    - Dry Gary 06: played 10.0 s, peak 0.93; output 0 one second after the end.
+    - Wet: played 10.0 s, "Last play" filled in, output 0 one second after the end (key-down and
+      gate close).
+    - **Found: the provisional chain clipped, peak 1.779 (+5.0 dBFS).** See Deviations for the
+      measurement and Q's fix.
+    - With Q's defaults: Gary 06 peaks 0.795. "All 06" through the chain:
+      - Sebastian −2.6 peak / −16.1 RMS
+      - Derrick −3.6 / −17.0
+      - Gary −2.0 / −16.5
+      - Daniel −3.4 / −17.0
+      - Rob −2.7 / −17.5
+      - Russell −4.1 / −19.0 (dBFS)
+      - none red
+    - The warning: with makeup at +12 dB, peak 1.258, and Gary's cell turns red with
+      "— CLIPPING".
+    - `setSetting('highPassHz', 450)`: both high-pass nodes read 450, and so do the slider and
+      the JSON. "Copy settings" said "Copied."; Reset put both nodes back to 300.
+    - A full-page screenshot was checked by eye (layout as designed).
+  - **Final:** `npm run typecheck` exit 0; **`npm test` 929 of 929 (104 files)** = 915 + 14;
+    `git status`: the bench files, `radio-fx.ts`, `radio-fx.test.ts`, this STATUS.
 
 ## In Progress
 
@@ -86,11 +145,53 @@ _Last updated: 2026-12-05 (R.1 done)_
   outer samples round to exactly ±1 in Float32 (252 of 1024 steps are flat, measured). Strict
   increase is asked only of the middle half. Q approved this after the first version failed on
   drive 10.
-- **Provisional defaults:** `RADIO_FX_DEFAULT` holds provisional textbook values
-  (300 Hz–3 kHz, +4 dB at 1.8 kHz, −30 dB at 12:1, makeup +12 dB, drive 3, noise −40 dBFS,
-  click −20 dB, a 120 ms tail at −24 dB, output −3 dB). Nobody has heard them. R.3 replaces them.
+- **Provisional defaults:** `RADIO_FX_DEFAULT` holds textbook values (300 Hz–3 kHz, +4 dB at
+  1.8 kHz, −30 dB at 12:1, drive 3, noise −40 dBFS, click −20 dB, a 120 ms tail at −24 dB).
+  Makeup and output were rebalanced in R.2 (below). R.3 replaces them all.
+- **Clips are served by Vite through `import.meta.glob`, not a folder picker (R.2; PLAN R.2 said
+  picker).**
+  - Vite 8.3.8's default `server.fs.allow` is the package root (the repo root), when there are
+    no workspace markers (`searchForWorkspaceRoot` in `node_modules/vite/dist/node/chunks/node.js`).
+    So `spikes/` is servable with no config, as the 200s showed.
+  - Why: no picking a folder on every reload, and the bench can be checked from an automated
+    browser.
+  - When clips are missing, the page lists them in red and says where to get them.
+  - Approved in R.2's plan.
+- **Rob's and Russell's clip folders (R.2):** `tts-bench.ts` names a `--voice` run's folder by the
+  lower-cased voice ID. Their four lines were copied in under `rob/` and `russell/` (the
+  lower-cased name, as `clips.ts` expects). The full 15-line runs stay in the scratchpad only.
+- **The bench keys down when a clip ends (`onended`), not ahead at `at + duration` (R.2; R.2's
+  plan said ahead).** This is how R.4's wrapper will do it in the game. It also lets Stop key
+  down at once without a tail.
+- **The provisional chain clipped; defaults rebalanced (R.2, Q's call, "B + C").**
+  - Bench measurement, Gary 06 through the chain with analysers tapped alongside each stage:
+
+    | Case | Makeup out | Drive out | Post high-pass | Post low-pass | Final |
+    |---|---|---|---|---|---|
+    | Old defaults (makeup +12 dB, output −3 dB) | 2.668 | 1.000 | 2.333 | 2.513 | 1.779 |
+    | Drive 0 | 2.668 | 1.000 | 1.925 | 2.114 | 1.497 |
+    | Makeup 0 | 0.67 | 0.97 | 1.369 | 1.580 | 1.119 |
+
+  - Causes:
+    - (1) The post band overshoots the drive's output by ×1.4–2.5, even unclipped.
+    - (2) A `WaveShaperNode` clamps input beyond ±1, so "drive 0" still hard-clips whatever is
+      pushed past 1.
+    - (3) The compressor's own automatic makeup (the Web Audio spec's) already brings its
+      output to 0.67 despite 26 dB of reduction, before our makeup.
+  - **B (in `radio-fx.ts`):** makeup +12 → 0 dB and output −3 → −6 dB. Comments now say the
+    drive clamps beyond ±1 and the compressor has its own makeup. The `update` test's output
+    value moved −6 → −9 dB, so it still proves a change now that −6 is the default.
+  - **C (bench):** the meter, and a voice's "Last play" line, turn red with "clipping" at or
+    above 0 dBFS. The drive slider reads "Drive (past ±1 hard-clips)".
+  - Not done: a final limiter. Q weighed it. A compressor-limiter has the same built-in
+    makeup, and a hard clamp only reproduces the clipping the speakers already do.
+  - For R.3: with these defaults, line 06's RMS spread is ~3 dB across voices, and Russell is
+    the quietest (−19.0 dBFS RMS against −16.1 for Sebastian). That's a candidate for a trim,
+    which is Q's call.
 
 ## Next Up
 
-- R.2 — Listening bench, with all six voices' clips (needs Q's go before generating the Rob and
-  Russell clips). R.4 is also eligible, in parallel.
+- R.3 — Q tunes on the bench: go or no-go.
+  - Start it: `cd ../atc-sim-radio-fx && npm run dev`, then open `/radio-bench.html`. Spending
+    is nothing: the clips are local.
+  - R.4 (`?radiofx` wiring) is also eligible, in parallel.

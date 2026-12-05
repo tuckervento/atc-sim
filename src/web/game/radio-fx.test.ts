@@ -259,13 +259,13 @@ describe('createRadioFx', () => {
     ctx.currentTime = 1.5;
     gate.events.length = 0;
 
-    fx.update(settings({ highPassHz: 400, compRatio: 20, outputDb: -6, noiseDb: -30, tailMs: 60, trims: { Daniel: { gainDb: 2, eqHz: 1500, eqDb: -3 } } }));
+    fx.update(settings({ highPassHz: 400, compRatio: 20, outputDb: -9, noiseDb: -30, tailMs: 60, trims: { Daniel: { gainDb: 2, eqHz: 1500, eqDb: -3 } } }));
 
     const highPasses = ctx.nodes.filter((n): n is FakeBiquad => n instanceof FakeBiquad && n.type === 'highpass');
     expect(highPasses.map((f) => f.frequency.value)).toEqual([400, 400]);
     expect(ctx.nodes.find((n): n is FakeCompressor => n instanceof FakeCompressor)?.ratio.value).toBe(20);
     const output = ctx.nodes.find((n) => n.outs.includes(ctx.destination)) as FakeGain;
-    expect(output.gain.value).toBeCloseTo(10 ** (-6 / 20), 9);
+    expect(output.gain.value).toBeCloseTo(10 ** (-9 / 20), 9);
     // Gary's trim is gone (unity); Daniel's is new, on the stage he already had.
     expect(gary.gain.value).toBe(1);
     expect((gary.outs[0] as FakeBiquad).gain.value).toBe(0);

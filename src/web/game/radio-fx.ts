@@ -34,8 +34,15 @@ export interface RadioFxSettings {
   compRatio: number;
   compAttackS: number;
   compReleaseS: number;
+  /**
+   * Gain into the drive, on top of the compressor's own automatic makeup (the Web Audio spec
+   * builds one in; measured on the bench, R.2: 26 dB of reduction still left peaks at 0.67).
+   */
   makeupDb: number;
-  /** Soft-clip drive: 0 is clean. */
+  /**
+   * Soft-clip drive: 0 is linear, but only within ±1. A WaveShaperNode maps [-1, 1] and clamps
+   * anything beyond, so a signal pushed past ±1 hard-clips at any drive (bench, R.2).
+   */
   drive: number;
   /** The hiss while keyed, dBFS. */
   noiseDb: number;
@@ -49,6 +56,8 @@ export interface RadioFxSettings {
 
 /**
  * Provisional: common radio-voice starting points, until Q tunes them on the bench (R.3).
+ * Makeup 0 dB and output −6 dB leave headroom: the post band overshoots the drive's output
+ * (×1.4–2.5 measured on the bench, R.2), and +12 dB makeup with −3 dB output peaked at +5 dBFS.
  */
 export const RADIO_FX_DEFAULT: RadioFxSettings = {
   highPassHz: 300,
@@ -61,13 +70,13 @@ export const RADIO_FX_DEFAULT: RadioFxSettings = {
   compRatio: 12,
   compAttackS: 0.003,
   compReleaseS: 0.15,
-  makeupDb: 12,
+  makeupDb: 0,
   drive: 3,
   noiseDb: -40,
   clickDb: -20,
   tailMs: 120,
   tailDb: -24,
-  outputDb: -3,
+  outputDb: -6,
   trims: {},
 };
 

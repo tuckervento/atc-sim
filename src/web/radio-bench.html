@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Radio bench</title>
+    <link rel="icon" href="data:," />
+    <!-- Dev only (radio-fx PLAN, R.2): the build's only input is index.html, so this page and the
+         clips it reads from spikes/ never reach dist/. -->
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0d1117;
+        --panel: #161b22;
+        --text: #d5dde6;
+        --dim: #8b97a6;
+        --edge: #2c3540;
+        --accent: #4aa3ff;
+        --error: #ff7b72;
+      }
+      body {
+        margin: 0;
+        padding: 16px 20px 40px;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      h2 { font-size: 15px; margin: 20px 0 8px; }
+      .dim { color: var(--dim); }
+      .error { color: var(--error); }
+      .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 12px 0; }
+      button {
+        background: var(--panel);
+        color: var(--text);
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        padding: 4px 10px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover { border-color: var(--accent); }
+      button.playing { border-color: var(--accent); color: var(--accent); }
+      table { border-collapse: collapse; }
+      th, td { border-bottom: 1px solid var(--edge); padding: 6px 8px; text-align: left; vertical-align: middle; }
+      th { font-weight: 600; color: var(--dim); }
+      .trim { display: grid; grid-template-columns: 70px 110px 70px; gap: 2px 6px; align-items: center; font-size: 12px; }
+      .sliders { display: grid; grid-template-columns: 170px 260px 90px; gap: 4px 10px; align-items: center; }
+      input[type='range'] { width: 100%; }
+      .meter { height: 10px; width: 260px; background: var(--panel); border: 1px solid var(--edge); position: relative; }
+      .meter > div { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); }
+      pre { background: var(--panel); border: 1px solid var(--edge); padding: 10px; max-width: 640px; overflow: auto; font-size: 12px; }
+      .level { font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./radio-bench/bench.ts"></script>
+  </body>
+</html>
