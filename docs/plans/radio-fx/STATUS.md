@@ -1,10 +1,18 @@
 # STATUS
 
-_Last updated: 2026-12-05 (R.4 done)_
+_Last updated: 2026-12-05 (R.3 done)_
 
 ## Snapshot
 
-3 of 5 tasks done: R.1, R.2, R.4. Q chose to do R.4 before R.3.
+4 of 5 tasks done: R.1, R.2, R.4, R.3 (in that order, Q's choice).
+- **R.3 is a go.** Q, 2026-12-05: "yeah it's a go, this is a great start and the engine will
+  support what we need". Q's tuned settings are now `RADIO_FX_DEFAULT`:
+  - 500 Hz–2 kHz band
+  - compressor −29 dB, knee 8, 12:1, release 0.15 s
+  - hiss −35 dBFS
+  - a cut trim on every voice
+- Left: **R.5**. Q plays the game with `?radiofx=on` and `off` and picks the default. The PRD's
+  "No radio effects" lines are updated then.
 - The game plays the radio's lines through the chain with `?radiofx=on`. The default and
   `?radiofx=off` build none of it.
   - It runs with whatever `RADIO_FX_DEFAULT` holds, so R.3's tuned values drop in with no
@@ -13,8 +21,6 @@ _Last updated: 2026-12-05 (R.4 done)_
     the server allows that origin alone), then `/?airport=KJFK&radiofx=on`.
 - The bench (R.2): `npm run dev` here, then `/radio-bench.html`.
 - `npm test` 939 of 939 (105 files); `npm run typecheck` exit 0.
-- Left: **R.3, Q's tuning session** (go or no-go), then **R.5**, where Q plays both and picks
-  the default.
 
 ## Completed
 
@@ -162,6 +168,28 @@ _Last updated: 2026-12-05 (R.4 done)_
       warm-up.
     - Both servers stopped after (no listeners on 5173 or 8742). The main checkout's
       `git status` is unchanged.
+- [x] R.3 — Q tunes on the bench: go or no-go — done 2026-12-05 — verified:
+  - **Verdict, quoted:** "yeah it's a go, this is a great start and the engine will support
+    what we need" (Q, 2026-12-05).
+  - **The settings:** Q's "Copy settings" JSON, release 0.15 kept (Q: "commit it as is,
+    release 0.15"), is now `RADIO_FX_DEFAULT` in `src/web/game/radio-fx.ts`.
+    `JSON.stringify(RADIO_FX_DEFAULT, null, 2)` from the module **diffs byte-identical** with
+    the pasted JSON.
+  - The bench reloaded with them: the page's settings match the module, with trims on all six
+    voices.
+  - **No clipping:** all 24 clips played through the chain at these settings. Every peak was
+    under 0 dBFS (dBFS, peak range, then RMS spread across voices):
+
+    | Line | Peaks | RMS spread |
+    |---|---|---|
+    | 05 | −2.8 to −3.8 | 2.2 dB |
+    | 06 | −2.6 to −3.3 | 2.2 dB |
+    | 24 | −2.8 to −3.3 | 2.2 dB |
+    | 31 | −2.8 to −3.5 | 2.1 dB |
+
+    No console errors.
+  - **Tests:** `npm run typecheck` exit 0; `npm test` 939 of 939. No test pinned the old
+    values, and every new value is within its slider's range (`controls.test.ts`).
 
 ## In Progress
 
@@ -259,11 +287,27 @@ _Last updated: 2026-12-05 (R.4 done)_
   - The server's logs don't record audio length, so this wasn't settled directly. Worth a
     look in R.5 if Q hears any lag.
 
+- **No reverb in the chain; release kept at 0.15 s (R.3).**
+  - Q asked whether reverb had been added, and would have halved the release if so. There is
+    none: the chain has no delay or convolver node (grep).
+  - Two things can sound reverb-like:
+    - the 120 ms squelch tail at line ends
+    - the compressor's 0.15 s release lifting the TTS audio's own decay between words
+  - Halving the release would lift those tails sooner, likely more room, not less. That's
+    reasoning, not measured.
+  - Q kept 0.15.
+- **Q's settings narrowed the band to 500 Hz–2 kHz and cut every voice** (−3 to −8 dB, between
+  1.1 and 3.3 kHz). Five of those cuts are centred above the 2 kHz low-pass. Flagged to Q, who
+  confirmed by ear ("it's a go").
+- **Rob reads quietest** at these settings, 1–2 dB under the others' RMS on lines 05, 06 and
+  31. Within Q's tuning; noted for R.5's listen.
+
 ## Next Up
 
-- R.3 — Q tunes on the bench: go or no-go.
-  - Start it: `cd ../atc-sim-radio-fx && npm run dev`, then open `/radio-bench.html`. Spending
-    is nothing: the clips are local.
-  - Then paste the copied settings JSON and the verdict back. On go, they become
-    `RADIO_FX_DEFAULT`.
-  - After that: R.5 (needs R.3 and R.4).
+- R.5 — Q plays both and picks the default.
+  - Play: `npm run voice-server` in the main checkout. `npm run dev -- --port 5173` here (only
+    5173 can reach the voice server). Then `/?airport=KJFK&radiofx=on` and `…&radiofx=off`.
+  - Then:
+    - set `parseRadioFxParam`'s absent-param default per Q
+    - update PRD §6.2 "No radio effects" and its decisions-table row, with the date
+    - run the merge check against local main

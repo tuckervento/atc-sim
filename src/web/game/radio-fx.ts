@@ -55,29 +55,38 @@ export interface RadioFxSettings {
 }
 
 /**
- * Provisional: common radio-voice starting points, until Q tunes them on the bench (R.3).
- * Makeup 0 dB and output −6 dB leave headroom: the post band overshoots the drive's output
+ * Q's settings, tuned by ear on the bench (radio-fx R.3, 2026-12-05): "it's a go, this is a great
+ * start and the engine will support what we need". Retune on the bench (/radio-bench.html) and
+ * paste its "Copy settings" JSON here.
+ * Makeup stays 0 dB and output −6 dB for headroom: the post band overshoots the drive's output
  * (×1.4–2.5 measured on the bench, R.2), and +12 dB makeup with −3 dB output peaked at +5 dBFS.
  */
 export const RADIO_FX_DEFAULT: RadioFxSettings = {
-  highPassHz: 300,
-  lowPassHz: 3000,
+  highPassHz: 500,
+  lowPassHz: 2000,
   presenceHz: 1800,
   presenceDb: 4,
   presenceQ: 1,
-  compThresholdDb: -30,
-  compKneeDb: 6,
+  compThresholdDb: -29,
+  compKneeDb: 8,
   compRatio: 12,
   compAttackS: 0.003,
   compReleaseS: 0.15,
   makeupDb: 0,
   drive: 3,
-  noiseDb: -40,
-  clickDb: -20,
+  noiseDb: -35,
+  clickDb: -19,
   tailMs: 120,
   tailDb: -24,
   outputDb: -6,
-  trims: {},
+  trims: {
+    Derrick: { gainDb: -1, eqHz: 3300, eqDb: -3 },
+    Sebastian: { gainDb: -2, eqHz: 2600, eqDb: -6.5 },
+    Gary: { gainDb: -2.5, eqHz: 2300, eqDb: -8 },
+    Rob: { gainDb: -2, eqHz: 1100, eqDb: -6 },
+    Russell: { gainDb: 0, eqHz: 2750, eqDb: -6 },
+    Daniel: { gainDb: 0, eqHz: 1500, eqDb: -4.5 },
+  },
 };
 
 /** The gate's fade in and out, s: short enough to sound like a key, long enough not to click itself. */
