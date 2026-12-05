@@ -1,17 +1,20 @@
 # STATUS
 
-_Last updated: 2026-12-05 (R.2 done)_
+_Last updated: 2026-12-05 (R.4 done)_
 
 ## Snapshot
 
-2 of 5 tasks done: R.1, R.2.
-- R.2, the bench, is built: `npm run dev` in this worktree, then `/radio-bench.html`. It has all
-  24 clips (6 voices × lines 05/06/24/31, at in-game speeds).
-- Its first measurement found the provisional chain clipping (+5 dBFS). Q chose to rebalance the
-  defaults (makeup 0 dB, output −6 dB) and to show clipping in red on the bench. With those
-  defaults, all six voices peak at −2.0 to −4.1 dBFS on line 06.
-- `npm test` 929 of 929 (104 files); `npm run typecheck` exit 0.
-- Next: **R.3, Q's tuning session** (go or no-go). R.4 is eligible in parallel.
+3 of 5 tasks done: R.1, R.2, R.4. Q chose to do R.4 before R.3.
+- The game plays the radio's lines through the chain with `?radiofx=on`. The default and
+  `?radiofx=off` build none of it.
+  - It runs with whatever `RADIO_FX_DEFAULT` holds, so R.3's tuned values drop in with no
+    other change.
+  - To hear it: `npm run voice-server` in the main checkout, `npm run dev` here (port 5173 only:
+    the server allows that origin alone), then `/?airport=KJFK&radiofx=on`.
+- The bench (R.2): `npm run dev` here, then `/radio-bench.html`.
+- `npm test` 939 of 939 (105 files); `npm run typecheck` exit 0.
+- Left: **R.3, Q's tuning session** (go or no-go), then **R.5**, where Q plays both and picks
+  the default.
 
 ## Completed
 
@@ -118,6 +121,47 @@ _Last updated: 2026-12-05 (R.2 done)_
     - A full-page screenshot was checked by eye (layout as designed).
   - **Final:** `npm run typecheck` exit 0; **`npm test` 929 of 929 (104 files)** = 915 + 14;
     `git status`: the bench files, `radio-fx.ts`, `radio-fx.test.ts`, this STATUS.
+- [x] R.4 — In the game, behind `?radiofx=on|off` (default off) — done 2026-12-05 — verified:
+  - **Unit tests, each red first:**
+    - `params.test.ts`, 2 new ("is not a function" first):
+      - `''` and `?radiofx=` → off; on, off, combined with `seed`
+      - `ON`, `1`, `x` refused with `Bad radiofx "X": use on or off, e.g. ?radiofx=on.`
+    - `radio-audio.test.ts`, 2 new; the 9 existing cases unedited and passing:
+      - each chunk's node connects to `outputFor(clip)`'s node (identity), asked with the clip
+      - without the option, to `ctx.destination`
+      - The first version compared deeply and passed vacuously (`{}` equals `{}`). It was
+        caught by the red run failing on the wrong assertion, and switched to `toBe`. Then it
+        was red at the connection itself.
+    - `radio-fx-sink.test.ts`, 6 (module missing first):
+      - key-up before the inner `play`
+      - on the inner `ended`: `keyDown(t, tail)`, then `ended`, in one call stack
+      - keys up again for the next line
+      - `stop` of the line on the air keys down with no tail and never ends it; it can play
+        again after
+      - `stop`/`release` of another clip doesn't key
+      - releasing the line on the air keys down with no tail first
+      - a second `play` while keyed throws
+  - **`npm run typecheck` exit 0; `npm test` 939 of 939 (105 files)** = 929 + 10.
+  - **Build:** `npm run build` ok. Neither `radiofx` nor the chain's `radio fx:` text appears
+    in `dist/` (voice stays dev-only).
+  - **Browser:**
+    - Setup: the voice server from the main checkout (warm-up $0.0019). The worktree's Vite on
+      **5173**.
+    - `?airport=KJFK&radiofx=on`:
+      - status "Voice on (terse interpreter, radio FX on)."
+      - `atcRadioTrace` had 2 lines in 20 s: Daniel (ElevenLabs) "Ground, JetBlue
+        twenty-five seventy-seven, on Foxtrot." and Derrick (Cartesia) "Ground, All Nippon
+        fifty-three thirty-six heavy, taxiing on Alpha one."
+      - both `cut: null`, so each keyed up and down and the next line keyed up again
+      - no "failed" lines, no console errors or warnings
+    - `?airport=KJFK&radiofx=off`: status "… radio FX off."; the same 2 lines; no failures, no
+      console errors.
+    - `?airport=KJFK&radiofx=bad`: the error page reads `Bad radiofx "bad": use on or off,
+      e.g. ?radiofx=on.`, and no voice session log was written.
+    - Spend per the session logs: $0.0104 a session, about **$0.023** in total with the
+      warm-up.
+    - Both servers stopped after (no listeners on 5173 or 8742). The main checkout's
+      `git status` is unchanged.
 
 ## In Progress
 
@@ -189,9 +233,37 @@ _Last updated: 2026-12-05 (R.2 done)_
     the quietest (−19.0 dBFS RMS against −16.1 for Sebastian). That's a candidate for a trim,
     which is Q's call.
 
+- **R.4 before R.3 (Q, 2026-12-05: "R.4 while R.3 waits").** R.3 needs Q's ears. R.4 didn't
+  depend on it.
+- **`main.ts` edited (R.4; PLAN Context's list of files didn't include it).** `main.ts`'s dev
+  block is where URL params are parsed and refused, as `?interp` is. About 6 lines parse
+  `?radiofx`, show the error, and pass it to `startVoice`. Parsing in `voice-setup.ts` instead
+  would have had no error path. Approved in R.4's plan.
+- **No merge of main before R.4:** local main hadn't moved (`git rev-list --count
+  radio-fx..main` = 0).
+- **`withRadioFx` also keys down when the line on the air is released (R.4; PLAN listed only
+  `stop`).** `release` stops a playing clip without `ended`, so without this the chain would
+  stay keyed and the next line would throw.
+- **The game must run on port 5173 to have voice.** The voice server allows browser origins on
+  5173 only (`DEV_ORIGINS`, `src/server/server.ts:17`). A first try on 5199 was refused at the
+  socket ("Voice off: … the voice server connection failed"). The URL also needs `?airport=`.
+- **Lines ran 0.6–0.9 s longer with FX on than off. Theory, not verified: the TTS output
+  differs from fetch to fetch.**
+  - Same seed, voice and text: Daniel 5.40 s on vs 4.53 s off; Derrick 5.43 s vs 4.81 s.
+  - Each session fetched the lines fresh (`replayed: false`). Phase 0 measured ~10% run-to-run
+    variation for one line.
+  - Against the chain stretching lines:
+    - on the bench (R.2) the same audio ended at 9991 ms dry and 9986 ms wet, using the same
+      `onended` the sink uses
+    - the wrapper passes `ended` on in the same call stack (its unit test)
+  - The server's logs don't record audio length, so this wasn't settled directly. Worth a
+    look in R.5 if Q hears any lag.
+
 ## Next Up
 
 - R.3 — Q tunes on the bench: go or no-go.
   - Start it: `cd ../atc-sim-radio-fx && npm run dev`, then open `/radio-bench.html`. Spending
     is nothing: the clips are local.
-  - R.4 (`?radiofx` wiring) is also eligible, in parallel.
+  - Then paste the copied settings JSON and the verdict back. On go, they become
+    `RADIO_FX_DEFAULT`.
+  - After that: R.5 (needs R.3 and R.4).

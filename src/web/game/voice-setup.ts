@@ -22,8 +22,10 @@ import { MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 import { Radio, type Clock } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
-import type { InterpMode } from './params.ts';
+import type { InterpMode, RadioFxMode } from './params.ts';
 import { webAudioSink, type PcmSource } from './radio-audio.ts';
+import { createRadioFx, RADIO_FX_DEFAULT } from './radio-fx.ts';
+import { withRadioFx } from './radio-fx-sink.ts';
 import type { Session, SessionRadio } from './session.ts';
 import { Transmitter } from './transmit.ts';
 import { createSpeaker, type TraceEntry } from './voice.ts';
@@ -71,7 +73,8 @@ export interface GameVoice {
 
 export type VoiceStart = { on: true; voice: GameVoice } | { on: false; reason: string };
 
-export async function startVoice(airport: Airport, seed: number, interp: InterpMode): Promise<VoiceStart> {
+/** `radioFx` (radio-fx PLAN, R.4): `on` plays the radio's lines through the radio chain (radio-fx.ts); `off` builds none of it. */
+export async function startVoice(airport: Airport, seed: number, interp: InterpMode, radioFx: RadioFxMode): Promise<VoiceStart> {
   let client: VoiceClient;
   const socket = new WebSocket(VOICE_SERVER_URL);
   let timer: number | undefined;
@@ -114,10 +117,13 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
     speaks.push({ clip: clip.id, voice: clip.voice.name, text: clip.line.text });
     client.speak(clip, onPcm, onEnd);
   };
+  const fx = radioFx === 'on' ? createRadioFx(audio, RADIO_FX_DEFAULT) : null;
   const sink = webAudioSink(audio, speak, (clip, error) => problem(`${clip.line.callsign ?? 'Radio'}: the line "${clip.line.text}" failed: ${error}`), {
     onFirstSample: (clip, pageMs) => transmitter?.firstSample(clip, pageMs),
+    ...(fx === null ? {} : { outputFor: (clip) => fx.inputFor(clip.voice.name) }),
   });
-  const radio = new Radio(sink, clock);
+  // The Radio keys the chain through the wrapper; the speaker asks the sink itself what was replayed.
+  const radio = new Radio(fx === null ? sink : withRadioFx(sink, fx, () => audio.currentTime), clock);
   radio.onEvent((e) => console.debug(`radio ${e.type} ${Math.round(e.at)} ms ${e.clip.voice.name}: ${e.clip.line.text}`));
   const speaker = createSpeaker({ airport, seed, radio, replayed: (id) => sink.replayed(id) });
   window.atcRadioTrace = speaker.trace;
@@ -131,7 +137,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
       pause: () => radio.pause(),
       resume: () => radio.resume(),
       onProblem: (listener) => problems.push(listener),
-      status: `Voice on (${interp} interpreter).${audio.state === 'suspended' ? ' Click the page or press a key to start the radio.' : ''}`,
+      status: `Voice on (${interp} interpreter, radio FX ${radioFx}).${audio.state === 'suspended' ? ' Click the page or press a key to start the radio.' : ''}`,
       attach(session, log) {
         const tx = new Transmitter({ session, radio, server: client, interp, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });
         transmitter = tx;

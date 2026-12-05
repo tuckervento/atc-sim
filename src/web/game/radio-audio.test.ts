@@ -256,3 +256,63 @@ describe('webAudioSink', () => {
     });
   });
 });
+
+describe('webAudioSink outputFor (radio-fx R.4)', () => {
+  /** A node that records what it was connected to. */
+  class RecordingNode extends FakeNode {
+    readonly to: unknown[] = [];
+    override connect(...args: unknown[]): void {
+      this.to.push(args[0]);
+    }
+  }
+  class RecordingContext extends FakeContext {
+    override createBufferSource(): RecordingNode {
+      const n = new RecordingNode();
+      this.nodes.push(n);
+      return n;
+    }
+  }
+  const noError = () => {
+    throw new Error('no error expected');
+  };
+  /** Streams `c` in two chunks and plays it, so both chunks' nodes exist. */
+  function playTwoChunks(sink: ReturnType<typeof webAudioSink>, stream: ReturnType<typeof handSource>['stream'], c: Clip): void {
+    sink.load(c);
+    stream(c.id).onPcm(pcm(2400));
+    stream(c.id).onPcm(pcm(2400));
+    stream(c.id).onEnd(null);
+    sink.play(c.id, () => {});
+  }
+
+  it("connects each chunk to outputFor(clip)'s node, asking with the clip", () => {
+    const ctx = new RecordingContext();
+    const { source, stream } = handSource();
+    const out = {} as AudioNode;
+    const asked: Clip[] = [];
+    const sink = webAudioSink(ctx, source, noError, {
+      outputFor: (c) => {
+        asked.push(c);
+        return out;
+      },
+    });
+    playTwoChunks(sink, stream, clip);
+    expect(ctx.nodes).toHaveLength(2);
+    // Identity, not deep equality: `out` and the fake destination are both `{}`.
+    for (const n of ctx.nodes) {
+      expect((n as RecordingNode).to).toHaveLength(1);
+      expect((n as RecordingNode).to[0]).toBe(out);
+    }
+    expect(asked).toEqual([clip, clip]);
+  });
+
+  it('connects each chunk to the destination without outputFor', () => {
+    const ctx = new RecordingContext();
+    const { source, stream } = handSource();
+    playTwoChunks(webAudioSink(ctx, source, noError), stream, clip);
+    expect(ctx.nodes).toHaveLength(2);
+    for (const n of ctx.nodes) {
+      expect((n as RecordingNode).to).toHaveLength(1);
+      expect((n as RecordingNode).to[0]).toBe(ctx.destination);
+    }
+  });
+});

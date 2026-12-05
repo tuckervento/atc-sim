@@ -13,7 +13,7 @@ import { withCallsign } from './game/console.ts';
 import { counterRows, scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseInterpParam, parseSeedParam } from './game/params.ts';
+import { parseInterpParam, parseRadioFxParam, parseSeedParam } from './game/params.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
@@ -57,7 +57,13 @@ async function start(): Promise<void> {
       showError(interp.message, []);
       return;
     }
-    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, seed.seed, interp.interp);
+    // Dev only (radio-fx R.4): the radio chain on the radio's lines; off unless ?radiofx=on.
+    const radioFx = parseRadioFxParam(window.location.search);
+    if (!radioFx.ok) {
+      showError(radioFx.message, []);
+      return;
+    }
+    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, seed.seed, interp.interp, radioFx.radioFx);
   }
   play(airport, seed.seed, voice);
 }

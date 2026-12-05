@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseInterpParam, parseSeedParam } from './params.ts';
+import { parseInterpParam, parseRadioFxParam, parseSeedParam } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -31,5 +31,20 @@ describe('parseInterpParam (2.10: try the json and terse interpreters)', () => {
   it('refuses anything else, saying what to use', () => {
     expect(parseInterpParam('?interp=TERSE')).toEqual({ ok: false, message: 'Bad interp "TERSE": use json or terse, e.g. ?interp=terse.' });
     expect(parseInterpParam('?interp=x')).toEqual({ ok: false, message: 'Bad interp "x": use json or terse, e.g. ?interp=terse.' });
+  });
+});
+
+describe('parseRadioFxParam (radio-fx R.4: the radio chain, on or off)', () => {
+  it('gives off when absent or empty, until Q picks a default (R.5), and the state named', () => {
+    expect(parseRadioFxParam('')).toEqual({ ok: true, radioFx: 'off' });
+    expect(parseRadioFxParam('?seed=5&radiofx=')).toEqual({ ok: true, radioFx: 'off' });
+    expect(parseRadioFxParam('?radiofx=on')).toEqual({ ok: true, radioFx: 'on' });
+    expect(parseRadioFxParam('?seed=5&radiofx=off')).toEqual({ ok: true, radioFx: 'off' });
+  });
+
+  it('refuses anything else, saying what to use', () => {
+    for (const bad of ['ON', '1', 'x']) {
+      expect(parseRadioFxParam(`?radiofx=${bad}`)).toEqual({ ok: false, message: `Bad radiofx "${bad}": use on or off, e.g. ?radiofx=on.` });
+    }
   });
 });

@@ -26,3 +26,16 @@ export function parseInterpParam(search: string): InterpParamResult {
   if (raw === 'json') return { ok: true, interp: 'json' };
   return { ok: false, message: `Bad interp "${raw}": use json or terse, e.g. ?interp=terse.` };
 }
+
+/** Whether the radio's lines play through the radio chain (radio-fx PLAN, R.4). */
+export type RadioFxMode = 'on' | 'off';
+
+export type RadioFxParamResult = { ok: true; radioFx: RadioFxMode } | { ok: false; message: string };
+
+/** `?radiofx=on|off` (dev only). Absent or empty: off, until Q has played both and picked (R.5). */
+export function parseRadioFxParam(search: string): RadioFxParamResult {
+  const raw = new URLSearchParams(search).get('radiofx') ?? '';
+  if (raw === '' || raw === 'off') return { ok: true, radioFx: 'off' };
+  if (raw === 'on') return { ok: true, radioFx: 'on' };
+  return { ok: false, message: `Bad radiofx "${raw}": use on or off, e.g. ?radiofx=on.` };
+}

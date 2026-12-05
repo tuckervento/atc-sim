@@ -115,6 +115,8 @@ function outputPageMs(ctx: AudioContextLike, at: number): number {
 export interface SinkOptions {
   /** A clip's first chunk was scheduled, in each play: its first sample's page time, ms. */
   onFirstSample?(clip: Clip, pageMs: number): void;
+  /** Where a clip's audio goes (radio-fx PLAN, R.4: the radio chain's input for its voice). Default: the context's destination. */
+  outputFor?(clip: Clip): AudioNode;
 }
 
 export interface WebAudioSink extends AudioSink {
@@ -152,7 +154,7 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
       buffer.copyToChannel(samples, 0);
       const node = ctx.createBufferSource();
       node.buffer = buffer;
-      node.connect(ctx.destination);
+      node.connect(options.outputFor?.(e.clip) ?? ctx.destination);
       const at = Math.max(ctx.currentTime, p.nextAt);
       if (p.scheduled === 1) options.onFirstSample?.(e.clip, outputPageMs(ctx, at));
       node.onended = () => {
