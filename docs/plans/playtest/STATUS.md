@@ -1,10 +1,15 @@
 # STATUS
 
-_Last updated: 2026-11-23 (P.21 done; P.13, Q's playtest, carries on)_
+_Last updated: 2026-12-05 (P.13 done: Q accepts the playtest; the plan is complete)_
 
 ## Snapshot
 
-19 of 21 tasks done: P.1–P.12, P.14, P.16–P.21. P.15 was replaced (by P.18 and P.19).
+**20 of 21 tasks done, and P.15 was replaced (by P.18 and P.19): the plan is complete.**
+- **P.13 is done.** Q, 2026-12-05: "the playtest is complete, changes look good and should be
+  accepted". Next is reconciling the drift report (`2026-11-21_DRIFT_REPORT.md`) with the PRD,
+  then a Phase 3 plan.
+
+Earlier snapshot, kept for the record:
 - P.21 is done. A pilot's own call waits for quiet: 2.5 s after a readback or Q's mic (Q's turn,
   to correct), and 10 s after another pilot's call Q hasn't answered. Readbacks aren't held.
 - P.20 is done. After a refused taxi, `neg via …` corrects that taxi, so its destination stands.
@@ -406,6 +411,17 @@ _Last updated: 2026-11-23 (P.21 done; P.13, Q's playtest, carries on)_
       draws the route down Z to 31L.
   - `docs/terse-syntax.md`, "Corrections": a paragraph "After a refused taxi".
 
+- [x] P.13 — Q's playtest — done 2026-12-05 (Q) — verified by Q, in play:
+  - **Q's verdict, 2026-12-05:** "the playtest is complete, changes look good and should be
+    accepted". It's one verdict for all of it: notes 1–8 and P.12, and P.14 and P.16–P.21, which
+    came from the play. Q didn't give per-note verdicts, so none are recorded here.
+  - Note 1's "target time" isn't built: it needs Phase 3's release times (PLAN, Context, "Naming").
+  - New notes from the play became P.14–P.21, all in this plan, so none went to BACKLOG.md.
+    (BACKLOG.md's sim item, the departure that waits out a crossing, came from P.18's sweep, not
+    from play.)
+  - Committed after P.21 and before this, on main and outside this plan: the radio-fx plan,
+    R.1–R.5 (`docs/plans/radio-fx/`).
+
 - [x] P.21 — Pilots don't call while an exchange is going on — done 2026-11-23 (me, inline on
   main) — verified:
   - **The change** (`src/voice/radio.ts`):
@@ -457,9 +473,6 @@ _Last updated: 2026-11-23 (P.21 done; P.13, Q's playtest, carries on)_
     off" with no radio at all, and starting it spends Q's keys. Hearing it is Q's, in play.
 
 ## In Progress
-
-- **P.13, Q's playtest**, under way. Its notes so far became P.14–P.21: all done, except P.15,
-  which was replaced.
 
 ## Blocked
 
@@ -677,6 +690,5 @@ _Last updated: 2026-11-23 (P.21 done; P.13, Q's playtest, carries on)_
 
 ## Next Up
 
-- **P.13, Q's playtest**, carries on: every task in PLAN is done or replaced. P.18–P.21 are new to
-  play. P.21 hasn't been heard yet: listen for pilots holding off 2.5 s after a readback, and 10 s
-  after another's unanswered call.
+- Nothing: the plan is complete. Q, 2026-12-05: next is reconciling the drift report
+  (`2026-11-21_DRIFT_REPORT.md`) with the PRD, outside this plan.
