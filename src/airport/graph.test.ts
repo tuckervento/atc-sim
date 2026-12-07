@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import kjfkAirport from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { indexAirport, junctionName } from './graph.ts';
+import { configurationIdOf, indexAirport, junctionName, withConfiguration } from './graph.ts';
 import { loadAirport } from './load.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -28,5 +28,22 @@ describe('junctionName: a node as a player can find it on the map (no node ids)'
   it("tells apart the nodes either side of a junction (seed 666: two different nodes were both 'F near B')", () => {
     expect(junctionName(KJFK, 'n9328972991')).toBe('F west of B');
     expect(junctionName(KJFK, 'n4058789617')).toBe('F east of B');
+  });
+});
+
+describe('the configuration a session uses (3A.4)', () => {
+  const test = loadAirport(testAirport);
+
+  it("configurationIdOf: the airport's default, else its first, else none", () => {
+    expect(configurationIdOf(test)).toBe('west');
+    expect(configurationIdOf({ ...test, defaultConfiguration: undefined })).toBe('west');
+    expect(configurationIdOf({ ...test, defaultConfiguration: undefined, configurations: [] })).toBeUndefined();
+  });
+
+  it('withConfiguration: a copy using the chosen one; unknown ids throw; the original is untouched', () => {
+    const east = withConfiguration(test, 'east');
+    expect(configurationIdOf(east)).toBe('east');
+    expect(configurationIdOf(test)).toBe('west');
+    expect(() => withConfiguration(test, 'north')).toThrow(/north.*west, east/);
   });
 });

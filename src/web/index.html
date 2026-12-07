@@ -30,6 +30,66 @@
         inset: 0;
         --side: 400px;
       }
+      /* The setup screen (3A.4, game/setup.ts): a card in place of the page until Start. */
+      .setup {
+        position: fixed;
+        inset: 0;
+        overflow: auto;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding: 48px 16px;
+      }
+      .setup-card {
+        width: min(560px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        padding: 20px 24px;
+      }
+      .setup-card h1 {
+        margin: 0 0 4px;
+        font-size: 20px;
+      }
+      .setup-card .dim {
+        color: var(--dim);
+        margin: 0 0 8px;
+      }
+      .setup-card fieldset {
+        border: 1px solid var(--edge);
+        border-radius: 6px;
+        margin: 12px 0;
+        padding: 8px 12px;
+      }
+      .setup-card legend {
+        color: var(--dim);
+        padding: 0 4px;
+      }
+      .setup-card .choice {
+        display: block;
+        padding: 3px 0;
+        cursor: pointer;
+      }
+      .setup-card .seed {
+        width: 120px;
+        font: inherit;
+        color: var(--text);
+        background: #1b2430;
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        padding: 2px 6px;
+      }
+      .setup-card .start {
+        font: inherit;
+        font-weight: 600;
+        color: var(--bg);
+        background: var(--accent);
+        border: 0;
+        border-radius: 4px;
+        padding: 6px 20px;
+        margin-top: 4px;
+        cursor: pointer;
+      }
       /* The map leaves the right-hand side to the game panel. */
       .map {
         position: fixed;

@@ -7,7 +7,7 @@
 // runwayNamer): the end in use in the default configuration, else the runway's first end. That
 // rule is written a second time here, not shared yet.
 
-import { holdingAreaNames } from '../airport/graph.ts';
+import { configurationIdOf, holdingAreaNames } from '../airport/graph.ts';
 import type { Airport, HoldingArea } from '../airport/types.ts';
 import type { Destination } from '../sim/commands.ts';
 
@@ -33,7 +33,7 @@ export interface RadioNames {
 const AREA_KIND: Readonly<Record<'pad' | 'penalty-box' | 'hardstand', HoldingArea['kind']>> = { pad: 'pad', 'penalty-box': 'penaltyBox', hardstand: 'hardstand' };
 
 export function radioNames(airport: Airport): RadioNames {
-  const configId = airport.defaultConfiguration ?? airport.configurations[0]?.id;
+  const configId = configurationIdOf(airport);
   const endsInUse = airport.configurations.find((c) => c.id === configId)?.runways.map((r) => r.end) ?? [];
   const runwaySaid = new Map(airport.runways.map((r) => [r.id, r.ends.find((e) => endsInUse.includes(e.designator))?.designator ?? r.ends[0]?.designator]));
   const edgeName = new Map(airport.edges.map((e) => [e.id, e.name ?? null]));

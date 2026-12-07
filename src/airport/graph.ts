@@ -171,3 +171,25 @@ function labelAt(index: AirportIndex, nodeId: string, without: string | null = n
 export function holdingAreaNames(area: HoldingArea): string[] {
   return [...new Set([area.id, area.name, ...(area.spokenNames ?? [])].map((n) => n.toLowerCase()))];
 }
+
+/**
+ * The runway configuration a session at `airport` uses: its `defaultConfiguration`, else its first;
+ * undefined if it has none. The one place this is decided (3A.4): a session that chose another
+ * gets an airport whose default is its choice (`withConfiguration`), so every reader follows.
+ */
+export function configurationIdOf(airport: Airport): string | undefined {
+  return airport.defaultConfiguration ?? airport.configurations[0]?.id;
+}
+
+/**
+ * `airport` with `id` as the configuration it uses (`configurationIdOf`): the setup screen's choice
+ * (3A.4). A copy; the original is untouched.
+ *
+ * @throws Error for an id that isn't one of its configurations.
+ */
+export function withConfiguration(airport: Airport, id: string): Airport {
+  if (!airport.configurations.some((c) => c.id === id)) {
+    throw new Error(`${airport.id} has no configuration "${id}" (it has ${airport.configurations.map((c) => c.id).join(', ') || 'none'})`);
+  }
+  return { ...airport, defaultConfiguration: id };
+}

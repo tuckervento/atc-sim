@@ -2,7 +2,7 @@
 // in real time by the fixed-step clock, drawn between ticks, its events turned into log lines.
 // The page (ui.ts, main.ts) calls `advance` once per animation frame and draws `drawnAircraft`.
 
-import { edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
+import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
 import { applyCommand, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
@@ -16,6 +16,7 @@ import { formatSimTime, initialLog, logEvents, type LogContext, type LogLine, ty
 import { interpolateAircraft } from './interpolate.ts';
 import { sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
+import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 
 /** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
@@ -30,12 +31,15 @@ export interface SessionOptions {
   /**
    * Open the session at the first pilot call to ground (P.8): the sim runs unseen until the first
    * `check-in` or `clear-of-runway`, and the session opens on that tick, its log lines in
-   * `openingLines` and only that call told to the radio. Default off. Throws if no call comes
-   * within FIRST_CALL_LIMIT_S sim seconds.
+   * `openingLines` and only that call told to the radio. Default off. With no live traffic, no
+   * call can come, so it opens at 0:00 as without this. Throws if no call comes within
+   * FIRST_CALL_LIMIT_S sim seconds.
    */
   startAtFirstCall?: boolean;
   /** The traffic level, a fraction of the configuration's peak in the data (3A.3). Default DEFAULT_LEVEL (moderate, Q). */
   level?: TrafficLevel;
+  /** How often pilots make mistakes, chosen at setup (3A.4). Kept on the session; no effect until 3C.2. Default low. */
+  errors?: ErrorRate;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -62,6 +66,8 @@ export interface Session {
   readonly airport: Airport;
   readonly sim: Sim;
   readonly seed: number;
+  /** Pilot mistakes, as chosen at setup (3A.4); read from 3C.2. */
+  readonly errors: ErrorRate;
   /** Whether the airport has live traffic (its configuration's peakTraffic), and the terminals left out of it. */
   readonly traffic: { live: boolean; skipped: SkippedTerminal[] };
   readonly counters: Counters;
@@ -124,7 +130,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
       },
     },
   });
-  const configId = airport.defaultConfiguration ?? airport.configurations[0]?.id;
+  const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
   const runwayName = runwayNamer(airport, config?.runways.map((r) => r.end) ?? []);
   const endContext: EndContext = { tickHz: TICK_HZ, runwayName, nearestTaxiway: nearestTaxiwayFinder(index) };
@@ -132,6 +138,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     airport,
     sim,
     seed: options.seed,
+    errors: options.errors ?? DEFAULT_ERROR_RATE,
     traffic: { live: peak !== null, skipped: traffic.skipped },
     counters: options.counters ?? NO_COUNTERS,
     radio: options.radio ?? null,
@@ -149,7 +156,9 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
   };
   // The counters see the sim from the start, before its first events.
   session.counters.observe([], sim);
-  if (options.startAtFirstCall === true) {
+  // Only where a call can come: with no live traffic none would, and the session opens at 0:00
+  // with its "no live traffic" line (3A.4; since P.8 it threw, and the page stayed blank).
+  if (options.startAtFirstCall === true && session.traffic.live) {
     const call = runToFirstCall(session);
     session.radio?.events([call], sim);
   }
@@ -198,7 +207,7 @@ export function advance(session: Session, realDtS: number): LogLine[] {
 export function startupLines(session: Session): LogLine[] {
   const line = (text: string): LogLine => ({ tick: 0, time: formatSimTime(0), kind: 'info', callsign: null, text });
   if (!session.traffic.live) {
-    const config = session.airport.defaultConfiguration ?? session.airport.configurations[0]?.id ?? 'none';
+    const config = configurationIdOf(session.airport) ?? 'none';
     return [line(`No live traffic at ${session.airport.id}: the map only. Its data gives configuration ${config} no peak traffic.`)];
   }
   return session.traffic.skipped.map((s) => line(`No traffic at ${s.terminal}: ${s.reason}`));

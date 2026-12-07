@@ -4,9 +4,10 @@ import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { ty
 import klgaBase from '../../../data/airports/KLGA.json' with { type: 'json' };
 import klgaOverrides from '../../../data/airports/KLGA.overrides.json' with { type: 'json' };
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
-import { drainEvents, step, type SimEvent } from '../../sim/sim.ts';
+import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
 import { advance, createSession, drawnAircraft, requestCrossing, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
@@ -43,6 +44,25 @@ describe('a session', () => {
     expect(startupLines(createSession(TEST, { seed: 1 }))).toEqual([
       { tick: 0, time: '0:00', kind: 'info', callsign: null, text: 'No traffic at T2: none of its airlines’ types can push back from a gate there' },
     ]);
+  });
+
+  it("plays the configuration chosen at setup (3A.4): TEST's east has no traffic in its data, so none, said so; tower is in east, so 27 takes no arrivals; the error rate is kept", () => {
+    const session = createSession(withConfiguration(TEST, 'east'), { seed: 1, errors: 'high' });
+    expect(session.traffic.live).toBe(false);
+    expect(startupLines(session).map((l) => l.text)).toEqual(['No live traffic at TEST: the map only. Its data gives configuration east no peak traffic.']);
+    expect(session.sim.tower.configuration?.id).toBe('east');
+    expect(() => addAircraft(session.sim, { callsign: 'FIN2', type: 'A320', role: 'arrival', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } })).toThrow(/doesn't take arrivals/);
+    expect(session.errors).toBe('high');
+    expect(createSession(TEST, { seed: 1 }).errors).toBe('low');
+  });
+
+  it("opens at 0:00 where no call can come (no live traffic): at the first call is only for sessions with traffic (3A.4; it threw since P.8)", () => {
+    for (const airport of [loadAirport(klgaBase, klgaOverrides), withConfiguration(TEST, 'east')]) {
+      const session = createSession(airport, { seed: 1, startAtFirstCall: true });
+      expect(session.sim.world.tick).toBe(0);
+      expect(session.openingLines).toEqual([]);
+      expect(startupLines(session).map((l) => l.text)).toEqual([expect.stringMatching(/^No live traffic at /)]);
+    }
   });
 
   it('runs no traffic at an airport without live traffic (KLGA), and says so', () => {
@@ -143,8 +163,9 @@ describe('startAtFirstCall (P.8)', () => {
     expect(b.openingLines).toEqual(a.openingLines);
   });
 
-  it('throws, naming the seed, when no call comes within 30 sim minutes (KLGA has no traffic)', () => {
-    const klga = loadAirport(klgaBase, klgaOverrides);
-    expect(() => createSession(klga, { seed: 7, startAtFirstCall: true })).toThrow(/seed 7: no call to ground within 30 sim minutes/);
+  it('throws, naming the seed, when no call comes within 30 sim minutes (live traffic, but no terminal to fly from)', () => {
+    // Since 3A.4 a session with no live traffic opens at 0:00 instead; this keeps the limit tested.
+    const noTerminals = { ...TEST, terminals: [] };
+    expect(() => createSession(noTerminals, { seed: 7, startAtFirstCall: true })).toThrow(/seed 7: no call to ground within 30 sim minutes/);
   });
 });

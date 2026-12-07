@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseInterpParam, parseRadioFxParam, parseSeedParam } from './params.ts';
+import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import { loadAirport } from '../../airport/load.ts';
+import { parseInterpParam, parseRadioFxParam, parseSeedParam, parseSetupParams, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -46,5 +48,33 @@ describe('parseRadioFxParam (radio-fx R.4: the radio chain, on or off)', () => {
     for (const bad of ['ON', '1', 'x']) {
       expect(parseRadioFxParam(`?radiofx=${bad}`)).toEqual({ ok: false, message: `Bad radiofx "${bad}": use on or off, e.g. ?radiofx=on.` });
     }
+  });
+});
+
+describe('parseSetupParams (3A.4): the setup screen\'s choices from the URL', () => {
+  const TEST = loadAirport(testAirport);
+  const parse = (q: string) => parseSetupParams(q, TEST);
+
+  it("defaults: seed 1, moderate, the airport's configuration, low errors; and the screen shows (no seed in the URL)", () => {
+    expect(parse('?airport=TEST')).toEqual({ ok: true, setup: { seed: 1, level: 'moderate', config: 'west', errors: 'low' }, skip: false });
+  });
+
+  it('reads each choice, and skips the screen only when the URL has a seed', () => {
+    expect(parse('?seed=7&level=busy&config=east&errors=off')).toEqual({ ok: true, setup: { seed: 7, level: 'busy', config: 'east', errors: 'off' }, skip: true });
+    expect(parse('?level=peak')).toMatchObject({ ok: true, skip: false });
+  });
+
+  it('says what a bad value should be', () => {
+    expect(parse('?level=huge')).toEqual({ ok: false, message: 'Bad level "huge": use light, moderate, busy or peak, e.g. ?level=busy.' });
+    expect(parse('?config=north')).toEqual({ ok: false, message: 'Bad config "north": TEST has west and east, e.g. ?config=west.' });
+    expect(parse('?errors=lots')).toEqual({ ok: false, message: 'Bad errors "lots": use off, low, medium or high, e.g. ?errors=low.' });
+    expect(parse('?seed=x')).toMatchObject({ ok: false });
+  });
+
+  it('setupSearch writes the choices back, and they read back the same, now skipping the screen', () => {
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high' } as const;
+    const q = setupSearch('TEST', setup);
+    expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high');
+    expect(parse(q)).toEqual({ ok: true, setup, skip: true });
   });
 });

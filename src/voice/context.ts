@@ -6,6 +6,7 @@
 // Flights are listed by callsign, so the order never points at the addressee. Positions and
 // clearances are in words with the airport's own IDs, as the static prompt lists them.
 
+import { configurationIdOf } from '../airport/graph.ts';
 import type { Airport, Edge } from '../airport/types.ts';
 import type { Destination, HoldShortTarget, RouteItem, Taxi } from '../sim/commands.ts';
 import type { AircraftTypeCode } from '../sim/aircraft-types.ts';
@@ -98,7 +99,7 @@ function flightLine(view: ContextAircraft, edges: ReadonlyMap<string, Edge>, nam
 export function liveContext(aircraft: readonly ContextAircraft[], airport: Airport, lastLines: ReadonlyMap<string, string> = new Map()): string {
   const names = radioNames(airport);
   const edges = new Map(airport.edges.map((e) => [e.id, e]));
-  const configId = airport.defaultConfiguration ?? airport.configurations[0]?.id;
+  const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
   if (config === undefined) throw new Error(`no runway configuration at ${airport.id}`);
   const flights = aircraft

@@ -1,0 +1,151 @@
+// The setup screen (Phase 3, 3A.4; PRD §4.1): before a session the player picks the runway
+// configuration, the traffic level, the pilot error rate and the seed. `setupChoices` is the pure
+// part (what's offered); `showSetup` is the DOM, a card in place of the page until Start.
+
+import type { Airport } from '../../airport/types.ts';
+import { DEFAULT_ERROR_RATE, ERROR_RATES, type ErrorRate, type Setup } from './params.ts';
+import { levelRates, peakTrafficOf, TRAFFIC_LEVELS, type TrafficLevel } from './traffic.ts';
+
+export interface LevelChoice {
+  level: TrafficLevel;
+  arrivalsPerHour: number;
+  departuresPerHour: number;
+}
+
+export interface ConfigurationChoice {
+  id: string;
+  name: string;
+  /** Each level's traffic in this configuration; null: its data has no peak, so no live traffic. */
+  levels: LevelChoice[] | null;
+}
+
+export interface SetupChoices {
+  configurations: ConfigurationChoice[];
+  errors: readonly ErrorRate[];
+}
+
+export function setupChoices(airport: Airport): SetupChoices {
+  const configurations = airport.configurations.map((c): ConfigurationChoice => {
+    const peak = peakTrafficOf(airport, c.id);
+    const levels =
+      peak === null
+        ? null
+        : (Object.keys(TRAFFIC_LEVELS) as TrafficLevel[]).map((level) => {
+            const rates = levelRates(peak, level);
+            return { level, arrivalsPerHour: Object.values(rates.arrivalsPerHour).reduce((a, b) => a + b, 0), departuresPerHour: rates.departuresPerHour };
+          });
+    return { id: c.id, name: c.name, levels };
+  });
+  return { configurations, errors: ERROR_RATES };
+}
+
+/** "20.5" or "20": an hourly number as the screen shows it. */
+function perHour(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
+}
+
+const ERROR_NOTES: Record<ErrorRate, string> = { off: 'none', low: 'now and then', medium: 'more often', high: 'often' };
+
+/**
+ * Shows the setup card in `container` (replacing what's there), starting from `initial`, and
+ * resolves with the player's choice when they press Start.
+ */
+export function showSetup(container: HTMLElement, airport: Airport, initial: Setup): Promise<Setup> {
+  const choices = setupChoices(airport);
+  let chosen: Setup = { ...initial };
+
+  const page = el('main', 'setup');
+  const card = el('form', 'setup-card');
+  card.append(el('h1', '', `${airport.id} · ${airport.name}`), el('p', 'dim', 'Ground. Pick the session, then Start.'));
+
+  const configSection = section('Runway configuration');
+  const levelSection = section('Traffic');
+  const errorSection = section('Pilot mistakes');
+  errorSection.append(el('p', 'dim', 'Takes effect in Phase 3C; chosen now so sessions keep it.'));
+
+  for (const c of choices.configurations) {
+    configSection.append(radio('config', c.id, `${c.name}${c.levels === null ? ' — no traffic in its data' : ''}`, c.id === chosen.config, () => {
+      chosen = { ...chosen, config: c.id };
+      drawLevels();
+    }));
+  }
+
+  const levelList = el('div', '');
+  levelSection.append(levelList);
+  function drawLevels(): void {
+    const levels = choices.configurations.find((c) => c.id === chosen.config)?.levels ?? null;
+    levelList.replaceChildren();
+    if (levels === null) {
+      levelList.append(el('p', 'dim', 'No live traffic: the map only.'));
+      return;
+    }
+    for (const l of levels) {
+      levelList.append(radio('level', l.level, `${l.level}: ${perHour(l.arrivalsPerHour)} arrivals, ${perHour(l.departuresPerHour)} departures an hour`, l.level === chosen.level, () => {
+        chosen = { ...chosen, level: l.level };
+      }));
+    }
+  }
+  drawLevels();
+
+  for (const rate of choices.errors) {
+    errorSection.append(radio('errors', rate, `${rate}: ${ERROR_NOTES[rate]}${rate === DEFAULT_ERROR_RATE ? ' (default)' : ''}`, rate === chosen.errors, () => {
+      chosen = { ...chosen, errors: rate };
+    }));
+  }
+
+  const seedSection = section('Seed');
+  const seed = el('input', 'seed');
+  seed.type = 'number';
+  seed.min = '0';
+  seed.step = '1';
+  seed.value = String(chosen.seed);
+  seedSection.append(seed, el('span', 'dim', ' the same seed gives the same traffic'));
+
+  const start = el('button', 'start', 'Start');
+  start.type = 'submit';
+  card.append(configSection, levelSection, errorSection, seedSection, start);
+  page.append(card);
+  container.replaceChildren(page);
+  start.focus();
+
+  return new Promise((resolve) => {
+    card.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const n = Number(seed.value);
+      if (!Number.isInteger(n) || n < 0 || n > 2 ** 32 - 1) {
+        seed.setCustomValidity('A whole number from 0 to 4294967295');
+        seed.reportValidity();
+        return;
+      }
+      resolve({ ...chosen, seed: n });
+    });
+    seed.addEventListener('input', () => seed.setCustomValidity(''));
+  });
+
+  function section(title: string): HTMLFieldSetElement {
+    const fs = el('fieldset', '');
+    fs.append(el('legend', '', title));
+    return fs;
+  }
+}
+
+function radio(name: string, value: string, text: string, checked: boolean, onPick: () => void): HTMLLabelElement {
+  const label = el('label', 'choice');
+  const input = el('input', '');
+  input.type = 'radio';
+  input.name = name;
+  input.value = value;
+  input.checked = checked;
+  input.addEventListener('change', () => {
+    if (input.checked) onPick();
+  });
+  label.append(input, document.createTextNode(` ${text}`));
+  return label;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}

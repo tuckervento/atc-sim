@@ -7,13 +7,15 @@
 // `npm run build`, so the built page never loads game/voice-setup.ts or reaches for the voice
 // server. In dev, with no server running, the game plays as it does without voice.
 
+import { configurationIdOf, withConfiguration } from '../airport/graph.ts';
 import { AirportLoadError } from '../airport/load.ts';
 import type { Airport } from '../airport/types.ts';
 import { withCallsign } from './game/console.ts';
 import { counterRows, scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseInterpParam, parseRadioFxParam, parseSeedParam } from './game/params.ts';
+import { parseInterpParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
+import { showSetup } from './game/setup.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
@@ -39,11 +41,6 @@ async function start(): Promise<void> {
     showError(chosen.message, []);
     return;
   }
-  const seed = parseSeedParam(window.location.search);
-  if (!seed.ok) {
-    showError(seed.message, []);
-    return;
-  }
   let airport: Airport;
   try {
     airport = await loadMapAirport(chosen.id);
@@ -53,6 +50,20 @@ async function start(): Promise<void> {
     throw e;
   }
   document.title = `${airport.id} — ATC Ground`;
+  // The setup (3A.4): from the URL; with no seed there, the setup screen first. Start writes the
+  // choice into the URL, so a reload replays the session.
+  const params = parseSetupParams(window.location.search, airport);
+  if (!params.ok) {
+    showError(params.message, []);
+    return;
+  }
+  let setup: Setup = params.setup;
+  if (!params.skip) {
+    setup = await showSetup(root, airport, setup);
+    window.history.replaceState(null, '', setupSearch(airport.id, setup));
+  }
+  // Every reader of the airport's configuration (session, map, tower, voice) follows the choice.
+  if (setup.config !== undefined) airport = withConfiguration(airport, setup.config);
   let voice: VoiceStart | null = null;
   if (import.meta.env.DEV) {
     // Dev only (2.10): which interpreter reads spoken transmissions; terse unless ?interp=json.
@@ -67,14 +78,28 @@ async function start(): Promise<void> {
       showError(radioFx.message, []);
       return;
     }
-    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, seed.seed, interp.interp, radioFx.radioFx);
+    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, interp.interp, radioFx.radioFx);
   }
-  play(airport, seed.seed, voice);
+  try {
+    play(airport, setup, voice);
+  } catch (e) {
+    // A session that can't start says why, instead of leaving the page blank (3A.4).
+    showError(`${airport.id} could not start: ${e instanceof Error ? e.message : String(e)}`, []);
+    throw e;
+  }
 }
 
-function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
+function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
+  const seed = setup.seed;
   const radio = voice?.on ? voice.voice : null;
-  const session = createSession(airport, { seed, startAtFirstCall: true, counters: scoreCounters(), ...(radio ? { radio: radio.radio } : {}) });
+  const session = createSession(airport, {
+    seed,
+    level: setup.level,
+    errors: setup.errors,
+    startAtFirstCall: true,
+    counters: scoreCounters(),
+    ...(radio ? { radio: radio.radio } : {}),
+  });
   let selection: Selection = emptySelection;
   /** The route being drawn with the mouse for the primary selected aircraft (3A.2), or null. */
   let draft: Draft | null = null;
@@ -309,7 +334,7 @@ function refreshClock(session: Session, panel: SidePanel): void {
 function legend(airport: Airport, onFit: () => void): HTMLElement {
   const box = el('aside', 'legend');
   box.append(el('h1', '', `${airport.id} · ${airport.name}`));
-  const configId = airport.defaultConfiguration ?? airport.configurations[0]?.id;
+  const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
   box.append(el('p', 'config', config ? config.name : 'No runway configuration in the data'));
   const keys: [string, string][] = [

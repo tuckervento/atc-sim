@@ -1,18 +1,51 @@
 # STATUS
 
-_Last updated: 2026-12-06 (3A.3 done; 3A.10 added; 3A.4 next)_
+_Last updated: 2026-12-06 (3A.4 done; 3A.5 next)_
 
 ## Snapshot
 
-3 of 27 tasks done: 3A.1, 3A.2, 3A.3. (27 since 3A.10 was added, below.)
-- 3A.3 is done: a configuration's peak traffic is airport data (KJFK's 31s: 15 and 25 arrivals,
-  41 departures an hour); a level is ¼, ½, ¾ or all of it, and the game plays at moderate until
-  3A.4. A level means the same traffic in the game as in the soak. The soak's traffic is
-  unchanged (state hashes identical); the Phase 1 manual test is re-derived for the new traffic.
-- `npm test` 975 of 975; typecheck exit 0; the soak 10 of 10.
-- Next: 3A.4, the setup screen.
+4 of 27 tasks done: 3A.1–3A.4.
+- 3A.4 is done: `?airport=KJFK` opens a setup screen (configuration, traffic level with each
+  level's hourly numbers, pilot mistakes, seed); Start writes the choice into the URL, and a URL
+  with `seed=` starts at once (so a reload replays the session, and the manual test's link still
+  works). The chosen configuration is the session's airport's, so the map, tower, traffic and
+  voice all follow it. A session with no live traffic now opens at 0:00 instead of a blank page.
+- `npm test` 985 of 985; typecheck exit 0. No soak: no sim change.
+- Next: 3A.5, the end of session and the report. (3A.10 any time before 3A.9.)
 
 ## Completed
+
+- [x] 3A.4 — Setup screen — done 2026-12-06 (me, inline on main; uncommitted) — verified:
+  - **The code:**
+    - `src/airport/graph.ts`: `configurationIdOf(airport)`, the one place the configuration is
+      picked (replacing 7 copies in session.ts, traffic.ts, main.ts, voice/context.ts,
+      voice/names.ts), and `withConfiguration(airport, id)`, a copy using the chosen one.
+    - `src/web/game/params.ts`: `ERROR_RATES` (off, low, medium, high; default low),
+      `parseSetupParams` (`?seed=`, `?level=`, `?config=`, `?errors=`; `skip` when the URL has a
+      seed), `setupSearch`.
+    - New `src/web/game/setup.ts`: `setupChoices` (pure) and `showSetup` (the card); CSS in
+      `index.html`.
+    - `session.ts`: `errors` kept on the session (no effect until 3C.2); and a session with no
+      live traffic opens at 0:00 even with `startAtFirstCall` (below).
+    - `main.ts`: reads the setup, shows the screen when the URL has no seed, writes the choice
+      with `history.replaceState`, plays the configured airport; a session that can't start shows
+      the error page.
+  - **Tests** (each red first): `graph.test.ts` 2, `params.test.ts` 4, `setup.test.ts` 2,
+    `session.test.ts` 2 (TEST's east: no traffic, said so, the tower in east so 27 takes no
+    arrivals, the error rate kept; KLGA and TEST-east open at 0:00 with `startAtFirstCall`).
+  - **Existing test changed** (Q: "change the test that way"): `session.test.ts`'s P.8 test
+    "throws, naming the seed, when no call comes within 30 sim minutes" reached the limit through
+    KLGA, which now opens at 0:00; it reaches it through TEST with live traffic and no terminals,
+    same assertion.
+  - **Checks:** typecheck exit 0; **`npm test` 985 of 985** (run alone); `grep -rn
+    "defaultConfiguration ??" src/web src/voice`: none (the helper is in `src/airport/`).
+  - **In the browser** (dev, no voice server, nothing paid; Chrome DevTools): `?airport=KJFK` shows
+    the card (defaults moderate, low, seed 1; light 10 arrivals and 10.3 departures an hour …
+    peak 40 and 41); busy and seed 7, Start → URL `?airport=KJFK&seed=7&level=busy&config=31s&errors=low`,
+    the session opens at `3:38 AIC9202 taxiing on KF`; reload → no card, the same opening line;
+    `?airport=KJFK&seed=5` → no card, `4:12 SAS812 taxiing on NA` (the manual test doc's);
+    `?airport=TEST&seed=1&config=east` and `?airport=KLGA&seed=1` → the map, "No live traffic …"
+    at 0:00 (both were blank pages before the fix below).
 
 - [x] 3A.3 — Traffic levels in airport data — done 2026-12-06 (me, inline on main, 0a2ab2e)
   — verified:
@@ -129,6 +162,7 @@ _Last updated: 2026-12-06 (3A.3 done; 3A.10 added; 3A.4 next)_
 ## In Progress
 
 
+
 ## Blocked
 
 ## Deviations & Decisions
@@ -193,7 +227,22 @@ _Last updated: 2026-12-06 (3A.3 done; 3A.10 added; 3A.4 next)_
   playtest A: 3A.9 now depends on it. Front-loading the streams instead was rejected (they'd take
   the gates the first hour's arrivals need, and step down at the switch).
 
+- **3A.4** (2026-12-06):
+  - **The session's airport carries the chosen configuration** (`withConfiguration`), so every
+    reader follows it with no plumbing: the map's runways in use, the legend, the tower (its
+    default is the airport's), traffic, voice. PLAN said the re-derivations would read the
+    session's choice; they were 7, now one helper.
+  - **The URL is the session** (in the approved plan): Start writes `seed`, `level`, `config`,
+    `errors`; a URL with `seed=` starts without the screen. Pre-3A.4 links keep working.
+  - **No live traffic opened a blank page since P.8** (found in the browser; Q: "fix it as part of
+    3A.4"): `startAtFirstCall` ran to a first call that can't come and threw after 30 sim minutes;
+    `main.ts` didn't catch it. KLGA had been blank since 2026-11-23, unnoticed; the setup screen
+    now offers such configurations (TEST's east). Now it opens at 0:00 with its "no live traffic"
+    line, and a session that fails to start shows the error page.
+  - **Pilot mistakes are off, low, medium, high** (low the default, PRD §4.1), kept on the session
+    and in the URL; 3C.2 gives them their rates.
+
 ## Next Up
 
-- **3A.4 — Setup screen** (PLAN.md, Phase 3A). Depends on 3A.3, done. 3A.10 (warm start) can go
-  any time before playtest A (3A.9).
+- **3A.5 — End of session and the report** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm
+  start) can go any time before playtest A (3A.9).

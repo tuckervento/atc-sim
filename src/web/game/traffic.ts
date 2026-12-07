@@ -20,6 +20,7 @@
 //   so at KJFK's peak (7 streams, the busiest 31R at 25 an hour) the streams use up about 175
 //   indices an hour and turnarounds about 32: they meet after about 48 hours.
 
+import { configurationIdOf } from '../../airport/graph.ts';
 import type { Airport, PeakTraffic, Terminal, TerminalId } from '../../airport/types.ts';
 import { isAircraftType } from '../../sim/aircraft-types.ts';
 import { departurePlanFor, TURNAROUND_NARROWBODY_S, TURNAROUND_WIDEBODY_S, WIDEBODY_SPAN_M } from '../../sim/ramp.ts';
@@ -116,7 +117,7 @@ export type CanDepart = (terminal: string, type: AircraftTypeCode) => boolean;
  * wait at the ramp entrance forever.
  */
 export function trafficFor(airport: Airport, seed: number, rates: TrafficRates, canDepart: CanDepart): Traffic {
-  const configId = airport.defaultConfiguration ?? airport.configurations[0]?.id;
+  const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
   const landing = (config?.runways ?? []).filter((r) => r.roles.includes('arrivals')).map((r) => r.end);
   const streamCount = landing.length + airport.terminals.length;
@@ -232,7 +233,7 @@ export type TrafficLevel = keyof typeof TRAFFIC_LEVELS;
 export const DEFAULT_LEVEL: TrafficLevel = 'moderate';
 
 /** The configuration's peak traffic (its default one when none is given), or null: the airport has no live traffic. */
-export function peakTrafficOf(airport: Airport, configId: string | undefined = airport.defaultConfiguration ?? airport.configurations[0]?.id): PeakTraffic | null {
+export function peakTrafficOf(airport: Airport, configId: string | undefined = configurationIdOf(airport)): PeakTraffic | null {
   return airport.configurations.find((c) => c.id === configId)?.peakTraffic ?? null;
 }
 

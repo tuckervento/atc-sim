@@ -1,5 +1,9 @@
 // The session's URL parameters beyond 1.7's `?airport=` (map/airports.ts). Pure.
 
+import { configurationIdOf } from '../../airport/graph.ts';
+import type { Airport } from '../../airport/types.ts';
+import { DEFAULT_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from './traffic.ts';
+
 export type SeedParamResult = { ok: true; seed: number } | { ok: false; message: string };
 
 /** The sim's RNG keeps 32 bits of the seed (src/sim/rng.ts), so larger seeds would repeat smaller ones. */
@@ -38,4 +42,59 @@ export function parseRadioFxParam(search: string): RadioFxParamResult {
   if (raw === '' || raw === 'on') return { ok: true, radioFx: 'on' };
   if (raw === 'off') return { ok: true, radioFx: 'off' };
   return { ok: false, message: `Bad radiofx "${raw}": use on or off, e.g. ?radiofx=on.` };
+}
+
+/** How often pilots make mistakes (PRD §4.1, §4.6): chosen at setup (3A.4), used from 3C.2. */
+export const ERROR_RATES = ['off', 'low', 'medium', 'high'] as const;
+export type ErrorRate = (typeof ERROR_RATES)[number];
+/** PRD §4.1: "low by default". */
+export const DEFAULT_ERROR_RATE: ErrorRate = 'low';
+
+/** What the setup screen chooses (3A.4). */
+export interface Setup {
+  seed: number;
+  level: TrafficLevel;
+  /** A configuration id of the airport; undefined only for an airport with none. */
+  config: string | undefined;
+  errors: ErrorRate;
+}
+
+export type SetupParamsResult = { ok: true; setup: Setup; skip: boolean } | { ok: false; message: string };
+
+/** "a, b or c". */
+function orList(xs: readonly string[], last: string): string {
+  return xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${last} ${xs.at(-1)}`;
+}
+
+/**
+ * The setup from `?seed=`, `?level=`, `?config=` and `?errors=` (3A.4), each defaulting when absent
+ * or empty. `skip`: the URL has a seed, so the session starts without the setup screen (as links
+ * from before 3A.4 do, and as Start leaves the URL: a reload replays the session).
+ */
+export function parseSetupParams(search: string, airport: Airport): SetupParamsResult {
+  const params = new URLSearchParams(search);
+  const seed = parseSeedParam(search);
+  if (!seed.ok) return seed;
+  const level = params.get('level') || DEFAULT_LEVEL;
+  if (!Object.hasOwn(TRAFFIC_LEVELS, level)) {
+    return { ok: false, message: `Bad level "${level}": use ${orList(Object.keys(TRAFFIC_LEVELS), 'or')}, e.g. ?level=busy.` };
+  }
+  const ids = airport.configurations.map((c) => c.id);
+  const config = params.get('config') || configurationIdOf(airport);
+  if (config !== undefined && !ids.includes(config)) {
+    return { ok: false, message: `Bad config "${config}": ${airport.id} has ${orList(ids, 'and')}, e.g. ?config=${ids[0] ?? ''}.` };
+  }
+  const errors = params.get('errors') || DEFAULT_ERROR_RATE;
+  if (!(ERROR_RATES as readonly string[]).includes(errors)) {
+    return { ok: false, message: `Bad errors "${errors}": use ${orList(ERROR_RATES, 'or')}, e.g. ?errors=low.` };
+  }
+  return { ok: true, setup: { seed: seed.seed, level: level as TrafficLevel, config, errors: errors as ErrorRate }, skip: (params.get('seed') ?? '') !== '' };
+}
+
+/** The URL query for `setup` at `airportId`: what Start writes, so a reload replays the session. */
+export function setupSearch(airportId: string, setup: Setup): string {
+  const q = new URLSearchParams({ airport: airportId, seed: String(setup.seed), level: setup.level });
+  if (setup.config !== undefined) q.set('config', setup.config);
+  q.set('errors', setup.errors);
+  return `?${q.toString()}`;
 }
