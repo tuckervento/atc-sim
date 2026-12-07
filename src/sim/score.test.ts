@@ -67,6 +67,16 @@ describe('score', () => {
     expect(scoreView(within, 20 * MINUTE).departures).toEqual({ total: 2, perHour: 6, peakPerHour: 8 });
   });
 
+  it('averages over the time since `fromTick` (3A.5: the session opened at its first call), the peak as before', () => {
+    const apart = record([tookOff(5 * MINUTE, 'A1'), tookOff(16 * MINUTE, 'A2')]);
+    // Opened at 4 minutes, now 20: 2 in 16 minutes is 7.5 an hour. The peak doesn't depend on it:
+    // both are in one 15-minute window (11 minutes apart), 8 an hour, as from 0.
+    expect(scoreView(apart, 20 * MINUTE, 4 * MINUTE).departures).toEqual({ total: 2, perHour: 7.5, peakPerHour: 8 });
+    expect(scoreView(apart, 20 * MINUTE).departures.peakPerHour).toBe(8);
+    expect(scoreView(apart, 20 * MINUTE, 4 * MINUTE).elapsedS).toBe(16 * 60);
+    expect(scoreView(apart, 4 * MINUTE, 4 * MINUTE).departures.perHour).toBeNull();
+  });
+
   it("counts the sim's own scoring points: a departure at lift-off, an arrival at its gate (TEST)", () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aP2', arrivedVia: 'aP1-aP2' } });

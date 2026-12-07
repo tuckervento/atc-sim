@@ -340,9 +340,10 @@ export function getSession(sim: Sim): Readonly<Session> {
  * The counters (score.ts): totals, average and peak rates, for departures, arrivals and both. As
  * of now while the session runs; once it has ended, as of the tick it ended.
  */
-export function getScore(sim: Sim): ScoreView {
+/** The score as of now, or as of the session's end; the averages since `fromTick` (default the start). */
+export function getScore(sim: Sim, fromTick = 0): ScoreView {
   const session = sim.world.session;
-  return scoreView(sim.world.score, session.state === 'ended' ? session.tick : sim.world.tick);
+  return scoreView(sim.world.score, session.state === 'ended' ? session.tick : sim.world.tick, fromTick);
 }
 
 /** Every unauthorized runway crossing so far, oldest first (rules.ts). The sim's own records: don't change them. */

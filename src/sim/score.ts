@@ -30,7 +30,7 @@ export interface Rates {
 
 /** What the counters show (PRD §4.8): plain data. */
 export interface ScoreView {
-  /** Session time the averages are over, seconds. */
+  /** Session time the averages are over (since `fromTick`), seconds. */
   elapsedS: number;
   departures: Rates;
   arrivals: Rates;
@@ -49,9 +49,12 @@ export function recordScore(score: ScoreState, events: readonly SimEvent[]): voi
   }
 }
 
-/** The counters as of `nowTick`. */
-export function scoreView(score: ScoreState, nowTick: number): ScoreView {
-  const elapsedS = nowTick / TICK_HZ;
+/**
+ * The counters as of `nowTick`, the averages over the time since `fromTick`: the session's start,
+ * or where the player came in (3A.5: a session opens at its first call, minutes in).
+ */
+export function scoreView(score: ScoreState, nowTick: number, fromTick = 0): ScoreView {
+  const elapsedS = (nowTick - fromTick) / TICK_HZ;
   const rates = (movements: readonly ScoredMovement[]): Rates => ({
     total: movements.length,
     perHour: elapsedS > 0 ? (movements.length * 3600) / elapsedS : null,

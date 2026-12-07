@@ -18,6 +18,7 @@
 
 import type { Airport } from '../../airport/types.ts';
 import type { RadioLine } from '../../voice/lines.ts';
+import type { BrowserRow } from '../../voice/session-log.ts';
 import { MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 import { Radio, type Clock } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
@@ -69,6 +70,8 @@ export interface GameVoice {
   onProblem(listener: (message: string) => void): void;
   /** For the log at the start. */
   status: string;
+  /** A row for the session log (3A.5: the end-of-session report). */
+  logRow(row: BrowserRow): void;
 }
 
 export type VoiceStart = { on: true; voice: GameVoice } | { on: false; reason: string };
@@ -137,6 +140,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
       pause: () => radio.pause(),
       resume: () => radio.resume(),
       onProblem: (listener) => problems.push(listener),
+      logRow: (row) => client.log(row),
       status: `Voice on (${interp} interpreter, radio FX ${radioFx}).${audio.state === 'suspended' ? ' Click the page or press a key to start the radio.' : ''}`,
       attach(session, log) {
         const tx = new Transmitter({ session, radio, server: client, interp, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });

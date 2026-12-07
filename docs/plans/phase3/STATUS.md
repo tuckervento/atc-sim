@@ -1,21 +1,54 @@
 # STATUS
 
-_Last updated: 2026-12-06 (3A.4 done; 3A.5 next)_
+_Last updated: 2026-12-06 (3A.5 done; 3A.6 next)_
 
 ## Snapshot
 
-4 of 27 tasks done: 3A.1–3A.4.
-- 3A.4 is done: `?airport=KJFK` opens a setup screen (configuration, traffic level with each
-  level's hourly numbers, pilot mistakes, seed); Start writes the choice into the URL, and a URL
-  with `seed=` starts at once (so a reload replays the session, and the manual test's link still
-  works). The chosen configuration is the session's airport's, so the map, tower, traffic and
-  voice all follow it. A session with no live traffic now opens at 0:00 instead of a blank page.
-- `npm test` 985 of 985; typecheck exit 0. No soak: no sim change.
-- Next: 3A.5, the end of session and the report. (3A.10 any time before 3A.9.)
+5 of 27 tasks done: 3A.1–3A.5.
+- 3A.5 is done: "End session" (two clicks) stops the session for good and shows the report over
+  the map: how it ended, time played, departures, arrivals at gate and both (total, average an
+  hour, 15-minute peak an hour), unauthorized crossings; New session or Close. A collision or
+  gridlock shows the same report in place of the old banner. Averages count from the opening
+  (Q); the live counters show unauthorized crossings.
+- `npm test` 993 of 993; typecheck exit 0. No soak: the sim's score default is unchanged.
+- Next: 3A.6, strips and the status bar. (3A.10 any time before 3A.9.)
 
 ## Completed
 
-- [x] 3A.4 — Setup screen — done 2026-12-06 (me, inline on main; uncommitted) — verified:
+- [x] 3A.5 — End of session and the report — done 2026-12-06 (me, inline on main; uncommitted) —
+  verified:
+  - **The code:**
+    - `src/sim/score.ts` `scoreView(score, nowTick, fromTick = 0)` and `getScore(sim, fromTick?)`:
+      averages over the time since `fromTick`; the default as before.
+    - `src/web/game/session.ts`: `openedTick` (the first call, or 0), `endByPlayer` (stops the
+      session for good: `advance` steps nothing after, whatever the controls say),
+      `sessionOutcome` (player, or collision or gridlock with the banner's text).
+    - `counters.ts`: `Counters.opened(tick)` (createSession calls it): averages from the opening;
+      `unauthorizedCrossings` and its row.
+    - New `src/web/game/report.ts`: `reportFrom` (pure) and `sessionReport(session)`; rows a count
+      with its rates, or a single value, for later tasks to append to.
+    - `ui.ts`: "End session", armed by the first click for 3 s ("Really end? (click again)");
+      `setEnded` disables pause, speed and End. `main.ts`: the report card on either end (it
+      replaces the collision/gridlock banner and its CSS), a log line for the player's end, and
+      the report row to the session log (`GameVoice.logRow`). `index.html`: the card's CSS.
+    - `src/voice/session-log.ts`: a `report` browser row, parsed field by field.
+  - **Tests** (each red first): `score.test.ts` 1, `counters.test.ts` 1, `session.test.ts` 3
+    (opened tick; the player's end stops the clock and says so; a collision's outcome carries the
+    banner text), `report.test.ts` 2, `session-log.test.ts` 1; `manual-test.test.ts` now ends as
+    the player and checks the report (departures 1, arrivals 1, total 2, unauthorized 0).
+  - **Existing tests changed:** `counters.test.ts`'s two row tests gain the unauthorized row (in
+    the approved plan); `counters-score.test.ts`'s three value tests gain
+    `unauthorizedCrossings: 0` and the sixth row value. Not named in the plan: the same change,
+    a sibling file; the diffs were only the new field (checked before editing).
+  - **Checks:** typecheck exit 0; **`npm test` 993 of 993** (run alone).
+  - **In the browser** (dev, no voice server; Chrome DevTools): KJFK seed 5 at 4× for 15 s; End →
+    "Really end? (click again)"; End again → "Session over", disabled; the clock held at 5:19 two
+    seconds apart; the card: "Session over at 5:19 / You ended it.", Played 1:06 (from the 4:13
+    opening), departures, arrivals and total 0, unauthorized 0; the log's last line "5:19 Session
+    over at 5:19: you ended it."; New session → `?airport=KJFK`, the setup screen. The card was
+    then made nearly opaque (the map showed through the numbers in the screenshot).
+
+- [x] 3A.4 — Setup screen — done 2026-12-06 (me, inline on main, 300e835) — verified:
   - **The code:**
     - `src/airport/graph.ts`: `configurationIdOf(airport)`, the one place the configuration is
       picked (replacing 7 copies in session.ts, traffic.ts, main.ts, voice/context.ts,
@@ -161,8 +194,6 @@ _Last updated: 2026-12-06 (3A.4 done; 3A.5 next)_
 
 ## In Progress
 
-
-
 ## Blocked
 
 ## Deviations & Decisions
@@ -242,7 +273,17 @@ _Last updated: 2026-12-06 (3A.4 done; 3A.5 next)_
   - **Pilot mistakes are off, low, medium, high** (low the default, PRD §4.1), kept on the session
     and in the URL; 3C.2 gives them their rates.
 
+- **3A.5** (2026-12-06):
+  - **Q's picks** (this cycle's plan): averages count from when the session opened (its first
+    call), for the report and the live counters, so the minutes nobody played don't pull them
+    down; "End session" takes two clicks.
+  - **The player's end is the web session's, not the sim's:** the sim's session state stays
+    running (its ends are collision and gridlock, rules.ts); the web session stops advancing. A
+    command typed after the end still applies to the frozen sim (nothing moves): left as is.
+  - **The report replaces the collision/gridlock banner**, carrying its text; the banner's CSS
+    went with it.
+
 ## Next Up
 
-- **3A.5 — End of session and the report** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm
+- **3A.6 — Flight strips and the status bar** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm
   start) can go any time before playtest A (3A.9).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLogRow, type LineRow, type TransmissionRow } from './session-log.ts';
+import { parseLogRow, type LineRow, type ReportLogRow, type TransmissionRow } from './session-log.ts';
 
 /** A deep copy, so the parser is handed a fresh object, not the fixture. */
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -65,5 +65,20 @@ describe('parseLogRow', () => {
     const { interp: _interp, ...unmarked } = transmission;
     expect(() => parseLogRow(unmarked)).toThrow('row.interp is missing');
     expect(() => parseLogRow({ ...transmission, interp: 'tool' })).toThrow('row.interp');
+  });
+
+  it('accepts the end-of-session report row (3A.5), deep-equal; a row with a count and no rates is refused', () => {
+    const report: ReportLogRow = {
+      kind: 'report',
+      title: 'Session over at 34:00',
+      ended: ['You ended it.'],
+      rows: [
+        { label: 'Played', value: '30:00' },
+        { label: 'Departures', total: 2, perHour: 4, peakPerHour: 8 },
+        { label: 'Arrivals at gate', total: 0, perHour: null, peakPerHour: 0 },
+      ],
+    };
+    expect(parseLogRow(copy(report))).toEqual(report);
+    expect(() => parseLogRow({ ...report, rows: [{ label: 'Departures', total: 2 }] })).toThrow(/perHour/);
   });
 });

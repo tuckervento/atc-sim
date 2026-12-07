@@ -68,6 +68,10 @@ export interface Session {
   readonly seed: number;
   /** Pilot mistakes, as chosen at setup (3A.4); read from 3C.2. */
   readonly errors: ErrorRate;
+  /** The tick the session opened: its first call (P.8), or 0. The averages run from it (3A.5). */
+  openedTick: number;
+  /** The tick the player ended the session (3A.5), or null. */
+  endedByPlayer: number | null;
   /** Whether the airport has live traffic (its configuration's peakTraffic), and the terminals left out of it. */
   readonly traffic: { live: boolean; skipped: SkippedTerminal[] };
   readonly counters: Counters;
@@ -139,6 +143,8 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     sim,
     seed: options.seed,
     errors: options.errors ?? DEFAULT_ERROR_RATE,
+    openedTick: 0,
+    endedByPlayer: null,
     traffic: { live: peak !== null, skipped: traffic.skipped },
     counters: options.counters ?? NO_COUNTERS,
     radio: options.radio ?? null,
@@ -162,6 +168,8 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     const call = runToFirstCall(session);
     session.radio?.events([call], sim);
   }
+  session.openedTick = sim.world.tick;
+  session.counters.opened(session.openedTick);
   session.current = snapshot(session);
   session.previous = session.current;
   return session;
@@ -189,6 +197,8 @@ function runToFirstCall(session: Session): SimEvent {
  * lines for what happened in them.
  */
 export function advance(session: Session, realDtS: number): LogLine[] {
+  // Ended by the player (3A.5): stopped for good, whatever the controls say.
+  if (session.endedByPlayer !== null) return [];
   const due = advanceClock(session.clock, realDtS, session.controls, { tickS: TICK_S, maxTicksPerFrame: MAX_TICKS_PER_FRAME });
   session.clock = due.state;
   session.alpha = due.alpha;
@@ -268,6 +278,23 @@ export function requestCrossing(session: Session, callsign: string): LogLine[] {
 }
 
 /** The banner's text once the session has ended (a collision or a gridlock, rules.ts); null while it runs. */
+/** How the session ended (3A.5): by the player, or by a collision or gridlock (with the banner's text); null while it runs. */
+export type SessionOutcome = { by: 'player'; tick: number } | { by: 'collision' | 'gridlock'; tick: number; text: SessionEndText };
+
+/** The player ends the session (3A.5, "End session"): the clock stops for good, and the report follows. */
+export function endByPlayer(session: Session): void {
+  if (session.endedByPlayer !== null || getSession(session.sim).state === 'ended') return;
+  session.endedByPlayer = session.sim.world.tick;
+  session.controls.paused = true;
+}
+
+export function sessionOutcome(session: Session): SessionOutcome | null {
+  if (session.endedByPlayer !== null) return { by: 'player', tick: session.endedByPlayer };
+  const state = getSession(session.sim);
+  if (state.state !== 'ended') return null;
+  return { by: state.cause.kind, tick: state.tick, text: sessionEnd(state, session.endContext) };
+}
+
 export function endedText(session: Session): SessionEndText | null {
   const state = getSession(session.sim);
   return state.state === 'ended' ? sessionEnd(state, session.endContext) : null;

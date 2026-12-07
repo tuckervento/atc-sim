@@ -71,8 +71,19 @@ export interface LineRow {
   replayed: boolean;
 }
 
+/**
+ * The end-of-session report (3A.5; src/web/game/report.ts), when the session ends: how it ended,
+ * and its rows, a count with its rates or a single value.
+ */
+export interface ReportLogRow {
+  kind: 'report';
+  title: string;
+  ended: string[];
+  rows: ({ label: string; total: number; perHour: number | null; peakPerHour: number } | { label: string; value: string })[];
+}
+
 /** The rows the browser sends. */
-export type BrowserRow = TransmissionRow | LineRow;
+export type BrowserRow = TransmissionRow | LineRow | ReportLogRow;
 
 export interface SessionRow {
   kind: 'session';
@@ -173,11 +184,20 @@ const lineRow = shape({
   replayed: bool,
 });
 
+/** A report row's item: a single value, or a count with its rates. */
+const reportItem: Check = (v, path) =>
+  v !== null && typeof v === 'object' && 'value' in v
+    ? shape({ label: str, value: str })(v, path)
+    : shape({ label: str, total: num, perHour: orNull(num), peakPerHour: num })(v, path);
+
+const reportRow = shape({ kind: oneOf('report'), title: str, ended: list(str), rows: list(reportItem) });
+
 /** A browser's row, checked field by field: throws naming the first field that's wrong. */
 export function parseLogRow(raw: unknown): BrowserRow {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) fail('row', 'must be an object');
   const kind = (raw as Obj).kind;
   if (kind === 'transmission') return transmissionRow(raw, 'row') as TransmissionRow;
   if (kind === 'line') return lineRow(raw, 'row') as LineRow;
-  return fail('row.kind', `must be transmission or line, got ${JSON.stringify(kind)}`);
+  if (kind === 'report') return reportRow(raw, 'row') as ReportLogRow;
+  return fail('row.kind', `must be transmission, line or report, got ${JSON.stringify(kind)}`);
 }

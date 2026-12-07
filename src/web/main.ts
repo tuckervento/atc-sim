@@ -19,7 +19,8 @@ import { showSetup } from './game/setup.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
-import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
+import { sessionReport, type Report } from './game/report.ts';
+import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
 import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.ts';
@@ -118,6 +119,11 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     },
     onTogglePause: () => togglePause(),
     onSpeed: (speed) => setSpeed(speed),
+    onEnd: () => {
+      endByPlayer(session);
+      radio?.pause();
+      showEnd();
+    },
   });
   root.replaceChildren(mapBox, legend(airport, () => map.fit()), panel.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
@@ -220,7 +226,22 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     return true;
   }
 
+  /** The session's end (3A.5), the player's or the sim's: the report over the map, once; the controls go inactive. */
+  let reported = false;
+  function showEnd(): void {
+    if (reported) return;
+    const report = sessionReport(session);
+    if (report === null) return;
+    reported = true;
+    panel.setEnded();
+    refreshClock(session, panel);
+    mapBox.append(reportCard(report, airport.id));
+    if (sessionOutcome(session)?.by === 'player') panel.appendLines([infoLine(session, `${report.title}: you ended it.`)]);
+    radio?.logRow({ kind: 'report', title: report.title, ended: report.ended, rows: report.rows });
+  }
+
   function togglePause(): void {
+    if (sessionOutcome(session) !== null) return;
     session.controls.paused = !session.controls.paused;
     if (session.controls.paused) radio?.pause();
     else radio?.resume();
@@ -268,7 +289,6 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   window.addEventListener('blur', () => talk?.cancel());
 
   let last: number | null = null;
-  let banner: HTMLElement | null = null;
   let overlayErrorShown = false;
   const frame = (now: number) => {
     // The first frame has no previous one; rAF timestamps can also sit a hair before the last.
@@ -306,19 +326,42 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     }
     refreshClock(session, panel);
     panel.setCounters(counterRows(session.counters.read()));
-    if (!banner) {
-      // The session's end (a collision or a gridlock): a banner over the map, once. The sim keeps drawing; the counters have frozen with the score.
-      const ended = endedText(session);
-      if (ended) {
-        banner = el('section', 'ended');
-        banner.setAttribute('role', 'alert');
-        banner.append(el('h2', '', ended.title), ...ended.details.map((d) => el('p', '', d)));
-        mapBox.append(banner);
-      }
-    }
+    // A collision or gridlock ends it (the sim keeps drawing; the score has frozen): the report.
+    if (!reported && sessionOutcome(session) !== null) showEnd();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+/** The end-of-session report (3A.5, report.ts) as a card over the map: how it ended, the rows, then New session and Close. */
+function reportCard(report: Report, airportId: string): HTMLElement {
+  const card = el('section', 'report');
+  card.setAttribute('role', 'dialog');
+  card.append(el('h2', '', report.title), ...report.ended.map((line) => el('p', '', line)));
+  const table = el('table', '');
+  const head = el('tr', '');
+  head.append(el('th', '', ''), el('th', '', 'Total'), el('th', '', 'Average /h'), el('th', '', 'Peak 15 min /h'));
+  table.append(head);
+  const rate = (n: number | null) => (n === null ? '—' : n.toFixed(1));
+  for (const row of report.rows) {
+    const tr = el('tr', '');
+    if ('value' in row) {
+      const value = el('td', '', row.value);
+      value.colSpan = 3;
+      tr.append(el('th', '', row.label), value);
+    } else {
+      tr.append(el('th', '', row.label), el('td', '', String(row.total)), el('td', '', rate(row.perHour)), el('td', '', rate(row.peakPerHour)));
+    }
+    table.append(tr);
+  }
+  const again = el('a', 'button', 'New session');
+  again.setAttribute('href', `?airport=${encodeURIComponent(airportId)}`);
+  const close = el('button', '', 'Close');
+  close.addEventListener('click', () => card.remove());
+  const buttons = el('p', 'buttons');
+  buttons.append(again, close);
+  card.append(table, buttons);
+  return card;
 }
 
 /** A line of the app's own news for the log, at the sim's time now. */

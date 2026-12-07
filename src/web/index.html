@@ -95,27 +95,66 @@
         position: fixed;
         inset: 0 var(--side) 0 0;
       }
-      /* The session-ended banner (session-end.ts): over the map, which keeps drawing and panning under it. */
-      .map .ended {
+      /* The end-of-session report (3A.5, report.ts): a card over the map, which stays as it was under it. */
+      .map .report {
         position: absolute;
-        top: 16px;
+        top: 32px;
         left: 50%;
         transform: translateX(-50%);
-        max-width: 70%;
-        padding: 10px 16px;
-        background: rgba(58, 18, 18, 0.94);
-        border: 1px solid var(--error);
-        border-radius: 6px;
-        pointer-events: none;
+        width: min(560px, calc(100% - 32px));
+        padding: 16px 20px;
+        /* Nearly opaque: the map's lines and labels showed through the panel color and crossed the numbers. */
+        background: rgba(13, 17, 23, 0.97);
+        border: 1px solid var(--edge);
+        border-radius: 8px;
         z-index: 2;
       }
-      .map .ended h2 {
-        margin: 0 0 4px;
-        font-size: 16px;
+      .map .report h2 {
+        margin: 0 0 6px;
+        font-size: 18px;
+      }
+      .map .report p {
+        margin: 2px 0;
+      }
+      .map .report table {
+        width: 100%;
+        margin: 12px 0;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+      .map .report th,
+      .map .report td {
+        padding: 3px 6px;
+        border-bottom: 1px solid var(--edge);
+        text-align: right;
+      }
+      .map .report th:first-child {
+        text-align: left;
+        font-weight: normal;
+        color: var(--dim);
+      }
+      .map .report .buttons {
+        display: flex;
+        gap: 8px;
+      }
+      .map .report .button,
+      .map .report button {
+        font: inherit;
+        color: var(--text);
+        background: #1b2430;
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        padding: 4px 12px;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .side button.end.armed {
+        border-color: var(--error);
         color: var(--error);
       }
-      .map .ended p {
-        margin: 2px 0;
+      .side button:disabled {
+        opacity: 0.5;
+        cursor: default;
       }
       .side {
         position: fixed;

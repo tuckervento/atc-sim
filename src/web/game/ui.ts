@@ -17,7 +17,12 @@ export interface SidePanelHandlers {
   onSubmit(text: string): ParseError | null;
   onTogglePause(): void;
   onSpeed(speed: number): void;
+  /** "End session", clicked twice within END_CONFIRM_MS (3A.5). */
+  onEnd(): void;
 }
+
+/** "End session" needs a second click within this to end it (3A.5; Q: click twice). */
+export const END_CONFIRM_MS = 3000;
 
 export interface SidePanel {
   element: HTMLElement;
@@ -36,6 +41,8 @@ export interface SidePanel {
   focusInput(): void;
   /** A banner over the log: the sim stopped on an error. */
   showFatal(message: string): void;
+  /** The session has ended (3A.5): the pause, speed and End controls go inactive. */
+  setEnded(): void;
 }
 
 export function buildSidePanel(title: string, handlers: SidePanelHandlers): SidePanel {
@@ -53,7 +60,26 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     speeds.append(b);
     return { speed: s, button: b };
   });
-  bar.append(el('h1', '', title), clock, pause, speeds);
+  // End session (3A.5): the first click arms it for END_CONFIRM_MS, the second ends.
+  const end = el('button', 'end', 'End session');
+  let armed: number | null = null;
+  const disarm = () => {
+    if (armed !== null) window.clearTimeout(armed);
+    armed = null;
+    end.textContent = 'End session';
+    end.classList.remove('armed');
+  };
+  end.addEventListener('click', () => {
+    if (armed === null) {
+      end.textContent = 'Really end? (click again)';
+      end.classList.add('armed');
+      armed = window.setTimeout(disarm, END_CONFIRM_MS);
+      return;
+    }
+    disarm();
+    handlers.onEnd();
+  });
+  bar.append(el('h1', '', title), clock, pause, speeds, end);
 
   // Counters (counters.ts, over the sim's score).
   const counters = el('dl', 'counters');
@@ -186,6 +212,10 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     showFatal(message) {
       fatal.textContent = message;
       fatal.hidden = false;
+    },
+    setEnded() {
+      for (const b of [pause, end, ...speedButtons.map((x) => x.button)]) b.disabled = true;
+      end.textContent = 'Session over';
     },
   };
 }

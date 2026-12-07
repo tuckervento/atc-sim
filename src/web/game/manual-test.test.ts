@@ -11,7 +11,8 @@ import { loadAirport } from '../../airport/load.ts';
 import { getSession, getUnauthorizedCrossings } from '../../sim/sim.ts';
 import { counterRows, scoreCounters } from './counters.ts';
 import type { LogLine } from './event-log.ts';
-import { advance, createSession, requestCrossing, submit, type Session } from './session.ts';
+import { sessionReport } from './report.ts';
+import { advance, createSession, endByPlayer, requestCrossing, submit, type Session } from './session.ts';
 
 /** The doc's URL: `?airport=KJFK&seed=5`. */
 const SEED = 5;
@@ -103,5 +104,16 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
     expect(getSession(session.sim)).toEqual({ state: 'running' });
     // Nothing the doc's player typed was refused.
     expect(log.filter((l) => l.kind === 'unable' && (l.callsign === DEP || l.callsign === ARR))).toEqual([]);
+    // The player ends it (3A.5): the report counts the two, and no unauthorized crossing.
+    endByPlayer(session);
+    const report = sessionReport(session);
+    expect(report?.ended).toEqual(['You ended it.']);
+    expect(report?.rows.map((r) => [r.label, 'total' in r ? r.total : r.value])).toEqual([
+      ['Played', expect.stringMatching(/^\d+:\d\d$/)],
+      ['Departures', 1],
+      ['Arrivals at gate', 1],
+      ['Total', 2],
+      ['Unauthorized crossings', '0'],
+    ]);
   }, 60_000);
 });

@@ -5,21 +5,25 @@
 // shows placeholders: the session's default, for tests that don't look at the panel. Pure here:
 // the panel's rows from the values.
 
-import { getScore, type Sim, type SimEvent } from '../../sim/sim.ts';
+import { getScore, getUnauthorizedCrossings, type Sim, type SimEvent } from '../../sim/sim.ts';
 
 /** PRD §4.2–4.3 scoring points: a departure counts at takeoff, an arrival at its gate. */
 export interface CounterValues {
   departures: number;
   arrivals: number;
-  /** Movements (departures + arrivals) an hour, averaged since the start. null: too early to say. */
+  /** Movements (departures + arrivals) an hour, averaged since the session opened (3A.5). null: too early to say. */
   ratePerHour: number | null;
   /** The busiest rolling 15 minutes so far, as movements an hour. null: too early to say. */
   peak15PerHour: number | null;
+  /** Runway crossings made without tower's approval (PRD §4.5, §4.8; 3A.5). */
+  unauthorizedCrossings: number;
 }
 
 export interface Counters {
   /** Every sim event, in order, as the session drains it; `sim` as of the end of those ticks. */
   observe(events: readonly SimEvent[], sim: Sim): void;
+  /** The tick the session opened (its first call, P.8): the averages run from it (3A.5). */
+  opened(tick: number): void;
   /** The current values. null: not wired, so the panel shows placeholders. */
   read(): CounterValues | null;
 }
@@ -27,6 +31,7 @@ export interface Counters {
 /** No counters: placeholders in every row. */
 export const NO_COUNTERS: Counters = {
   observe() {},
+  opened() {},
   read: () => null,
 };
 
@@ -37,14 +42,24 @@ export const NO_COUNTERS: Counters = {
  */
 export function scoreCounters(): Counters {
   let sim: Sim | null = null;
+  let from = 0;
   return {
     observe(_events, observed) {
       sim = observed;
     },
+    opened(tick) {
+      from = tick;
+    },
     read() {
       if (sim === null) return null;
-      const score = getScore(sim);
-      return { departures: score.departures.total, arrivals: score.arrivals.total, ratePerHour: score.combined.perHour, peak15PerHour: score.combined.peakPerHour };
+      const score = getScore(sim, from);
+      return {
+        departures: score.departures.total,
+        arrivals: score.arrivals.total,
+        ratePerHour: score.combined.perHour,
+        peak15PerHour: score.combined.peakPerHour,
+        unauthorizedCrossings: getUnauthorizedCrossings(sim).length,
+      };
     },
   };
 }
@@ -55,12 +70,12 @@ export interface CounterRow {
 }
 
 const PLACEHOLDER = '—';
-const LABELS = ['Departures', 'Arrivals', 'Total', 'Rate /h', 'Peak 15 min /h'] as const;
+const LABELS = ['Departures', 'Arrivals', 'Total', 'Rate /h', 'Peak 15 min /h', 'Unauthorized crossings'] as const;
 
 export function counterRows(values: CounterValues | null): CounterRow[] {
   if (values === null) return LABELS.map((label) => ({ label, value: PLACEHOLDER }));
   const rate = (r: number | null) => (r === null ? PLACEHOLDER : r.toFixed(1));
   const shown = [values.departures, values.arrivals, values.departures + values.arrivals].map(String);
-  shown.push(rate(values.ratePerHour), rate(values.peak15PerHour));
+  shown.push(rate(values.ratePerHour), rate(values.peak15PerHour), String(values.unauthorizedCrossings));
   return LABELS.map((label, i) => ({ label, value: shown[i] ?? PLACEHOLDER }));
 }

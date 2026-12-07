@@ -8,7 +8,7 @@ import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
 import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
-import { advance, createSession, drawnAircraft, requestCrossing, startupLines, submit, type Session, type SessionRadio } from './session.ts';
+import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -63,6 +63,35 @@ describe('a session', () => {
       expect(session.openingLines).toEqual([]);
       expect(startupLines(session).map((l) => l.text)).toEqual([expect.stringMatching(/^No live traffic at /)]);
     }
+  });
+
+  it("knows when it opened (3A.5): at the first call, or at 0:00", () => {
+    const kjfk = loadAirport(kjfkBase, kjfkOverrides);
+    const opened = createSession(kjfk, { seed: 5, startAtFirstCall: true });
+    expect(opened.openedTick).toBe(opened.sim.world.tick);
+    expect(opened.openedTick).toBeGreaterThan(0);
+    expect(createSession(TEST, { seed: 1 }).openedTick).toBe(0);
+  }, 30_000);
+
+  it('ends when the player ends it (3A.5): the clock stops for good, and the outcome says so', () => {
+    const session = createSession(TEST, { seed: 1 });
+    run(session, 60);
+    expect(sessionOutcome(session)).toBeNull();
+    const tick = session.sim.world.tick;
+    endByPlayer(session);
+    expect(sessionOutcome(session)).toEqual({ by: 'player', tick });
+    session.controls.paused = false;
+    run(session, 60);
+    expect(session.sim.world.tick).toBe(tick);
+  });
+
+  it("ends when the sim ends it (a collision): the outcome carries the banner's text", () => {
+    const session = createSession(TEST, { seed: 1 });
+    addAircraft(session.sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    addAircraft(session.sim, { callsign: 'DAL2', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    run(session, 1);
+    const outcome = sessionOutcome(session);
+    expect(outcome).toMatchObject({ by: 'collision', text: { title: expect.stringMatching(/collision/) } });
   });
 
   it('runs no traffic at an airport without live traffic (KLGA), and says so', () => {
