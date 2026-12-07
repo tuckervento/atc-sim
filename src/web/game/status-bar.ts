@@ -1,0 +1,55 @@
+// The status bar's text (Phase 3 PLAN 3A.6; PRD §5): the clock, the runway configuration in use,
+// tower's pending crossing requests, and the live counts. ATIS (3C.1) and traffic-flow notices
+// (3B.5) join it later. Pure: no DOM.
+
+import { configurationIdOf } from '../../airport/graph.ts';
+import { crossingRequests, TICK_HZ } from '../../sim/sim.ts';
+import { counterRows, type CounterValues } from './counters.ts';
+import { formatSimTime } from './event-log.ts';
+import type { Session } from './session.ts';
+
+export interface StatusBar {
+  /** The sim clock, as the log writes it. */
+  clock: string;
+  /** Each runway end in use and its roles: "31L DEP/ARR · 31R ARR". */
+  config: string;
+  /** Crossings asked of tower and not yet approved: "TWR: DAL4 36 requested · JBU12 36 held". */
+  tower: string;
+  /** The live counters on one line (counters.ts): "DEP 12 ARR 15 · 27 · 14.2/h · peak 20.0/h · unauth 0". */
+  counts: string;
+}
+
+const PLACEHOLDER = '—';
+
+export function statusBar(session: Session): StatusBar {
+  return {
+    clock: formatSimTime(session.sim.world.tick / TICK_HZ),
+    config: configText(session),
+    tower: towerText(session),
+    counts: countsText(session.counters.read()),
+  };
+}
+
+function configText(session: Session): string {
+  const id = configurationIdOf(session.airport);
+  const config = session.airport.configurations.find((c) => c.id === id);
+  if (!config) return 'no runway configuration';
+  return config.runways
+    .map((r) => {
+      const roles = [r.roles.includes('departures') ? 'DEP' : null, r.roles.includes('arrivals') ? 'ARR' : null].filter((x) => x !== null);
+      return `${r.end} ${roles.join('/')}`;
+    })
+    .join(' · ');
+}
+
+function towerText(session: Session): string {
+  const pending = crossingRequests(session.sim).filter((r) => r.state !== 'approved');
+  if (pending.length === 0) return `TWR: ${PLACEHOLDER}`;
+  return `TWR: ${pending.map((r) => [r.callsign, ...r.runways, r.state].join(' ')).join(' · ')}`;
+}
+
+export function countsText(v: CounterValues | null): string {
+  // counterRows formats each value: placeholders before the first observe, rates to one place.
+  const [dep, arr, total, rate, peak, unauth] = counterRows(v).map((r) => r.value);
+  return `DEP ${dep} ARR ${arr} · ${total} · ${rate}/h · peak ${peak}/h · unauth ${unauth}`;
+}

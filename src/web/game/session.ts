@@ -5,6 +5,7 @@
 import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
 import { applyCommand, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
+import type { Command } from '../../sim/commands.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation } from '../../voice/answer.ts';
 import type { Reply } from '../../voice/radio.ts';
@@ -18,6 +19,7 @@ import { sessionEnd, type EndContext, type SessionEndText } from './session-end.
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
+import { understand, type Understood } from './understood.ts';
 
 /** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
 export const MAX_TICKS_PER_FRAME = 8;
@@ -92,6 +94,10 @@ export interface Session {
   readonly departureEnds: string[];
   /** The log lines for what happened before the session opened (`startAtFirstCall`), oldest first; the page shows them at the start. Empty otherwise. */
   readonly openingLines: LogLine[];
+  /** What the game understood the player to say, per aircraft (3A.6, understood.ts): every command path records here. */
+  readonly understood: Map<string, Understood>;
+  /** The tick each aircraft on ground's frequency called it (`check-in`, `clear-of-runway`), for the strips' order (3A.6). */
+  readonly calledAt: Map<string, number>;
 }
 
 export function createSession(airport: Airport, options: SessionOptions): Session {
@@ -158,6 +164,8 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     alpha: 0,
     terminals,
     openingLines: [],
+    understood: new Map(),
+    calledAt: new Map(),
     departureEnds: (config?.runways ?? []).filter((r) => r.roles.includes('departures')).map((r) => r.end),
   };
   // The counters see the sim from the start, before its first events.
@@ -238,6 +246,7 @@ export function submit(session: Session, input: string): SubmitResult {
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.type === 'exit-priorities' ? null : parsed.command.callsign, text };
   applyCommand(session.sim, parsed.command);
   const { events, lines } = drain(session);
+  noteUnderstood(session, parsed.command, events);
   if (events.length > 0) session.radio?.transmission(events, session.sim);
   return { ok: true, lines: [echo, ...lines] };
 }
@@ -262,6 +271,7 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
   }
   applyCommand(session.sim, interpretation.command);
   const { events, lines } = drain(session);
+  noteUnderstood(session, interpretation.command, events);
   radio.transmission(events, session.sim, reply);
   return { lines: [echo, ...lines], events };
 }
@@ -305,11 +315,34 @@ export function drawnAircraft(session: Session): MapAircraft[] {
   return interpolateAircraft(session.previous, session.current, session.alpha);
 }
 
+/** Records what the game understood from `command` (3A.6), given the events applying it caused. */
+function noteUnderstood(session: Session, command: Command, events: readonly SimEvent[]): void {
+  if (command.type !== 'transmission' || command.callsign === null) return;
+  const next = understand(session.understood.get(command.callsign), command, events);
+  if (next !== undefined) session.understood.set(command.callsign, next);
+}
+
+/**
+ * Keeps the strips' records (3A.6) to the aircraft on ground's frequency: a first call notes its
+ * tick; an aircraft gone from the sim, or taken by tower or ramp, loses its records.
+ */
+function noteFrequency(session: Session, events: readonly SimEvent[]): void {
+  for (const e of events) {
+    if (e.callsign !== null && FIRST_CALL_TYPES.has(e.type)) session.calledAt.set(e.callsign, e.tick);
+  }
+  // Read only, as the soak reads it (soak/run.ts): views of every aircraft each drain would be waste.
+  const ground = new Set(session.sim.world.aircraft.filter((a) => a.controller === 'ground').map((a) => a.callsign));
+  for (const records of [session.understood, session.calledAt]) {
+    for (const callsign of records.keys()) if (!ground.has(callsign)) records.delete(callsign);
+  }
+}
+
 /** The events since the last drain, told to the counters, and their log lines. The caller tells the radio. */
 function drain(session: Session): { events: SimEvent[]; lines: LogLine[] } {
   const events = drainEvents(session.sim);
   if (events.length === 0) return { events, lines: [] };
   session.counters.observe(events, session.sim);
+  noteFrequency(session, events);
   const { state, lines } = logEvents(session.log, events, session.logContext);
   session.log = state;
   return { events, lines };

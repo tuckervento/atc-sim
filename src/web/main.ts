@@ -1,7 +1,7 @@
 // The web app's entry (PLAN 1.7, 1.13): the airport map chosen by `?airport=<ID>`, with the sim
 // running on it in real time from `?seed=<n>` (default 1). Wiring only: the session (game/
-// session.ts) runs the sim, the map draws it, the side panel (game/ui.ts) holds the clock, the
-// counters, the log and the dev console.
+// session.ts) runs the sim, the map draws it, the status bar (game/ui.ts) holds the clock and the
+// counts, and the side panel the flight strips, the cards, the log and the dev console.
 //
 // Voice (Phase 2 PLAN, 2.5) is in the dev build only: `import.meta.env.DEV` is false in
 // `npm run build`, so the built page never loads game/voice-setup.ts or reaches for the voice
@@ -11,7 +11,7 @@ import { configurationIdOf, withConfiguration } from '../airport/graph.ts';
 import { AirportLoadError } from '../airport/load.ts';
 import type { Airport } from '../airport/types.ts';
 import { withCallsign } from './game/console.ts';
-import { counterRows, scoreCounters } from './game/counters.ts';
+import { scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseInterpParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
@@ -21,7 +21,9 @@ import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, 
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { sessionReport, type Report } from './game/report.ts';
 import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session } from './game/session.ts';
-import { buildSidePanel, type SidePanel } from './game/ui.ts';
+import { statusBar } from './game/status-bar.ts';
+import { stripsOf } from './game/strips.ts';
+import { buildSidePanel, buildStatusBar, type SidePanel, type StatusBarView } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
 import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.ts';
 import { mountMap, type MapHandle } from './map/map-view.ts';
@@ -113,6 +115,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       if (!result.ok) return result.error;
       panel.appendLines(result.lines);
       panel.setExitPriorities(exitPrioritiesText(session.sim));
+      refreshStrips();
       const lead = primary(selection);
       panel.setInput(lead ? withCallsign('', lead) : '');
       return null;
@@ -124,8 +127,10 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       radio?.pause();
       showEnd();
     },
+    onPickStrip: (callsign, shift) => select(click(selection, callsign, shift)),
   });
-  root.replaceChildren(mapBox, legend(airport, () => map.fit()), panel.element);
+  const status: StatusBarView = buildStatusBar();
+  root.replaceChildren(status.element, mapBox, legend(airport, () => map.fit()), panel.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
     onPick: (callsign, clicked) => pick(callsign, clicked),
     onSecondary: () => {
@@ -149,6 +154,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     map.setSelected(colorsOf(next));
     highlightGates();
     refreshCards();
+    refreshStrips();
     const lead = primary(next);
     // Not for an aircraft that left: that is no click, and the console may hold a half-typed line.
     if (prefill && lead !== null) panel.setInput(withCallsign(panel.getInput(), lead));
@@ -169,6 +175,13 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   function refreshCards(): void {
     cardsShownAt = performance.now();
     panel.setCards(cardsOf(session.sim, selection));
+  }
+
+  /** The flight strips (3A.6), redrawn about twice a second and at once after a command or a new selection. */
+  let stripsShownAt = 0;
+  function refreshStrips(): void {
+    stripsShownAt = performance.now();
+    panel.setStrips(stripsOf(session), colorsOf(selection));
   }
 
   /**
@@ -223,6 +236,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       return false;
     }
     panel.appendLines(result.lines);
+    refreshStrips();
     return true;
   }
 
@@ -234,7 +248,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     if (report === null) return;
     reported = true;
     panel.setEnded();
-    refreshClock(session, panel);
+    refreshStatus(session, status, panel);
     mapBox.append(reportCard(report, airport.id));
     if (sessionOutcome(session)?.by === 'player') panel.appendLines([infoLine(session, `${report.title}: you ended it.`)]);
     radio?.logRow({ kind: 'report', title: report.title, ended: report.ended, rows: report.rows });
@@ -245,7 +259,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     session.controls.paused = !session.controls.paused;
     if (session.controls.paused) radio?.pause();
     else radio?.resume();
-    refreshClock(session, panel);
+    refreshStatus(session, status, panel);
   }
 
   /** The speed buttons and the 1, 2, 4 keys (P.17). */
@@ -266,6 +280,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     else if (key === 'request-crossing') {
       const lead = primary(selection);
       if (lead) panel.appendLines(requestCrossing(session, lead));
+      refreshStrips();
     } else if (key === 'push-to-talk') talk?.keyDown();
     else if (key === 'speed-1') setSpeed(1);
     else if (key === 'speed-2') setSpeed(2);
@@ -313,6 +328,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       // Gates come and go as aircraft park and leave: kept up to date about once a second.
       if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
       if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
+      if (now - stripsShownAt >= 500) refreshStrips();
       map.setCommittedExits(committedExits(session.sim));
       map.setOccupiedSegments(occupiedSegments(session.sim));
       map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
@@ -324,8 +340,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
         console.error(e);
       }
     }
-    refreshClock(session, panel);
-    panel.setCounters(counterRows(session.counters.read()));
+    refreshStatus(session, status, panel);
     // A collision or gridlock ends it (the sim keeps drawing; the score has frozen): the report.
     if (!reported && sessionOutcome(session) !== null) showEnd();
     requestAnimationFrame(frame);
@@ -370,8 +385,10 @@ function infoLine(session: Session, text: string): LogLine {
   return { tick, time: formatSimTime(tick / TICK_HZ), kind: 'info', callsign: null, text };
 }
 
-function refreshClock(session: Session, panel: SidePanel): void {
-  panel.setClock(formatSimTime(session.sim.world.tick / TICK_HZ), session.controls.paused);
+/** The status bar (clock, configuration, tower's requests, counts) and the pause button's label. */
+function refreshStatus(session: Session, status: StatusBarView, panel: SidePanel): void {
+  status.set(statusBar(session), session.controls.paused);
+  panel.setPaused(session.controls.paused);
 }
 
 function legend(airport: Airport, onFit: () => void): HTMLElement {

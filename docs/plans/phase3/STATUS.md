@@ -1,19 +1,78 @@
 # STATUS
 
-_Last updated: 2026-12-06 (3A.5 done; 3A.6 next)_
+_Last updated: 2026-12-07 (3A.6 done; 3A.7 next)_
 
 ## Snapshot
 
-5 of 27 tasks done: 3A.1–3A.5.
-- 3A.5 is done: "End session" (two clicks) stops the session for good and shows the report over
-  the map: how it ended, time played, departures, arrivals at gate and both (total, average an
-  hour, 15-minute peak an hour), unauthorized crossings; New session or Close. A collision or
-  gridlock shows the same report in place of the old banner. Averages count from the opening
-  (Q); the live counters show unauthorized crossings.
-- `npm test` 993 of 993; typecheck exit 0. No soak: the sim's score default is unchanged.
-- Next: 3A.6, strips and the status bar. (3A.10 any time before 3A.9.)
+6 of 27 tasks done: 3A.1–3A.6.
+- 3A.6 is done: flight strips in the side panel (Departures / Arrivals, one per aircraft on
+  ground's frequency, from its call until tower or ramp takes it), each with the route as the game
+  understood the player, its handoff, crossing state and an arrival's gate; a click selects. A
+  status bar across the top: clock, configuration, tower's pending crossing requests, and the
+  counts (the panel's counters block moved there, Q).
+- `npm test` 1009 of 1009; typecheck exit 0. No soak: the sim change is a read-only view.
+- 3A.5 committed this cycle (7641ef7), before 3A.6 began (Q).
+- Next: 3A.7, the radio log on a toggle. (3A.10 any time before 3A.9.)
 
 ## Completed
+
+- [x] 3A.6 — Flight strips and the status bar — done 2026-12-07 (me, inline on main; uncommitted)
+  — verified:
+  - **The code:**
+    - `src/sim/sim.ts` `crossingRequests(sim)`: tower's open requests (requested, held with why)
+      and its unused approvals, runways as tower says them. Read only; nothing else in the sim
+      changed.
+    - New `src/web/game/understood.ts`: `understand(prev, command, events)`, the player's version
+      of each aircraft's taxi (corrections and added hold-shorts folded in) and handoff. Only what
+      the pilot took counts (each instruction's `command-applied` / `unable` / `ambiguous`, matched
+      by position; it throws if the count differs); a refused taxi is kept one transmission for a
+      correction (P.20), as apply.ts does.
+    - `session.ts`: `understood` and `calledAt` maps; `submit` and `applyHeard` record what was
+      understood (so typed, drawn, hotkey and spoken commands all do); `drain` notes first calls
+      and drops both records for aircraft no longer ground's.
+    - New `src/web/game/strips.ts` `stripsOf(session)`: ground's aircraft, by role, in call order
+      (one that never called, as in sim tests, first); callsign, type, where, route (console
+      syntax), `→TWR`/`→RAMP`, crossing (asked / held: why / approved, and clearances held),
+      arrival gate (gate open / no gate free / waiting for a gate at T), `flags` empty for 3B.
+    - New `src/web/game/status-bar.ts`: clock, configuration ("31L DEP/ARR · 31R DEP/ARR"),
+      `TWR:` pending requests, counts (one line, from `counterRows`).
+    - `card.ts`: `terse` exported (the strips use it). `ui.ts`: `buildStatusBar`; the strips area
+      above the cards (redrawn on change, click and Shift-click select); the clock and the
+      counters block left the panel (`setClock`/`setCounters` → `setPaused`/`setStrips`).
+      `main.ts`: the bar on top; strips refreshed twice a second and at once after a command or
+      a selection. `index.html`: `--status`, the map and panel below it, bar and strip CSS; the
+      old clock and counters rules removed.
+  - **Tests** (each red first, or shown to fail under a mutation of the code it covers, restored
+    after): `sim.test.ts` 1 (`crossingRequests`: requested, approved, gone once used);
+    `understood.test.ts` 7 (taxi; correction; refused taxi then correction; `hs`; handoff, and an
+    unknown callsign records nothing; typed and drawn the same; spoken through `applyHeard` the
+    same as typed); `strips.test.ts` 5 (which aircraft, grouping, call order; text after a taxi;
+    after a correction; handoff `→TWR`, the crossing asked → approved → cleared, the strip and
+    records gone when tower takes it; arrival gate states and none for a departure);
+    `status-bar.test.ts` 3. The typed-versus-drawn test is an equivalence (both go through
+    `submit`); no mutation applies. Not tested: the bar leaving out approved crossings.
+  - **Two failures in my own new test, reported to Q before fixing** (Q: "fix the test that
+    way", "make those test fixes"): the handoff test's route crosses 36 at aH1, so it needed a
+    crossing (now the real request → approval → `cross 36` flow); and TEST's west configuration
+    has live traffic, so the strip tests look only at the aircraft they add.
+  - **No existing test edited.**
+  - **Checks:** typecheck exit 0; **`npm test` 1009 of 1009** (111 files, run alone).
+  - **In the browser** (dev, no voice server, nothing paid; Chrome DevTools), KJFK seed 5:
+    - SAS812's check-in at 4:12 → a strip under Departures ("SAS812 A333 31L/31R / no taxi given").
+    - A click on the strip selected it: the strip edged in its colour, its card shown, the
+      console pre-filled.
+    - Typed `SAS812 taxi 31L via N A J Z hs J, cross 4L at J` → "taxi 31L via N A J Z hs J",
+      "cleared: cross 4L/22R at J"; M → `→TWR`.
+    - At J, T → "cross 4L approved" (tower's 3 s beat passed at 4× before the read, so
+      "requested" wasn't seen in the browser; the tests cover it).
+    - C → tower took it at the 31L hold at 10:43 and its strip went; later check-ins filled the
+      bay, arrivals "gate open". The status bar showed the clock with PAUSED, the configuration,
+      `TWR: —`, the counts.
+    - My own slow continue let the 4L approval lapse (`crossing 4L cancelled: not used`), and
+      the crossing counted: `unauth 1` in the bar. The sim's rule, not a fault.
+    - Console: only the expected voice-server connection error.
+  - **Not tried in the browser:** a drawn route on a strip (unit tested), a held crossing, an
+    arrival's "no gate free" / "waiting for a gate".
 
 - [x] 3A.5 — End of session and the report — done 2026-12-06 (me, inline on main; uncommitted) —
   verified:
@@ -283,7 +342,23 @@ _Last updated: 2026-12-06 (3A.5 done; 3A.6 next)_
   - **The report replaces the collision/gridlock banner**, carrying its text; the banner's CSS
     went with it.
 
+- **3A.6** (2026-12-07):
+  - **Q's picks** (this cycle's plan): a strip stays while the aircraft is ground's, marked
+    `→TWR`/`→RAMP` once handed off, and goes when tower or ramp takes it (as the PRD mockup's
+    "HOLD SHORT 31L→TWR"); the panel's six counters moved into the status bar as one line.
+  - **The understood record holds the taxi and the handoff only:** what 3C.2's mistakes can change
+    (runway, taxiway, turn, hold-short). Crossing clearances and tower's answers on the strip are
+    read from the sim.
+  - **A strip's route is as given:** hold-shorts already passed aren't struck off.
+  - **The cleared crossing reads as the sim's runway id** ("cross 4L/22R at J", as the card does),
+    while tower's request states use the designator ("cross 4L approved"). Small; changeable at
+    playtest A.
+  - **For playtest A, the panel is crowded:** at a 1440×700 window, the strips (up to 40% of the
+    panel) and a selected card leave the event log about two lines. Q to judge by playing; 3A.7's
+    radio log and its open question (whether the event log stays) bear on it.
+  - **3A.5 committed at the start of this cycle** (Q), as 7641ef7.
+
 ## Next Up
 
-- **3A.6 — Flight strips and the status bar** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm
-  start) can go any time before playtest A (3A.9).
+- **3A.7 — The radio log on a toggle** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm start)
+  can go any time before playtest A (3A.9).

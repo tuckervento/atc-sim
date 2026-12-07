@@ -29,6 +29,42 @@
         position: fixed;
         inset: 0;
         --side: 400px;
+        /* The status bar across the top (3A.6, layout C); the map and the side panel sit below it. */
+        --status: 32px;
+      }
+      .status {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--status);
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 12px;
+        overflow: hidden;
+        white-space: nowrap;
+        background: #0a0e14;
+        border-bottom: 1px solid var(--edge);
+        font: 13px ui-monospace, Menlo, monospace;
+      }
+      .status .clock {
+        font-weight: bold;
+        font-size: 15px;
+        min-width: 7.5em;
+      }
+      .status .clock.paused {
+        color: #f5c518;
+      }
+      .status .tower {
+        color: #ffb454;
+        flex: 1 1 auto;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .status .counts {
+        margin-left: auto;
       }
       /* The setup screen (3A.4, game/setup.ts): a card in place of the page until Start. */
       .setup {
@@ -93,7 +129,7 @@
       /* The map leaves the right-hand side to the game panel. */
       .map {
         position: fixed;
-        inset: 0 var(--side) 0 0;
+        inset: var(--status) var(--side) 0 0;
       }
       /* The end-of-session report (3A.5, report.ts): a card over the map, which stays as it was under it. */
       .map .report {
@@ -158,7 +194,7 @@
       }
       .side {
         position: fixed;
-        top: 0;
+        top: var(--status);
         right: 0;
         bottom: 0;
         width: var(--side);
@@ -194,32 +230,50 @@
         margin: 0;
         font-size: 14px;
       }
-      .side .clock {
-        font: bold 16px ui-monospace, Menlo, monospace;
-        min-width: 7.5em;
-      }
-      .side .clock.paused {
-        color: #f5c518;
-      }
       .side .speeds {
         display: flex;
         gap: 4px;
       }
-      .side .counters {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 2px 12px;
-        margin: 0;
-        padding: 8px 10px;
+      /* Flight strips (3A.6): Departures, then Arrivals; a click selects. */
+      .side .strips {
+        flex: none;
+        max-height: 40%;
+        overflow-y: auto;
+        padding: 4px 10px 6px;
         border-bottom: 1px solid var(--edge);
-        font-size: 13px;
+        font: 12px/1.35 ui-monospace, Menlo, monospace;
       }
-      .side .counters dt {
+      .side .strips h2 {
+        margin: 4px 0 3px;
+        font: 600 11px system-ui, sans-serif;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
         color: var(--dim);
       }
-      .side .counters dd {
+      .side .strip {
+        margin: 0 0 3px;
+        padding: 2px 8px;
+        border-left: 4px solid var(--edge);
+        background: rgba(255, 255, 255, 0.04);
+        cursor: pointer;
+      }
+      .side .strip:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .side .strip p {
         margin: 0;
-        font-family: ui-monospace, Menlo, monospace;
+      }
+      .side .strip .tag {
+        margin-left: 6px;
+        padding: 0 4px;
+        border: 1px solid var(--accent);
+        border-radius: 3px;
+        color: var(--accent);
+        font-size: 11px;
+      }
+      .side .strip .route.none,
+      .side .strip .note {
+        color: var(--dim);
       }
       .side .exits {
         margin: 0;

@@ -5,7 +5,7 @@ import { loadAirport } from '../airport/load.ts';
 import { footprintsOverlap } from './footprint.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { SPACING_M } from './traffic.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, routeStartOf, stateHash, step, TICK_S, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, crossingRequests, drainEvents, getAircraft, routeStartOf, stateHash, step, TICK_S, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import eLoop from './__fixtures__/e-loop.overrides.json' with { type: 'json' };
 
@@ -105,6 +105,23 @@ describe('routeStartOf: where a new clearance would start (3A.2, for drawn route
 
   it('throws for an unknown callsign', () => {
     expect(() => routeStartOf(createSim(TEST, { seed: 1 }), 'NOPE1')).toThrow(/NOPE1/);
+  });
+});
+
+describe('crossingRequests: tower crossing requests and unused approvals (3A.6, for strips and the status bar)', () => {
+  it('a request is "requested" until tower answers, then "approved" until used', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'cHS', arrivedVia: 'cHS-bC' } });
+    transmit(sim, 'JBU11 taxi ramp T2 via C A TC');
+    for (let i = 0; i < 100 && getAircraft(sim, 'JBU11').status !== 'holding-short'; i++) step(sim, 1);
+    expect(crossingRequests(sim)).toEqual([]);
+    transmit(sim, 'JBU11 request-crossing');
+    expect(crossingRequests(sim)).toEqual([{ callsign: 'JBU11', runways: ['27'], state: 'requested', reason: null }]);
+    for (let i = 0; i < 100 && crossingRequests(sim)[0]?.state === 'requested'; i++) step(sim, 1);
+    expect(crossingRequests(sim)).toEqual([{ callsign: 'JBU11', runways: ['27'], state: 'approved', reason: null }]);
+    transmit(sim, 'JBU11 cross 27');
+    for (let i = 0; i < 3000 && crossingRequests(sim).length > 0; i++) step(sim, 1);
+    expect(crossingRequests(sim)).toEqual([]);
   });
 });
 

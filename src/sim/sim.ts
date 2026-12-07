@@ -38,7 +38,7 @@ import type { Taxi } from './commands.ts';
 import { bodyAxisOf } from './footprint.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
-import { APPROACH_SPEED_MPS, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
+import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
 import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, type RampOptions } from './ramp.ts';
 import { checkRules, initialRulesState } from './rules.ts';
 import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts';
@@ -432,6 +432,34 @@ export function getAircraft(sim: Sim, callsign: string): AircraftView {
 /** The player's exit priorities for tower (P.19), per runway end, in the order first set. A copy. */
 export function exitPriorities(sim: Sim): { runwayEnd: string; exits: string[] }[] {
   return sim.world.tower.exitPriorities.map((p) => ({ runwayEnd: p.runwayEnd, exits: [...p.exits] }));
+}
+
+/** A crossing the player asked tower for (`crossingRequests`): asked, held by tower (with why), or approved and not yet used. */
+export interface CrossingRequestView {
+  callsign: string;
+  /** As tower says them (the end in use, else the first end). Empty for a request tower will answer "unable". */
+  runways: string[];
+  state: 'requested' | 'held' | 'approved';
+  /** Tower's reason while held; null otherwise. */
+  reason: string | null;
+}
+
+/**
+ * Tower's open crossing requests, then its approvals not yet used (3A.6: the strips and the status
+ * bar), each in the order tower keeps them. Read only.
+ */
+export function crossingRequests(sim: Sim): CrossingRequestView[] {
+  const tower = sim.world.tower;
+  const requests = tower.requests.map((r): CrossingRequestView => ({
+    callsign: r.callsign,
+    runways: 'unable' in r.target ? [] : designators(sim, r.target.runways),
+    state: r.held ? 'held' : 'requested',
+    reason: r.held ? r.reason : null,
+  }));
+  const approvals = tower.approvals
+    .filter((a) => !a.entered)
+    .map((a): CrossingRequestView => ({ callsign: a.callsign, runways: designators(sim, a.runways), state: 'approved', reason: null }));
+  return [...requests, ...approvals];
 }
 
 /** A committed arrival's way out, for the map (`committedExits`). */

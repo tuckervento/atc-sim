@@ -1,12 +1,15 @@
-// The game's side panel (PLAN 1.13): sim clock, pause and speed, the live counters' slot, the
-// event log and the dev console. DOM only, kept thin: what to show comes from the pure modules
-// (counters.ts, event-log.ts, console.ts); main.ts wires it to the session.
+// The game's side panel (PLAN 1.13): pause and speed, the flight strips (3A.6), the selected
+// aircraft's cards, the event log and the dev console; and the status bar across the top (3A.6):
+// clock, configuration, tower's pending requests, the counts. DOM only, kept thin: what to show
+// comes from the pure modules (strips.ts, status-bar.ts, card.ts, event-log.ts, console.ts);
+// main.ts wires it to the session.
 
 import type { ParseError } from '../../sim/terse.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
 import type { PanelCard } from './card.ts';
-import type { CounterRow } from './counters.ts';
 import type { LogLine } from './event-log.ts';
+import type { StatusBar } from './status-bar.ts';
+import type { Strip, StripBay } from './strips.ts';
 
 /** The log keeps this many lines on the page; older ones are dropped. */
 const LOG_LIMIT = 500;
@@ -19,6 +22,8 @@ export interface SidePanelHandlers {
   onSpeed(speed: number): void;
   /** "End session", clicked twice within END_CONFIRM_MS (3A.5). */
   onEnd(): void;
+  /** A click on a flight strip (3A.6): select its aircraft, as a click on the map does (Shift adds). */
+  onPickStrip(callsign: string, shift: boolean): void;
 }
 
 /** "End session" needs a second click within this to end it (3A.5; Q: click twice). */
@@ -26,9 +31,11 @@ export const END_CONFIRM_MS = 3000;
 
 export interface SidePanel {
   element: HTMLElement;
-  setClock(text: string, paused: boolean): void;
+  /** The pause button's label (the status bar shows the clock and "PAUSED"). */
+  setPaused(paused: boolean): void;
   setSpeed(speed: number): void;
-  setCounters(rows: CounterRow[]): void;
+  /** The flight strips (strips.ts); a selected aircraft's strip edged in its selection colour. */
+  setStrips(bay: StripBay, colors: ReadonlyMap<string, string>): void;
   /** Tower's exit priorities, one line (card.ts exitPrioritiesText); null hides it. */
   setExitPriorities(text: string | null): void;
   /** One card per selected aircraft (card.ts); none hides the area. */
@@ -48,9 +55,8 @@ export interface SidePanel {
 export function buildSidePanel(title: string, handlers: SidePanelHandlers): SidePanel {
   const side = el('aside', 'side');
 
-  // Clock, pause, speed.
+  // Pause, speed, End (the clock is in the status bar).
   const bar = el('div', 'bar');
-  const clock = el('span', 'clock', '0:00');
   const pause = el('button', 'pause', 'Pause (P)');
   pause.addEventListener('click', () => handlers.onTogglePause());
   const speeds = el('span', 'speeds');
@@ -79,10 +85,15 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     disarm();
     handlers.onEnd();
   });
-  bar.append(el('h1', '', title), clock, pause, speeds, end);
+  bar.append(el('h1', '', title), pause, speeds, end);
 
-  // Counters (counters.ts, over the sim's score).
-  const counters = el('dl', 'counters');
+  // Flight strips (3A.6): Departures, then Arrivals. A click selects; delegated, as they're redrawn.
+  const strips = el('div', 'strips');
+  strips.addEventListener('click', (ev) => {
+    const strip = ev.target instanceof Element ? ev.target.closest<HTMLElement>('.strip') : null;
+    const callsign = strip?.dataset.callsign;
+    if (callsign !== undefined) handlers.onPickStrip(callsign, ev.shiftKey);
+  });
 
   // Tower's exit priorities (P.19); hidden with none set.
   const exits = el('p', 'exits');
@@ -150,25 +161,25 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     input.setSelectionRange(start, end);
   }
 
-  side.append(bar, counters, exits, cards, fatal, log, form);
+  side.append(bar, strips, exits, cards, fatal, log, form);
 
-  let lastCounters = '';
+  let lastStrips = '';
   let lastCards = '';
   return {
     element: side,
-    setClock(text, paused) {
-      clock.textContent = paused ? `${text} · PAUSED` : text;
-      clock.classList.toggle('paused', paused);
+    setPaused(paused) {
       pause.textContent = paused ? 'Resume (P)' : 'Pause (P)';
     },
     setSpeed(speed) {
       for (const { speed: s, button } of speedButtons) button.classList.toggle('on', s === speed);
     },
-    setCounters(rows) {
-      const key = rows.map((r) => `${r.label}=${r.value}`).join('|');
-      if (key === lastCounters) return;
-      lastCounters = key;
-      counters.replaceChildren(...rows.flatMap((r) => [el('dt', '', r.label), el('dd', '', r.value)]));
+    setStrips(bay, colors) {
+      // Redrawn only when something shown changes, so a scrolled bay stays where it is.
+      const key = JSON.stringify([bay, [...colors]]);
+      if (key === lastStrips) return;
+      lastStrips = key;
+      const group = (title: string, list: Strip[]) => [el('h2', '', `${title} (${list.length})`), ...list.map((s) => stripElement(s, colors.get(s.callsign)))];
+      strips.replaceChildren(...group('Departures', bay.departures), ...group('Arrivals', bay.arrivals));
     },
     setExitPriorities(text) {
       exits.hidden = text === null;
@@ -216,6 +227,49 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     setEnded() {
       for (const b of [pause, end, ...speedButtons.map((x) => x.button)]) b.disabled = true;
       end.textContent = 'Session over';
+    },
+  };
+}
+
+/** One strip: callsign, type, where, flags and handoff; then the route as understood; then crossing and gate, if any. */
+function stripElement(s: Strip, color: string | undefined): HTMLElement {
+  const strip = el('div', color === undefined ? 'strip' : 'strip selected');
+  strip.dataset.callsign = s.callsign;
+  strip.setAttribute('role', 'button');
+  if (color !== undefined) strip.style.borderLeftColor = color;
+  const head = el('p', 'head');
+  head.append(el('b', '', s.callsign), document.createTextNode(` ${s.type} ${s.where}`));
+  for (const tag of [...s.flags, ...(s.handoff === null ? [] : [s.handoff])]) head.append(el('span', 'tag', tag));
+  strip.append(head, el('p', s.route === null ? 'route none' : 'route', s.route ?? 'no taxi given'));
+  for (const line of [s.crossing, s.gate]) if (line !== null) strip.append(el('p', 'note', line));
+  return strip;
+}
+
+/**
+ * The status bar across the top (3A.6; PRD §5 layout C): the clock (with "PAUSED"), the runway
+ * configuration, tower's pending crossing requests and the counts. ATIS (3C.1) and notices (3B.5)
+ * come later.
+ */
+export interface StatusBarView {
+  element: HTMLElement;
+  set(bar: StatusBar, paused: boolean): void;
+}
+
+export function buildStatusBar(): StatusBarView {
+  const element = el('header', 'status');
+  const clock = el('span', 'clock', '0:00');
+  const config = el('span', 'config');
+  const tower = el('span', 'tower');
+  const counts = el('span', 'counts');
+  element.append(clock, config, tower, counts);
+  return {
+    element,
+    set(bar, paused) {
+      clock.textContent = paused ? `${bar.clock} · PAUSED` : bar.clock;
+      clock.classList.toggle('paused', paused);
+      config.textContent = bar.config;
+      tower.textContent = bar.tower;
+      counts.textContent = bar.counts;
     },
   };
 }

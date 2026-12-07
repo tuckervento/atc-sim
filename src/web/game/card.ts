@@ -109,8 +109,8 @@ function instructionsOf(v: AircraftView): Instruction[] {
   return out;
 }
 
-/** One instruction in console syntax, without the callsign `toTerse` leads with. */
-function terse(callsign: string, i: Instruction): string {
+/** One instruction in console syntax, without the callsign `toTerse` leads with. Also the strips' (3A.6). */
+export function terse(callsign: string, i: Instruction): string {
   const line = toTerse({ type: 'transmission', callsign, instructions: [i] });
   const lead = `${callsign} `;
   if (!line.startsWith(lead)) throw new Error(`toTerse didn't lead with "${lead}": ${line}`);
