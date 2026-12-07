@@ -1,0 +1,397 @@
+# PLAN: ATC Ground Control — Phase 3, Full session
+
+_Drafted: 2026-12-05_
+
+## Goal
+
+Q plays a 30+ minute peak KJFK session end to end by voice: setup screen, traffic at the chosen
+level, release times and ground stops, pilot mistakes, ATIS, strips and the radio log, tugs for
+gridlock, and a trustworthy end-of-session report with delay accounting. `npm run test:soak`
+passes at full peak. Mouse-drawn routes make Q's own testing faster along the way.
+
+## Context
+
+- **Spec:** `docs/prd/ground-control-v1.md`, reconciled 2026-12-05. Phase 3 is §10's row plus its
+  "Progress" note. The reconciliation's decisions: `docs/prd/drift-2026-12-05.md` and PRD §14.
+- **Tracking:** `docs/plans/phase3/STATUS.md` (iterate-plan pointed at this directory). Earlier
+  plans: root `PLAN.md` (Phases 0 and 1), `docs/plans/phase2/`, `docs/plans/playtest/`,
+  `docs/plans/radio-fx/`.
+- **Q's ground rules from earlier plans:**
+  - Q decides player-facing choices by playing. Where a choice is open, build both behind a dev
+    switch and keep today's default until Q picks. The pattern: `parseInterpParam` /
+    `parseRadioFxParam` (`src/web/game/params.ts`), parsed in `main.ts` under
+    `import.meta.env.DEV`.
+  - A hazard a scanning player could see coming is the player's, not a sim fault (PRD §4.8).
+  - Airports are data: no KJFK ids in `src/sim/` or `src/web/` outside tests.
+  - `npm test` never calls a provider. A paid run (`npm run voice-regression`, about $0.04) only
+    where an Acceptance line names it, with the spend recorded in STATUS.
+- **One command path.** Every player command, typed, spoken or drawn, goes through the same path
+  (`submit()`, `src/web/game/session.ts:209`, or `applyHeard` for voice), so strips, logs and
+  the report never depend on where a command came from.
+- **Pilot wording stays templated.** New pilot lines in Phase 3 (the release-time call, mistakes,
+  ground-stop readbacks) are built in `src/voice/lines.ts` from fixed pieces (callsign, numbers,
+  names), with no free-form generation. That keeps pre-rendered voice clips possible later
+  (`BACKLOG.md`, Voice, "pre-rendered pilot clips").
+- **The soak:** `npm run test:soak` (10 seeds × 180 min; about 10 minutes) stays green after
+  every task that changes `src/sim/`. It gates on sim faults only (`src/web/soak/soak.ts`);
+  stuck aircraft are zapped and logged. The bot (`src/sim/test/bot.ts`) issues terse commands and
+  throws on any "unable". **A task that adds something the bot meets (release windows, ground
+  stops, line exits) updates the bot in the same task.**
+- **What exists (code map, 2026-12-05):**
+  - *Routes and input:* `resolveRoute(index, taxi, start)` (`src/sim/route.ts:190`); terse syntax
+    in `docs/terse-syntax.md` (e.g. `DAL4 taxi 31L via A R:KE hs B`); map clicks via `hitTest`
+    (`src/web/map/hit.ts`); selection in `src/web/game/selection.ts`; path drawing in
+    `src/web/map/paths.ts` and `draw.ts`.
+  - *Traffic:* split. The web layer builds streams (`trafficFor`, `src/web/game/traffic.ts`;
+    `TRAFFIC_RATES` keyed KJFK/TEST; `FLEETS` airline → types). The sim spawns from them
+    (`towerSpawns`, tower.ts:354; `rampSpawns`, ramp.ts:348). The soak's `PEAK` is in
+    `src/web/soak/traffic.ts` (31L 15, 31R 25 arrivals, 41 departures an hour). Seeded throughout.
+  - *Session:* `createSession` (`session.ts:84`) never passes a configuration. The default is
+    re-derived in session.ts:122, traffic.ts:126, main.ts:236 and `src/voice/context.ts:101`. No
+    setup UI.
+  - *Release times:* C12 commands parse and are stored on `ac.advisories` (apply.ts:84–95);
+    nothing reads them but readback phrasing. Tower: `acceptDepartures` (tower.ts:532),
+    `decideDepartures` (546), `lineUp` (567), `startRoll` (651); `DepartureHold` kinds in
+    world.ts:292. No release check.
+  - *Lines, pads, penalty box:* in data (`HoldingArea`, `DepartureLine` with `exits`; KJFK:
+    `line31L` exits H and J, `line31R` exit Y, kilo and zulu pads, penalty box quebec). Routes to
+    them resolve (route.ts:992–1024). No sim notion of "in line": tower owns only the aircraft at
+    the front hold.
+  - *Ramp:* no metering hook. `rampDecide` (ramp.ts:810) and `readyTick` are the plug point
+    (ramp.ts:93 and 135 say so).
+  - *ATIS:* no letter state. A check-in's `atis` is always null.
+  - *Pilot mistakes:* none. Readbacks are built from the sim's `command-applied` events
+    (`src/web/game/voice.ts:166–180`); commands.ts:129 says the clearance is "the version the
+    pilot will fly … including any mistake". C8 corrections and `refusedTaxi` exist (apply.ts).
+  - *Score:* `src/sim/rules.ts` (collision; unauthorized crossings, recorded but shown nowhere;
+    gridlock, `GRIDLOCK_S` 60, ends the session); `src/sim/score.ts` (totals, 15-minute peak);
+    `session-end.ts` is a banner only. No delay accounting. `MapAircraft.delayed` is hard-coded
+    false (session.ts:281); `DELAYED_COLOR` exists.
+  - *UI:* the side panel (`src/web/game/ui.ts`): bar, counters, exit priorities, cards
+    (`card.ts`), event log (`event-log.ts`), console. CSS inline in `src/web/index.html`. Hotkeys
+    in `hotkeys.ts`: Space, T, P, Esc, Enter, 1/2/4.
+  - *Backward motion:* only pushback (`rampMove`, ramp.ts:1279). See-and-avoid treats a
+    pushback's sweep as occupied (`traffic.ts` header).
+  - *Crossing yield:* `goesFirst` in `src/sim/traffic.ts` (about line 458), clause
+    `a.tower !== b.tower`. No sim option is plumbed from the URL today; one would go
+    `SimOptions` (sim.ts:69) → `createSession` → `play()`.
+  - *Session logs:* written only by the dev voice server (`src/server/session-log.ts`). Typed
+    commands get no transmission row.
+  - *Dead code:* `src/web/map/demo.ts` is imported only by its own test.
+- **Worktree agents** start from origin/main, which is behind local main: a brief for one starts
+  with a fast-forward-only step 0.
+- **Seed 3's THY2797** (`BACKLOG.md`, Sim), a possible sim fault, may surface at full peak in
+  3B.7. If it does, it's investigated there.
+
+## Non-Goals
+
+- Pre-rendered voice clips and a hosted, keyless build (`BACKLOG.md`, Voice). Only the
+  templated-wording rule above guards them.
+- Phase 4: the in-game reference, template variety, the 4s, real flight numbers and schedules
+  (O-5), follow / give-way.
+- Later: delay folded into the score, accents by airline region, local AI backends, LGA or PIT
+  playable, runway changes mid-session.
+- Voice on the hosted build.
+- Changing junction yield anywhere other than 3D.1's runway-crossing switch.
+- The two T7 stands' B777-300ER data.
+
+## Tasks
+
+### Phase 3A: The session loop
+
+- [ ] **3A.1 — Drawn routes become terse commands**
+  - Scope: a pure function beside `src/sim/route.ts`, using the airport index (airport-agnostic).
+    A path drawn on the taxi graph (start, edges, ending at a runway hold, ramp entrance, pad or
+    penalty box; plus hold-short and crossing marks) becomes a terse command: every taxiway named
+    (PRD §7), `R:` / `L:` only where needed, `hs` and `cross` marks.
+  - Depends on: none
+  - Acceptance:
+    - A KJFK property test over N seeded random legal paths: every generated command resolves,
+      through `resolveRoute`, to exactly the drawn edges.
+    - A turn direction appears only where leaving it out would resolve differently or make the
+      pilot ask.
+    - A TEST-airport test for the hold-short and crossing marks.
+
+- [ ] **3A.2 — Draw routes with the mouse**
+  - Scope:
+    - With an aircraft selected, clicks along taxiways extend its path along the taxi graph
+      (shortest way to the clicked point), previewed in its selection colour. Modifier-clicks mark
+      a hold-short or a crossing. Enter or right-click sends; Esc cancels.
+    - The command goes through the console's `submit()` path, and its terse text shows in the log.
+    - Keys for the commands Q uses most: handoff, hold position, continue (T already requests a
+      crossing).
+    - Available in every build.
+  - Depends on: 3A.1
+  - Acceptance:
+    - Unit tests: clicks snap to the graph; the path a click sequence builds; the modifier marks.
+    - Manual at KJFK: a departure's taxi with a hold-short drawn and sent, then a handoff by key,
+      without typing.
+  - Context: drag versus click-by-click is Q's call by playing. Default: click-by-click.
+
+- [ ] **3A.3 — Traffic levels in airport data**
+  - Scope:
+    - A runway configuration's peak rates move into airport data: arrivals per landing runway
+      end, departures, terminal weights. KJFK's values are today's soak `PEAK` and
+      `soakTraffic`'s weighting. Also the fractions for light, moderate, busy and peak (PRD §4.1).
+    - `trafficFor` and `soakTraffic` read them. Remove `TRAFFIC_RATES`.
+    - The list of loadable airports comes from data (an index in `data/airports/`), not
+      `AIRPORT_IDS` (`src/web/map/airports.ts`). Fix `startupLines`.
+    - Delete the dead `src/web/map/demo.ts` and its test.
+  - Depends on: none
+  - Acceptance:
+    - `grep -rn "KJFK" src/web --include=*.ts` outside tests and `src/web/soak/` shows comments only.
+    - The scoring-path test's `stateHash` is unchanged.
+    - A test: each level's rates are its fraction of the data's peak.
+    - The soak 10 of 10.
+
+- [ ] **3A.4 — Setup screen**
+  - Scope:
+    - A screen before play (`src/web/game/`, `main.ts` `play()`) choosing runway configuration
+      (from data), traffic level (3A.3), pilot error rate (low by default; stored on the session,
+      no effect until 3C.2) and seed.
+    - The chosen configuration goes through `createSession` to `createSim`; the four web and voice
+      re-derivations read the session's choice.
+    - URL params (`?seed=`, a new `?level=`) still work and can skip the screen.
+  - Depends on: 3A.3
+  - Acceptance:
+    - Unit tests: a setup choice → the configuration and per-level rates passed to `createSim`.
+    - `grep -rn defaultConfiguration src/web src/voice` shows only the setup default.
+    - Manual: the screen appears, and a "busy" KJFK session reaches its first call.
+
+- [ ] **3A.5 — End of session and the report**
+  - Scope:
+    - An "End session" control. The report (PRD §4.8 mockup) on the player's end, a collision or
+      a gridlock: departures and arrivals at gate (total, average, 15-minute peak; combined and
+      separately) and unauthorized crossings, which also join the live counters.
+    - The report is a list of rows that later tasks extend: tows (3A.8), missed windows and ATC
+      delay (3B.6), uncaught mistakes (3C.3).
+    - With the voice server running, the report is also a session-log row.
+  - Depends on: none
+  - Acceptance:
+    - A unit test: a scripted TEST session with known takeoffs, arrivals and one unauthorized
+      crossing yields exactly those rows.
+    - Manual: "End session" in the browser shows the report, its numbers matching the counters.
+
+- [ ] **3A.6 — Flight strips and the status bar**
+  - Scope:
+    - Strips (PRD §5) for each aircraft the player is working (check-in or clear-of-runway until
+      handoff), grouped Departures / Arrivals. Each shows callsign, type, runway or gate, **the
+      instruction as the game understood the player** (new: a per-aircraft record of the last
+      understood command, kept in the web layer, since the sim doesn't keep commands),
+      hold-shorts, crossing-request state and gate status. Release and delay flags are slots 3B
+      fills.
+    - Clicking a strip selects the aircraft (the map's selection).
+    - A status bar: clock, configuration, pending tower requests, counts. ATIS (3C.1) and notices
+      (3B.5) come later.
+    - Layout C per the PRD mockup. Cards stay for selected aircraft.
+  - Depends on: none
+  - Acceptance:
+    - Unit tests for the strip model: which aircraft, grouping, text after a taxi, a correction,
+      a handoff, and the same text for a typed and a drawn (3A.1) command.
+    - Manual at KJFK: a check-in adds a strip, a handoff removes it, a click selects.
+
+- [ ] **3A.7 — The radio log on a toggle**
+  - Scope:
+    - A transcript of the frequency (PRD §5): every aired pilot line, and every player
+      transmission paired with what the game heard (voice) or its text (typed or drawn). Hidden
+      by default; a key toggles it.
+    - Typed and drawn transmissions also get session-log rows when the voice server runs (today
+      only spoken ones do).
+  - Depends on: none
+  - Acceptance:
+    - Unit tests on the log model: order (a player line, then its readback; back-to-back
+      transmissions) and a typed line paired with its text.
+    - Manual: the key toggles it.
+  - Context: **open question:** whether the always-visible event log stays beside it. Default:
+    it stays.
+
+- [ ] **3A.8 — Tugs**
+  - Scope:
+    - A `tow` command (terse `DAL4 tow`; a tow key on the selected aircraft). After a delay (PRD
+      "a few minutes"; the value is the builder's), a drawn tug pulls the aircraft backward along
+      its path to the nearest node where it can turn or take another way, then leaves. The
+      aircraft waits for instructions.
+    - Gridlock is still detected and logged but no longer ends the session. Tows are counted (a
+      report row).
+    - Model the backward motion and its swept ground on pushback (`rampMove`; traffic.ts's
+      pushback rule).
+  - Depends on: none
+  - Acceptance:
+    - Sim tests on TEST: a nose-to-nose gridlock; one aircraft towed back to a node with a free
+      way; the other proceeds; the tow counted; the session doesn't end; traffic gives way to the
+      tow's sweep.
+    - The soak 10 of 10.
+
+- [ ] **3A.9 — Playtest A**
+  - Scope: Q plays KJFK from the setup screen to the end report, 20+ minutes at busy, using the
+    mouse, typing and voice.
+  - Depends on: 3A.1–3A.8
+  - Acceptance: Q's verdict on each 3A task, recorded in STATUS. New notes become tasks (new ids)
+    or `BACKLOG.md` entries.
+
+### Phase 3B: Delays
+
+- [ ] **3B.1 — Departures carry destinations and release times**
+  - Scope: each departure gets a destination (data; made-up per airline is fine). A share per
+    traffic level gets a release time with a ±5-minute window (PRD §4.4), set from its expected
+    taxi-out. The check-in event carries it, and the pilot mentions it ("…we've got a fourteen
+    fifty-two release"; the PRD tags the wording [Unverified]). The strip shows REL.
+  - Depends on: 3A.3, 3A.6
+  - Acceptance: seeded tests for the share and the windows; the check-in line text includes the
+    release; the strip model shows it.
+
+- [ ] **3B.2 — Tower launches only inside the window**
+  - Scope: a `release` `DepartureHold` in `decideDepartures` / `lineUp`: an early aircraft at the
+    front holds, and the line behind waits (PRD §4.4). A missed window gets a new, later time
+    (event and log line) and is recorded for the report; attribution comes in 3B.6. The bot
+    avoids handing off too early.
+  - Depends on: 3B.1
+  - Acceptance: tower tests: early holds, inside launches, a miss gets a later time and is
+    counted. The soak 10 of 10.
+
+- [ ] **3B.3 — Out of the departure line**
+  - Scope: "exit the line at J, hold on the pad" (C6) works for an aircraft in `line31L` /
+    `line31R`, including one already handed off: early (a stored handoff) or accepted by tower at
+    the front. Those behind close up. The bot uses it for an aircraft whose window is too far off.
+  - Depends on: none
+  - Acceptance: KJFK tests: the third aircraft in line31L exits at J to quebec, and the one
+    behind moves up; a test for the front aircraft, per the open question's answer. The soak 10
+    of 10.
+  - Context: **open question:** how ground takes back an aircraft tower has accepted at the front
+    (tower releases it on a C6, or the player must say "contact ground"). Settle it in the task's
+    plan.
+
+- [ ] **3B.4 — Ramp metering**
+  - Scope: at `rampDecide` / `readyTick`, ramp holds departures at the gate when the departure
+    lines back up (the threshold is the builder's), recording gate-hold time and its cause,
+    traffic or the player's congestion (PRD §8.3), for 3B.6. Pilots call only after release.
+  - Depends on: none
+  - Acceptance: ramp tests: a backed-up line holds pushes, a clear one releases them.
+    `soak-sweep --loads 1` zap counts before and after, recorded in STATUS. The soak 10 of 10.
+
+- [ ] **3B.5 — The traffic manager**
+  - Scope: at busy and peak, it issues ground stops for a destination and new release times, some
+    for aircraft already taxiing or in line (PRD §4.4, §8.5). Notices in the status bar; flags on
+    strips. Tower won't launch a ground-stopped aircraft. The player tells the pilot with C12
+    (already parsed and read back). The bot pulls stopped aircraft out to a pad.
+  - Depends on: 3B.1, 3B.2
+  - Acceptance: seeded tests: a stop at busy; an affected aircraft at the front isn't launched;
+    after the lift it is; the notice and flag show. The soak 10 of 10.
+  - Context: **open question:** whether pilots also report their own problems mid-taxi
+    ("maintenance message", PRD §4.4, [Unverified]). Default: no.
+
+- [ ] **3B.6 — Delay accounting**
+  - Scope: per aircraft, actual time against unimpeded time. System delay (release times, ground
+    stops, an occupied gate, tower's normal spacing, metering caused by traffic) against ATC
+    delay (the rest), by PRD §4.4's simple rule. Each missed window attributed: would it have
+    made it without the ATC delay? Report rows: total ATC delay; missed windows and "yours". The
+    map's "delayed" role is live.
+  - Depends on: 3B.2, 3B.4, 3B.5
+  - Acceptance: PRD §9.3 delay-accounting tests, scripted TEST scenarios:
+    - a release-time wait isn't charged
+    - a ground stop isn't charged
+    - sitting at the hold-short without a handoff is charged
+    - waiting on an unrequested crossing is charged
+    - a window missed because of ATC delay is the player's, and one missed without it isn't
+
+- [ ] **3B.7 — The soak at full peak**
+  - Scope: `SOAK_LOAD` to 1.0, same sim-fault rules. The scoring-path test checks takeoff within
+    the release window (PRD §9.3). The bot handles whatever earlier tasks left.
+  - Depends on: 3B.2, 3B.4, 3B.5
+  - Acceptance: `npm run test:soak` 10 of 10 at 1.0; the scoring path's window check passes. If
+    10 of 10 isn't reached, stop and report to Q with each failure classified.
+
+- [ ] **3B.8 — Playtest B**
+  - Scope: Q plays busy or peak with release times, a ground stop, and pulling aircraft out of line.
+  - Depends on: 3B.1–3B.7
+  - Acceptance: Q's verdict on each 3B task, recorded; new notes become tasks or backlog.
+
+### Phase 3C: ATIS and pilot mistakes
+
+- [ ] **3C.1 — ATIS**
+  - Scope: a current letter that changes now and then (seeded). The status bar shows it; a click
+    opens the readout (PRD §5: time, wind, visibility, sky, temperature, altimeter, runways in use
+    from the configuration, a NOTAM or two; flavor only). Departures check in with the current
+    letter (`checkIn`, ramp.ts:1318; lines.ts:281). C9 still works.
+  - Depends on: 3A.6
+  - Acceptance: tests: the letter advances on schedule; a check-in carries it; the readout names
+    the configuration's runways. Manual: the click opens the readout.
+
+- [ ] **3C.2 — Pilots make mistakes**
+  - Scope: at the session's error rate (3A.4), a readback can be wrong: wrong runway, wrong
+    taxiway, wrong turn direction, a missed hold-short, an old ATIS letter (PRD §4.6). The mistake
+    is in what the sim applies, so the readback (built from `command-applied`) says it and the
+    aircraft flies it. A C8 correction fixes it. Rate 0 means none.
+  - Depends on: 3A.4, 3C.1
+  - Acceptance: a test per mistake type: with a seeded mistake, the readback text shows it and
+    the aircraft flies it; a correction before acting fixes it. At rate 0 every existing test is
+    unchanged. The soak runs at rate 0, 10 of 10.
+
+- [ ] **3C.3 — Uncaught mistakes are counted**
+  - Scope: a "caught" rule per mistake type (PRD §4.6: a correction before the aircraft acts on
+    the wrong part). Uncaught mistakes are recorded in rules, with a report row.
+  - Depends on: 3C.2, 3A.5
+  - Acceptance: PRD §9.3 rule-check tests for each type, caught and uncaught.
+
+- [ ] **3C.4 — The card's instructions: the pilot's or the player's (dev switch)**
+  - Scope: `?card=pilot|player`. `pilot` is today's card (the pilot's understanding: mistakes
+    show on screen). `player` shows 3A.6's as-understood record (mistakes caught by ear). The
+    default stays `pilot` until Q picks.
+  - Depends on: 3A.6, 3C.2
+  - Acceptance: a test: with a seeded mistake, the two modes' card text differs as described;
+    without one, it's the same.
+
+- [ ] **3C.5 — Playtest C**
+  - Scope: Q plays with mistakes on, in both card modes, and checks ATIS.
+  - Depends on: 3C.1–3C.4
+  - Acceptance: Q's verdict on each 3C task and the card default, recorded.
+
+### Phase 3D: Carry-overs from the reconciliation
+
+- [ ] **3D.1 — Crossers obey without second-guessing (dev switch)**
+  - Scope: `?crossers=obey|yield`, through `SimOptions` → `createSession` → `play()`. In `obey`,
+    an aircraft on a crossing clearance doesn't yield to tower's movers at runway crossing nodes
+    (`goesFirst`'s tower clause; `approachesOf`). Junction yield elsewhere is unchanged. Default
+    stays `yield` until Q picks (PRD §4.5). In `obey`, the bot holds a crosser whose approval
+    tower cancelled.
+  - Depends on: none
+  - Acceptance: tests: in `obey`, a crosser on an approved crossing proceeds into an arrival's
+    path; in `yield`, existing tests unchanged. The soak 10 of 10 in `yield`; one `obey` soak run,
+    reported, not gated.
+  - Context: an approval lapses when an arrival commits over it (`tower.ts`). In `obey`, that
+    lapse becomes a collision risk the player must catch from the `TWR: … cancelled` log line:
+    the intended stake. Report how it plays.
+
+- [ ] **3D.2 — Time the pipeline, not the frequency**
+  - Scope: latency as PRD §6.3 now defines it: release to the answer's first audio, not counting
+    time behind other lines, the pilots' holds or a pause (`src/web/game/transmit.ts` around
+    lines 151 and 188–198; `src/voice/radio.ts`). `npm run voice-report` prints both the new
+    measure and the old.
+  - Depends on: none
+  - Acceptance: unit tests with a fake clock: a reply queued behind a 3 s line measures
+    processing only; a 5 s pause is excluded; on a clear frequency the two measures are equal.
+
+- [ ] **3D.3 — Interpreter accuracy to 90%**
+  - Scope: prompt and route-name tuning against the Phase 0 set. The latest run's 4 misses are in
+    `docs/plans/phase2/STATUS.md`, 2.15.
+  - Depends on: none
+  - Acceptance: two consecutive
+    `npm run voice-regression -- --audio spikes/voice-loop/test-set/audio --variant terse` runs
+    at ≥ 30 of 33, spend recorded. If $1 of runs doesn't get there, stop and report.
+
+### Phase 3E: Acceptance
+
+- [ ] **3E.1 — A 30+ minute peak session, by voice**
+  - Scope: Q plays KJFK at peak from setup to the end report, by voice.
+  - Depends on: 3A.9, 3B.8, 3C.5, 3D.1–3D.3
+  - Acceptance: Q's verdict. From the session's log: latency median and p95 (3D.2's measure)
+    against 2.0 s and 3.0 s, and $/hr at peak against $5 and $10. The soak 10 of 10 at full peak
+    (3B.7).
+
+## Parallelizable Tracks
+
+- 3D.1, 3D.2 and 3D.3 depend on nothing: any time, beside anything.
+- 3A.1 → 3A.2 (mouse) is independent of the rest of 3A; doing it first speeds up every playtest.
+- 3A.5, 3A.6, 3A.7 and 3A.8 are independent of each other and of 3A.3 → 3A.4. They all touch
+  `ui.ts` and `index.html`: merge-conflict risk only.
+- 3B.3 and 3B.4 can run beside 3B.1 → 3B.2.
