@@ -8,6 +8,8 @@ import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, step, waitingOf, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import { TICK_HZ } from './movement.ts';
+import { TUG_DELAY_S } from './tow.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 
@@ -37,6 +39,20 @@ describe('waitingOf', () => {
     addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aP2', arrivedVia: 'aP1-aP2' } });
     step(sim, 50);
     expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'instructions', sinceTick: 1 });
+  });
+
+  it('with a tug called (3A.8) it waits for the tug, due when it comes, before anything else; being towed back it waits on nothing (TEST)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aTC', arrivedVia: 'aC-aTC' } });
+    step(sim, 50);
+    transmit(sim, 'DAL4 hold');
+    transmit(sim, 'DAL4 tow');
+    const dueTick = 50 + TUG_DELAY_S * TICK_HZ;
+    step(sim, 10);
+    expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'tug', phase: 'coming', dueTick, sinceTick: 1 });
+    step(sim, dueTick - sim.world.tick + 20);
+    expect(sim.world.tows[0]?.phase).toBe('towing');
+    expect(waitingOf(sim, 'DAL4')).toBeNull();
   });
 
   it('is null while taxiing; at its departure hold with no handoff it waits for the handoff to tower, since it stopped (TEST 27)', () => {

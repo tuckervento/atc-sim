@@ -29,7 +29,8 @@ Every object shown below was printed by the parser itself.
 | C10 | Say again | `KLM644 say-again`, `? say-again` |
 | C11 | Follow / give way | *Not supported (cut first, PRD §7)* |
 | C12 | Delays and restrictions | `DAL1204 ground-stop ATL`, `JBU615 release 1452`, `UAL1416 hold-for-release`, `RPA3560 delay 20` |
-| — | Crossing request to tower (T key, PRD §4.5) | `DAL4 request-crossing`, `DAL4 request-crossing 31R` |
+| — | Crossing request to tower (R key, PRD §4.5) | `DAL4 request-crossing`, `DAL4 request-crossing 31R` |
+| — | Call a tug (T key, PRD §8.7, 3A.8) | `DAL4 tow` |
 | — | Tower's exit priorities (typed only, playtest P.19) | `tower exits 31R U2 U3 C5`, `tower exits 31R` (clears) |
 
 Several instructions in one transmission are separated by commas:
@@ -90,7 +91,7 @@ are equal exactly when they deep-equal.
   uppercase: `dal4 taxi 31l via a` gives callsign `DAL4`, runway `31L`, taxiway `A`.
 - **Keywords are reserved:** `taxi via hs hold continue cross at monitor contact tower ramp
   pad penalty hardstand hangar neg to turn atis alt say-again ground-stop release
-  hold-for-release delay request-crossing`. None of them can be a bare name (see `#` below).
+  hold-for-release delay request-crossing tow`. None of them can be a bare name (see `#` below).
 - **Names** (taxiways, ramp lanes, ramps, pads, destinations) are a letter followed by
   letters and digits: `A`, `KE`, `C1`, `T4`, `D13`. Names with spaces or punctuation can't
   be written.
@@ -156,6 +157,7 @@ the loader should normalize them the same way, so names compare equal.
 ```
 command       = callsign transmission
               | callsign "request-crossing" [runway]
+              | callsign "tow"
               | "tower" "exits" runway { name }
               | "?" "say-again"
 transmission  = instruction { "," instruction }
@@ -368,8 +370,17 @@ DAL4 request-crossing 31R  → {"type":"crossing-request","callsign":"DAL4","run
 ```
 
 `runway: null` means the next runway crossing on the aircraft's route, or the next runway ahead
-of it if it has no route (PRD §4.5). In the game this comes from the T key. The terse form
-exists for the console and for tests.
+of it if it has no route (PRD §4.5). In the game this comes from the R key (T until 3A.8). The
+terse form exists for the console and for tests.
+
+### Tug (not a radio call; 3A.8)
+
+```
+DAL4 tow  → {"type":"tow","callsign":"DAL4"}
+```
+
+The player calls a tug for a stuck aircraft (PRD §8.7). In the game this comes from the T key.
+Like the crossing request, it can't be combined with other input.
 
 ### Tower's exit priorities (typed only, not a radio call)
 
@@ -510,6 +521,15 @@ one needs to change it, update this section and note it in STATUS.
   - An approval is withdrawn (`crossing-cancelled`) if it isn't used within a minute, or if an
     arrival reaches its decision point before the aircraft has entered the runway. Crossing
     after that is unauthorized.
+- **`tow`** (3A.8, `src/sim/tow.ts`): ground's aircraft only (`not-on-frequency` otherwise).
+  Refused (`tow-refused`, with why) if it's moving, already has a tug, is on a runway, its way
+  back is a ramp lane (tugs work taxiways only: it's at its terminal exit; Q, 2026-12-07), or has
+  no junction behind it it can be pulled clear of. Otherwise `tow-called`: its clearance, crossings,
+  hold and handoff are dropped, and after `TUG_DELAY_S` (2 min) the tug pulls it back along the
+  way it came until its nose is clear of the nearest junction behind it (`tow-started`,
+  `tow-finished`), giving way to nothing but stopping short of anything behind. Until then, every
+  instruction to it is `unable` ("waiting for a tug", "under tow"). After, it's idle with no
+  clearance: a new taxi starts from that junction.
 - **The pilot's calls to ground** from tower: an arrival stopped clear of the runway calls
   "clear of three one left at Kilo Echo" (`clear-of-runway`, with the runway end and the exit's
   taxiway, or null for an unnamed exit). It's then ground's: idle, with no clearance, on the
@@ -567,6 +587,7 @@ Examples, all of them tested:
 | `DAL4` | `expected an instruction after 'DAL4', got end of input` |
 | `? taxi 31L via A` | `only 'say-again' can be addressed to an unknown station '?', got 'taxi'` |
 | `DAL4 request-crossing, hold` | `'request-crossing' is a key-press action, not a radio call; it can't be combined with other input, got ','` |
+| `DAL4 tow, hold` | `'tow' is a key-press action, not a radio call; it can't be combined with other input, got ','` |
 | `DAL4 tower exits 31R U2` | `'tower exits' starts the line, without a callsign, got 'tower' after 'DAL4'` |
 
 The full list is the `malformed input` table in `src/sim/terse.test.ts`.

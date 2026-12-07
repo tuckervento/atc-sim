@@ -17,4 +17,10 @@ describe('dataBlockLayout', () => {
       box: { x: 424 + 28, y: (247 + 276) / 2, widthPx: 56, heightPx: 29 },
     });
   });
+
+  it('a tug coming says TUG after the destination, and one towing TOW (3A.8)', () => {
+    const width = (text: string) => text.length * 7;
+    expect(dataBlockLayout({ ...DAL4, tug: 'coming' }, VIEW, width).lines).toEqual(['DAL4', 'A320 31L TUG']);
+    expect(dataBlockLayout({ ...DAL4, tug: 'towing' }, VIEW, width).lines).toEqual(['DAL4', 'A320 31L TOW']);
+  });
 });

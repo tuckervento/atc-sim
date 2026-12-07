@@ -25,11 +25,14 @@
 // again as a new departure from its gate (`turnaround`, with the new callsign), or is towed to a
 // hangar and removed (`towed-to-hangar`). `turnaround: false` in the options turns that off.
 //
-// Rule checks and score (rules.ts, score.ts, PLAN 1.12) run every tick. A collision or a gridlock
-// ends the session; the counters are plain data for the live display and the end report:
+// Rule checks and score (rules.ts, score.ts, PLAN 1.12) run every tick. A collision ends the
+// session; a gridlock is logged and the session runs on (3A.8). The counters are plain data for
+// the live display and the end report:
 //   getSession(sim);                       // { state: 'running' }, or { state: 'ended', tick, cause }
 //   getScore(sim).combined.peakPerHour;    // the best 15 minutes, per hour
 //   getUnauthorizedCrossings(sim);         // [{ tick, callsign, holdShort, runways }]
+//   getGridlocks(sim);                     // [{ tick, aircraft, sinceTick, origin }]
+//   getTows(sim);                          // [{ tick, callsign }]: tugs the player called (tow.ts)
 
 import { edgePolyline, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type { EdgeId, GateId, NodeId, Point, RunwayEndDesignator, TerminalId } from '../airport/types.ts';
@@ -39,6 +42,7 @@ import { bodyAxisOf } from './footprint.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
+import { dropTow, towDecide, towMove } from './tow.ts';
 import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, type RampOptions } from './ramp.ts';
 import { checkRules, initialRulesState } from './rules.ts';
 import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts';
@@ -50,7 +54,7 @@ import { runwayAreas, runwaysOccupied } from './occupancy.ts';
 import { createRng, nextInRange } from './rng.ts';
 import type { RoutePath, RouteStart } from './route.ts';
 import { buildTrack, placeOf, pointOf, type Track } from './track.ts';
-import { emit, type Advisories, type Aircraft, type AircraftStatus, type Controller, type CrossingClearance, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
+import { emit, type Advisories, type Aircraft, type AircraftStatus, type Controller, type CrossingClearance, type Gridlock, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
 
 export { AIRCRAFT_TYPES, type AircraftTypeCode } from './aircraft-types.ts';
 export { applyCommand } from './apply.ts';
@@ -65,7 +69,7 @@ export { occupiedSegments, trackAhead } from './paths.ts';
 export type { DepartureHold } from './world.ts';
 export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions } from './ramp.ts';
 export type { ArrivalFlight, ArrivalStream, TowerOptions } from './tower.ts';
-export type { Advisories, AircraftStatus, Controller, CrossingClearance, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
+export type { Advisories, AircraftStatus, Controller, CrossingClearance, Gridlock, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
 
 export interface SimOptions extends TowerOptions, RampOptions {
   /** Seeds the RNG. The same seed and the same commands give the same session. */
@@ -91,6 +95,7 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     rules: initialRulesState(),
     score: initialScore(),
     reservations: initialReservations(),
+    tows: [],
   };
   return { index, world, events: [], runwayAreas: areas, tower, ramp };
 }
@@ -250,6 +255,7 @@ export function removeAircraft(sim: Sim, callsign: string): void {
   dropAircraft(sim, callsign);
   rampDrop(sim, callsign);
   dropMovement(sim, callsign);
+  dropTow(sim, callsign);
 }
 
 /**
@@ -293,10 +299,12 @@ function advance(sim: Sim): void {
   }
   for (const { callsign, type, airline, gate } of rampSpawns(sim)) addAircraft(sim, { callsign, type, airline: airline ?? null, at: { kind: 'gate', gate } });
   rampDecide(sim);
+  towDecide(sim);
   const occupancy = occupancyOf(sim);
   moveTaxiing(sim, occupancy);
   towerMove(sim, occupancy);
   rampMove(sim);
+  towMove(sim);
   updateRunways(sim);
   checkStillHolding(sim);
   trackStopped(sim);
@@ -349,6 +357,16 @@ export function getScore(sim: Sim, fromTick = 0): ScoreView {
 /** Every unauthorized runway crossing so far, oldest first (rules.ts). The sim's own records: don't change them. */
 export function getUnauthorizedCrossings(sim: Sim): readonly Readonly<UnauthorizedCrossing>[] {
   return sim.world.rules.unauthorizedCrossings;
+}
+
+/** Every gridlock logged so far, oldest first (rules.ts). The sim's own records: don't change them. */
+export function getGridlocks(sim: Sim): readonly Readonly<Gridlock>[] {
+  return sim.world.rules.gridlocks;
+}
+
+/** Every tug the player has called, oldest first (tow.ts, 3A.8). The sim's own records: don't change them. */
+export function getTows(sim: Sim): readonly Readonly<{ tick: number; callsign: string }>[] {
+  return sim.world.rules.tows;
 }
 
 /** Takes every event since the last drain, oldest first. */

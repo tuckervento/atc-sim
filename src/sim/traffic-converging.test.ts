@@ -85,6 +85,7 @@ describe('see-and-avoid: two aircraft converging on a junction', () => {
     // 2 min: both well past the junction at taxi speeds.
     stepClear(sim, 1200, [['ARR1', 'DEP1']]);
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect(arr.s).toBeGreaterThan(at(arr, 'aC'));
     expect(dep.s).toBeGreaterThan(at(dep, 'aC'));
   });
@@ -105,6 +106,7 @@ describe('see-and-avoid: two aircraft converging on a junction', () => {
     expect(stopFor(sim, 'ARR1')).toBeNull();
     stepClear(sim, 1200, [['ARR1', 'DEP1']]);
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     const [arr, dep] = [aircraft(sim, 'ARR1'), aircraft(sim, 'DEP1')];
     expect(arr.s).toBeGreaterThan(at(arr, 'aC'));
     expect(dep.s).toBeGreaterThan(at(dep, 'aC'));
@@ -195,6 +197,7 @@ describe('see-and-avoid at a narrow wedge: a yielder waits clear of the mover\'s
       if (waitedAt === null && u.v === 0 && u.blockedBy === 'CPA1') waitedAt = u.s;
     }
     expect(getSession(sim).state).toBe('running');
+    expect(sim.world.rules.gridlocks).toEqual([]);
     if (waitedAt === null) throw new Error('JBU1 never waited for CPA1');
     expect(waitedAt).toBeLessThan(at(u, FORK));
     for (const cs of ['JBU1', 'CPA1']) {

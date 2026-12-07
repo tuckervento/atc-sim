@@ -6,7 +6,7 @@ import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { ty
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { departurePlansFor } from '../ramp.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step } from '../sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step, type Controller, type RuleParty } from '../sim.ts';
 import { parseTerse } from '../terse.ts';
 import { createBot } from './bot.ts';
 import { configuredExits, flowRules } from './flows.ts';
@@ -82,6 +82,15 @@ describe('the soak harness', () => {
     const report = harness.report();
     expect(report.lost).toEqual([]);
     expect(report.zaps).toEqual([{ callsign: 'GRD1', tick: 1, after: 0, cause: 'gridlock', with: ['GRD2'], stuck: [] }]);
+  });
+
+  it('a gridlock the rules log (3A.8: the session runs on) is a problem, with its aircraft and origin', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    const harness = createHarness(sim, DEFAULT_BOUNDS);
+    const party = (callsign: string, controller: Controller): RuleParty => ({ callsign, type: 'A320', controller, status: 'stopped-for-traffic', speedMps: 0, location: { kind: 'edge', edge: 'e1' }, nose: [0, 0], runways: [], blockedBy: null });
+    const gridlock = { tick: 900, aircraft: [party('DAL4', 'tower'), party('JBU11', 'ground')], sinceTick: 300, origin: 'mixed' as const };
+    harness.observe([{ tick: 900, type: 'gridlock', callsign: null, gridlock }]);
+    expect(harness.report().problems).toEqual(['gridlock at tick 900: DAL4, JBU11 (origin mixed)']);
   });
 
   it("doesn't call an aircraft waiting at a holding area unmoved: that wait is the holding bound's (soak seed 1, CPA8416 at Zulu)", () => {

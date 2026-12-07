@@ -9,9 +9,9 @@
 // its stuck entries), and the run goes on. A zap is a failure to read, never a fix: the run
 // gets past the bot's mistakes, which a player would have to handle, without a perfect bot.
 // So is a ground-only gridlock (Q, 2026-11-22: the bot's, "a metric for improvement later on"):
-// on its last tick before the rules end the session, one member is zapped to break it
-// (gridlockToZap). A gridlock with tower's or ramp's aircraft in it is the sim's and still ends
-// the session. Everything else still stops it, and so do more than MAX_ZAPS zaps. What a run finds after a
+// on its last tick before the rules log it, one member is zapped to break it (gridlockToZap). A
+// gridlock with tower's or ramp's aircraft in it is the sim's: the rules log it (the session runs
+// on since 3A.8) and it stops the run (sessionFailure). Everything else still stops it, and so do more than MAX_ZAPS zaps. What a run finds after a
 // zap is in a world play can't quite reach (a place freed at once): each zap counts those before
 // it (`after`).
 
@@ -139,7 +139,7 @@ export function runSession(options: RunOptions): RunResult {
       failure = `bot: ${e instanceof Error ? e.message : String(e)}`;
       break;
     }
-    if (sim.world.session.state !== 'running') failure = `session ended at tick ${sim.world.tick}`;
+    if ((failure = sessionFailure(sim)) !== null) break;
     else if (zapStuck && (failure = zapGridlock()) !== null) break;
     else if (t % CHECK_EVERY === 0) failure = (zapStuck ? zapNew() : null) ?? firstFailure(harness.report(), zapStuck);
   }
@@ -170,10 +170,21 @@ function zap(sim: Sim, bot: Bot, harness: Harness, callsign: string, cause: 'stu
 }
 
 /**
+ * The run's failure from the rules' end state, checked every tick: the session ended (a
+ * collision), or a gridlock was logged (3A.8; with zapping, ground-only jams are zapped first, so
+ * one with tower's or ramp's aircraft in it: the sim's). null: neither.
+ */
+export function sessionFailure(sim: Sim): string | null {
+  if (sim.world.session.state !== 'running') return `session ended at tick ${sim.world.tick}`;
+  const g = sim.world.rules.gridlocks[0];
+  return g === undefined ? null : `gridlock at tick ${g.tick}: ${g.aircraft.map((a) => a.callsign).join(', ')} (origin ${g.origin})`;
+}
+
+/**
  * The aircraft to zap to break a ground-only gridlock, on the last tick before the rules would
- * end the session over it (rules.ts: a jam lasting GRIDLOCK_S), and the jam's other members: its
- * first member (the rules keep them sorted). null: no jam due, or every due jam has an aircraft in
- * it that isn't ground's (then the session ends: the sim's).
+ * log it (rules.ts: a jam lasting GRIDLOCK_S), and the jam's other members: its first member (the
+ * rules keep them sorted). null: no jam due, or every due jam has an aircraft in it that isn't
+ * ground's (then it's logged and the run fails: the sim's).
  */
 export function gridlockToZap(sim: Sim): { callsign: string; others: string[] } | null {
   const last = GRIDLOCK_S * TICK_HZ - 1;

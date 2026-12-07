@@ -282,6 +282,7 @@ describe('a long run with turnarounds', () => {
     expect(turnaroundRun(1).hashes).toEqual(first.hashes);
     expect(turnaroundRun(2).hashes.at(-1)).not.toBe(first.hashes.at(-1));
     expect(first.sim.world.session).toEqual({ state: 'running' });
+    expect(first.sim.world.rules.gridlocks).toEqual([]);
   }, 60_000);
 
   it('is deterministic at KJFK too: T4 arrivals in at Kilo Golf one after another for 90 minutes, turning or towed, the same hash every 10 minutes for the same seed', () => {

@@ -23,7 +23,8 @@ export const BLOCK_LINE_PX = 14;
 /** `textWidth`: a line's width in the block's font (style.ts AIRCRAFT_FONT), px. */
 export function dataBlockLayout(ac: MapAircraft, view: Viewport, textWidth: (text: string) => number): DataBlock {
   const [x, y] = worldToScreen(view, ac.nose);
-  const lines: [string, string] = [ac.callsign, `${ac.type} ${ac.destination}`];
+  const tug = ac.tug === 'coming' ? ' TUG' : ac.tug === 'towing' ? ' TOW' : '';
+  const lines: [string, string] = [ac.callsign, `${ac.type} ${ac.destination}${tug}`];
   const width = Math.max(...lines.map(textWidth));
   const left = x + BLOCK_DX;
   const baseline = y + BLOCK_DY;

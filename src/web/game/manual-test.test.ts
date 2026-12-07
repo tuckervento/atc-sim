@@ -1,6 +1,6 @@
 // The scripted twin of docs/phase1-manual-test.md (PLAN 1.13's acceptance): it plays the doc's
 // steps on the doc's seed, exactly, through the session API the app uses. `submit` is what the
-// console's Enter does; `requestCrossing` is what the T key does on a selected aircraft. It
+// console's Enter does; `requestCrossing` is what the R key does on a selected aircraft. It
 // reacts only to the log lines Q sees, as the doc tells Q to. Keep the two in step: a change to
 // one is a change to the other.
 
@@ -21,14 +21,14 @@ const ARR = 'JBU7953';
 
 /**
  * The doc's steps, in the order their cue appears in the log: the line Q waits for, and what Q
- * then does (a typed command, or 'T': click the aircraft on the map and press T).
+ * then does (a typed command, or 'R': click the aircraft on the map and press R).
  */
 const STEPS: { cue: RegExp; action: string }[] = [
   { cue: /^JBU7953 clear of 31R at D$/, action: 'JBU7953 taxi ramp T5 via W L:B R:DA L:A R:F' },
   { cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
-  { cue: /^JBU7953 holding short of 31R at W$/, action: 'T' },
+  { cue: /^JBU7953 holding short of 31R at W$/, action: 'R' },
   { cue: /^TWR: JBU7953 cross 31R at W approved$/, action: 'JBU7953 cross 31R' },
-  { cue: /^WJA3571 holding short of 4L at G$/, action: 'T' },
+  { cue: /^WJA3571 holding short of 4L at G$/, action: 'R' },
   { cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
   { cue: /^WJA3571 holding short of 31L at Z$/, action: 'WJA3571 monitor tower' },
   { cue: /^JBU7953 at the T5 ramp entrance F$/, action: 'JBU7953 monitor ramp' },
@@ -45,7 +45,7 @@ function play(): { session: Session; log: LogLine[]; cues: string[] } {
   let next = 0;
   const act = (action: string, callsign: string) => {
     if (action === '') return;
-    if (action === 'T') {
+    if (action === 'R') {
       log.push(...requestCrossing(session, callsign));
       return;
     }
@@ -102,6 +102,7 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
     // Both crossings were approved before they were made, and the session is still on.
     expect(getUnauthorizedCrossings(session.sim)).toEqual([]);
     expect(getSession(session.sim)).toEqual({ state: 'running' });
+    expect(session.sim.world.rules.gridlocks).toEqual([]);
     // Nothing the doc's player typed was refused.
     expect(log.filter((l) => l.kind === 'unable' && (l.callsign === DEP || l.callsign === ARR))).toEqual([]);
     // The player ends it (3A.5): the report counts the two, and no unauthorized crossing.
@@ -114,6 +115,8 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
       ['Arrivals at gate', 1],
       ['Total', 2],
       ['Unauthorized crossings', '0'],
+      ['Gridlocks', '0'],
+      ['Tows', '0'],
     ]);
   }, 60_000);
 });

@@ -67,6 +67,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     for (const t of ['check-in', 'crossing-requested', 'crossing-approved', 'tower-accepted', 'took-off'] as const) expect(types).toContain(t);
     expect(events.filter((e) => e.type === 'crossing-approved').flatMap((e) => (e.type === 'crossing-approved' ? e.runways : []))).toEqual(['4L/22R']);
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it("a T7 departure out by VA: the flows' one exception (21 m of A the wrong way), then off", () => {
@@ -79,6 +80,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(bot.said[0]).toMatch(/^ANA2 taxi 31[LR] via VA L:A R:VA L:B /);
     expect(typesOf(events, 'ANA2')).toContain('took-off');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it('a 31L arrival: taxied from its exit to an arrival-marked T4 entrance, handed to ramp, at its gate within 20 min', () => {
@@ -90,6 +92,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(typesOf(events, 'DAL3')).toEqual(expect.arrayContaining(['landed', 'clear-of-runway', 'ramp-accepted', 'arrived-at-gate']));
     expect(bot.said[0]).toMatch(/^DAL3 taxi ramp T4 via .* ([LR]:)?(KG|A10), contact ramp$/);
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it('a 31R arrival off the north side (exit W): back across 31R, asked for and approved, then to its T5 gate', () => {
@@ -102,6 +105,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(approvedRunways(events, 'JBU4')).toEqual(['13L/31R']);
     expect(typesOf(events, 'JBU4')).toContain('arrived-at-gate');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it("a 31R arrival off at U2 (Q keeps it, 2026-11-17): across 31R twice, asking at each hold in turn, then to its T5 gate", () => {
@@ -115,6 +119,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(bot.said.filter((t) => t === 'JBU5 request-crossing')).toHaveLength(2);
     expect(typesOf(events, 'JBU5')).toContain('arrived-at-gate');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it('no gate yet: an arrival goes to a free holding area, and on to its gate once one frees (1.14, the pads Q approved)', () => {
@@ -138,6 +143,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(bot.said.filter((t) => t.startsWith('DAL3 taxi ramp T1 via '))).toHaveLength(1);
     expect(typesOf(events, 'DAL3')).toEqual(expect.arrayContaining(['ramp-accepted', 'arrived-at-gate']));
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it("a T8 entrance with no gate for the arrival: a B77W isn't sent to S (its one B77W gate taken) but to one that has one (C3 seed 3, BAW3934)", () => {
@@ -150,6 +156,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(bot.said[0]).not.toMatch(/[ :]S, contact ramp$/);
     expect(typesOf(events, 'BAW6')).toContain('arrived-at-gate');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it("an entrance that loses its last gate for the arrival on the way: re-routed at the next check, still well short of it (T8's S, a B77W)", () => {
@@ -187,6 +194,7 @@ describe('the bot at KJFK, one flight at a time', () => {
       expect(cleared - off, callsign).toBeLessThanOrEqual(10);
     }
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it("an arrival whose only gates are reached by a departure-marked entrance a departure plans to leave by: sent there all the same, and both finish (C3 seed 1, QTR9717 idle at W north-east of C)", () => {
@@ -237,6 +245,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(typesOf(events, 'QTR9')).toContain('arrived-at-gate');
     expect(typesOf(events, 'QTR8')).toContain('took-off');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it('a T7 entrance a departure is about to leave by: the arrival is sent to another one, and both finish', () => {
@@ -253,6 +262,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(typesOf(events, 'ANA6')).toContain('arrived-at-gate');
     expect(typesOf(events, 'ANA7')).toContain('took-off');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it('a T7 entrance a departure is planned out by after the arrival was sent there: the arrival, still well short of it, is re-routed to another', () => {
@@ -273,6 +283,7 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(typesOf(all, 'ANA6')).toContain('arrived-at-gate');
     expect(typesOf(all, 'ANA7')).toContain('took-off');
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 });
 
@@ -315,6 +326,7 @@ describe('the bot forgets an aircraft removed from the sim (1.14 zap, Q 2026-11-
     const events = play(sim, bot, (e) => e.type === 'arrived-at-gate' && e.callsign === 'DAL4', 20);
     expect(typesOf(events, 'DAL3')).toEqual([]);
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 });
 

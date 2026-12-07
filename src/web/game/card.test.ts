@@ -104,7 +104,7 @@ describe('cardLines: waiting', () => {
   const reasons: Array<[Waiting, string]> = [
     [{ kind: 'hold-position', sinceTick: 0 }, 'holding position: say "continue" to move'],
     [{ kind: 'traffic', behind: 'JBU11', sinceTick: 0 }, 'stopped behind JBU11'],
-    [{ kind: 'crossing', runways: ['4R'], state: 'not-requested', reason: null, sinceTick: 0 }, 'at the hold line for runway 4R, no crossing requested (T asks tower)'],
+    [{ kind: 'crossing', runways: ['4R'], state: 'not-requested', reason: null, sinceTick: 0 }, 'at the hold line for runway 4R, no crossing requested (R asks tower)'],
     [{ kind: 'crossing', runways: ['4R'], state: 'requested', reason: null, sinceTick: 0 }, 'asked tower to cross runway 4R, no answer yet'],
     [{ kind: 'crossing', runways: ['4R'], state: 'held', reason: 'traffic on final', sinceTick: 0 }, 'tower is holding its crossing of runway 4R: traffic on final'],
     [{ kind: 'hold-short', target: { kind: 'taxiway', name: 'B' }, sinceTick: 0 }, 'holding short of B, until you say "continue"'],
@@ -124,6 +124,8 @@ describe('cardLines: waiting', () => {
     [{ kind: 'handoff', facility: 'tower', sinceTick: 0 }, 'awaiting handoff to tower'],
     [{ kind: 'handoff', facility: 'ramp', sinceTick: 0 }, 'awaiting handoff to ramp'],
     [{ kind: 'instructions', sinceTick: 0 }, 'awaiting instructions'],
+    [{ kind: 'tug', phase: 'coming', dueTick: 1850, sinceTick: 0 }, 'waiting for its tug, here in 2:00'],
+    [{ kind: 'tug', phase: 'towing', dueTick: 0, sinceTick: 0 }, 'under tow, waiting for the way behind it to clear'],
   ];
 
   it.each(reasons)('%j is worded once, with how long it has waited (1:05)', (waiting, text) => {

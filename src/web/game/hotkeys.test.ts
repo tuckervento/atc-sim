@@ -4,9 +4,11 @@ import { hotkeyFor, type KeyPress } from './hotkeys.ts';
 const key = (k: string, more: Partial<KeyPress> = {}): KeyPress => ({ key: k, inTextField: false, ctrl: false, meta: false, alt: false, repeat: false, drawing: false, ...more });
 
 describe('hotkeyFor', () => {
-  it('T requests a crossing, P pauses, Escape deselects, Enter goes to the console, either case', () => {
-    expect(hotkeyFor(key('t'))).toBe('request-crossing');
-    expect(hotkeyFor(key('T'))).toBe('request-crossing');
+  it('R requests a crossing, T calls a tug (3A.8, Q), P pauses, Escape deselects, Enter goes to the console, either case', () => {
+    expect(hotkeyFor(key('r'))).toBe('request-crossing');
+    expect(hotkeyFor(key('R'))).toBe('request-crossing');
+    expect(hotkeyFor(key('t'))).toBe('tow');
+    expect(hotkeyFor(key('T'))).toBe('tow');
     expect(hotkeyFor(key('p'))).toBe('toggle-pause');
     expect(hotkeyFor(key('P'))).toBe('toggle-pause');
     expect(hotkeyFor(key('Escape'))).toBe('deselect');

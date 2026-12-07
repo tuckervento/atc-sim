@@ -16,6 +16,7 @@ import { MAX_DECEL_MPS2 } from './braking.ts';
 import type { Command, Continue, Correction, Cross, HoldShort, HoldShortTarget, Instruction, Taxi } from './commands.ts';
 import { resolveRoute, type RouteAmbiguous, type RoutePath, type RouteStart, type RouteUnable } from './route.ts';
 import { copyCrossings, nextStop, nodeAt, stopsAhead } from './stops.ts';
+import { callTow, towOf } from './tow.ts';
 import { requestCrossing, setExitPriorities } from './tower.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { emit, type Aircraft, type Clearance, type CrossingClearance, type Sim } from './world.ts';
@@ -44,6 +45,18 @@ export function applyCommand(sim: Sim, command: Command): void {
   if (ac.controller !== 'ground') {
     // On tower's (or ramp's) frequency: the pilot doesn't hear ground. No reply, no effect.
     emit(sim, { tick: sim.world.tick, callsign: ac.callsign, type: 'not-on-frequency', controller: ac.controller });
+    return;
+  }
+  if (command.type === 'tow') {
+    // The player calling a tug (3A.8, PRD §8.7), not the pilot: ground's aircraft only.
+    callTow(sim, ac);
+    return;
+  }
+  const tow = towOf(sim, ac.callsign);
+  if (tow) {
+    // Waiting for its tug, or on it: it can't do anything else until the tow is done (tow.ts).
+    const reason = tow.phase === 'coming' ? 'waiting for a tug' : 'under tow';
+    for (const instruction of command.instructions) unable(sim, ac, instruction, reason);
     return;
   }
   const kept = ac.refusedTaxi;

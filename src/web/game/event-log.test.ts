@@ -61,6 +61,31 @@ describe('logEvents: what happened', () => {
     ]);
   });
 
+  it('a gridlock (3A.8): the line the context gives, info, about no one aircraft; a log without one throws', () => {
+    const gridlock = { tick: 7240, aircraft: [], sinceTick: 6640, origin: 'player' as const };
+    const withLine: LogContext = { ...CONTEXT, gridlockLine: (g) => `GRIDLOCK since ${g.sinceTick}` };
+    expect(logEvents(initialLog(), [{ tick: 7240, type: 'gridlock', callsign: null, gridlock }], withLine).lines).toEqual([
+      { tick: 7240, time: '12:04', kind: 'info', callsign: null, text: 'GRIDLOCK since 6640' },
+    ]);
+    expect(() => lines({ tick: 7240, type: 'gridlock', callsign: null, gridlock })).toThrow('the log has no gridlockLine');
+  });
+
+  it("a tug (3A.8): called, with about how long; refused, with why; attached and done, clear of which junction", () => {
+    expect(
+      lines(
+        { tick: 600, type: 'tow-called', callsign: 'DAL4', dueTick: 1800 },
+        { tick: 610, type: 'tow-refused', callsign: 'JBU9', reason: 'on a runway' },
+        { tick: 1800, type: 'tow-started', callsign: 'DAL4', junction: 'A/TC' },
+        { tick: 2900, type: 'tow-finished', callsign: 'DAL4', junction: 'A/TC' },
+      ),
+    ).toEqual([
+      { tick: 600, time: '1:00', kind: 'info', callsign: 'DAL4', text: 'DAL4: tug called, here in about 2 min' },
+      { tick: 610, time: '1:01', kind: 'unable', callsign: 'JBU9', text: 'JBU9: no tug: on a runway' },
+      { tick: 1800, time: '3:00', kind: 'info', callsign: 'DAL4', text: 'DAL4: tug attached, towing back clear of A/TC' },
+      { tick: 2900, time: '4:50', kind: 'info', callsign: 'DAL4', text: 'DAL4 towed clear of A/TC, tug gone: waiting for instructions' },
+    ]);
+  });
+
   it('shows no line for the events that are only bookkeeping, or that the map already shows', () => {
     const taxi: Taxi = { type: 'taxi', to: { kind: 'runway', name: '31L' }, via: [{ taxiway: 'A', turn: null }], holdShort: [] };
     const quiet: SimEvent[] = [

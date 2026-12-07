@@ -71,11 +71,30 @@ export interface World {
   session: Session;
   rules: RulesState;
   score: ScoreState;
+  /** The tugs the player has called and not yet finished (tow.ts, 3A.8), in the order called. */
+  tows: Tow[];
 }
 
 /**
- * Whether the session is still on (rules.ts). A collision or a gridlock ends it, in the tick it's
- * found; it stays ended, with the first cause.
+ * A tug the player called for one of ground's aircraft (tow.ts, PRD §8.7). `coming` until
+ * `dueTick`, then `towing`: the aircraft (status `under-tow`, motion `controller`) is pulled back
+ * along its track to `stopAt`, its nose clear of `junction`. Gone once it's there.
+ */
+export interface Tow {
+  callsign: string;
+  phase: 'coming' | 'towing';
+  /** The tick the tug arrives and starts pulling. */
+  dueTick: number;
+  /** The junction it's towed back clear of, by its node. */
+  junction: NodeId;
+  /** Where the nose stops, meters along its tow track. null while the tug is coming. */
+  stopAt: number | null;
+}
+
+/**
+ * Whether the session is still on (rules.ts). A collision ends it, in the tick it's found; it
+ * stays ended, with the first cause. A gridlock doesn't (3A.8): it's logged in `rules.gridlocks`,
+ * and the player calls a tug.
  */
 export type Session = { state: 'running' } | { state: 'ended'; tick: number; cause: SessionEndCause };
 
@@ -84,12 +103,19 @@ export type SessionEndCause =
    * Two footprints overlap (footprint.ts). `point`: midway between the two footprints' centres.
    * `runways`: the runway areas either body was in, sorted; empty off the runways.
    */
-  | { kind: 'collision'; aircraft: RuleParty[]; point: Point; runways: RunwayId[]; origin: RuleOrigin }
-  /**
-   * Aircraft each stopped up against the next one, in a cycle (rules.ts), since `sinceTick`.
-   * `aircraft` in the cycle's order: each one's `blockedBy` is the next, the last's the first.
-   */
-  | { kind: 'gridlock'; aircraft: RuleParty[]; sinceTick: number; origin: RuleOrigin };
+  { kind: 'collision'; aircraft: RuleParty[]; point: Point; runways: RunwayId[]; origin: RuleOrigin };
+
+/**
+ * Aircraft each stopped up against the next one, in a cycle (rules.ts), since `sinceTick`, logged
+ * at `tick` once it had lasted GRIDLOCK_S. `aircraft` in the cycle's order, as they were at
+ * `tick`: each one's `blockedBy` is the next, the last's the first.
+ */
+export interface Gridlock {
+  tick: number;
+  aircraft: RuleParty[];
+  sinceTick: number;
+  origin: RuleOrigin;
+}
 
 /**
  * Who was moving the aircraft involved: `player` if every one was ground's (the player's
@@ -99,7 +125,7 @@ export type SessionEndCause =
  */
 export type RuleOrigin = 'player' | 'sim' | 'mixed';
 
-/** An aircraft involved in a session-ending event, as it was at the end of that tick. */
+/** An aircraft involved in a collision or a gridlock, as it was at the end of that tick. */
 export interface RuleParty {
   callsign: string;
   type: AircraftTypeCode;
@@ -120,9 +146,14 @@ export interface RulesState {
   unauthorizedCrossings: UnauthorizedCrossing[];
   /**
    * Cycles of aircraft stopped up against each other, each with the tick it was first seen; a
-   * gridlock once one has lasted GRIDLOCK_S. `members` sorted. Gone once the cycle breaks.
+   * gridlock once one has lasted GRIDLOCK_S, and then `logged`. `members` sorted. Gone once the
+   * cycle breaks.
    */
-  jams: { members: string[]; since: number }[];
+  jams: { members: string[]; since: number; logged: boolean }[];
+  /** Every gridlock, in the order logged: once per jam, when it has lasted GRIDLOCK_S. */
+  gridlocks: Gridlock[];
+  /** Every tug the player called (tow.ts, 3A.8), counted when called, in order. Refused ones aren't. */
+  tows: { tick: number; callsign: string }[];
 }
 
 /** The player's crossing clearance took an aircraft past a runway hold line without tower's approval for it. */
@@ -164,6 +195,9 @@ export interface ScoredMovement {
  * - `parked`: at a gate, a departure before its pushback or an arrival that has arrived.
  * - `pushing-back`: being pushed back from the gate, and stopped after it while the tug
  *   disconnects. Its ramp-lane taxi has the taxi statuses above.
+ * Ground's, with a tug the player called (tow.ts, 3A.8):
+ * - `under-tow`: being pulled backward by the tug, moving or waiting for the way behind to clear.
+ *   While the tug is on its way, it's `idle` (stopped, with no clearance).
  */
 export type AircraftStatus =
   | 'idle'
@@ -179,7 +213,8 @@ export type AircraftStatus =
   | 'taking-off'
   | 'airborne'
   | 'parked'
-  | 'pushing-back';
+  | 'pushing-back'
+  | 'under-tow';
 
 /**
  * The simulated tower's state (tower.ts). Track distances (`…At`) are meters along the
@@ -624,8 +659,18 @@ export type SimEvent =
    * approval for that line (rules.ts, PRD §4.5). Counted in `world.rules`.
    */
   | (AircraftEvent & { type: 'unauthorized-crossing'; holdShort: HoldShortId; runways: RunwayId[] })
-  /** A collision or a gridlock ended the session (rules.ts). Emitted once. The aircraft are in `cause`. */
+  /** A collision ended the session (rules.ts). Emitted once. The aircraft are in `cause`. */
   | { tick: number; type: 'session-ended'; callsign: null; cause: SessionEndCause }
+  /** The player called a tug for it (tow.ts, 3A.8): it arrives at `dueTick`. */
+  | (AircraftEvent & { type: 'tow-called'; dueTick: number })
+  /** The player's tug call wasn't taken, and nothing changed: `reason` says why. */
+  | (AircraftEvent & { type: 'tow-refused'; reason: string })
+  /** The tug arrived and is pulling it back clear of `junction` (its name, junctionName). */
+  | (AircraftEvent & { type: 'tow-started'; junction: string })
+  /** Towed clear of `junction`; the tug has left, and it waits for instructions. */
+  | (AircraftEvent & { type: 'tow-finished'; junction: string })
+  /** A jam has lasted GRIDLOCK_S (rules.ts): logged once, and the session runs on (3A.8). */
+  | { tick: number; type: 'gridlock'; callsign: null; gridlock: Gridlock }
   /** A transmission or request named a callsign that isn't in the sim. */
   | { tick: number; type: 'unknown-callsign'; callsign: string }
   /** "Aircraft calling Ground, say again your callsign" (an unknown-station transmission). */

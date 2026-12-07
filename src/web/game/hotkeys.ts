@@ -1,5 +1,6 @@
 // The game's keys (PRD §5 controls; PLAN 1.13). Pure: a key press in, an action or nothing out.
-// - T: request a runway crossing for the selected aircraft (PRD §4.5).
+// - R: request a runway crossing for the selected aircraft (PRD §4.5; R since 3A.8, Q).
+// - T: call a tug for the selected aircraft (3A.8, PRD §8.7; Q picked T).
 // - Space: push-to-talk (Phase 2 PLAN, 2.6): held to talk; the page handles its keyup. In the
 //   console it types a space.
 // - P: pause and resume.
@@ -16,6 +17,7 @@
 export type Hotkey =
   | 'push-to-talk'
   | 'request-crossing'
+  | 'tow'
   | 'toggle-pause'
   | 'deselect'
   | 'focus-console'
@@ -49,9 +51,12 @@ export function hotkeyFor(press: KeyPress): Hotkey | null {
   switch (press.key) {
     case ' ':
       return 'push-to-talk';
+    case 'r':
+    case 'R':
+      return 'request-crossing';
     case 't':
     case 'T':
-      return 'request-crossing';
+      return 'tow';
     case 'p':
     case 'P':
       return 'toggle-pause';

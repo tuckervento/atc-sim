@@ -15,7 +15,7 @@ import { NO_COUNTERS, type Counters } from './counters.ts';
 import { destinationOf } from './destination.ts';
 import { formatSimTime, initialLog, logEvents, type LogContext, type LogLine, type LogState } from './event-log.ts';
 import { interpolateAircraft } from './interpolate.ts';
-import { sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
+import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
@@ -162,7 +162,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     controls: { speed: 1, paused: false },
     clock: initialClock(),
     log: initialLog(),
-    logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), endLine: (ended) => sessionEnd(ended, endContext).log },
+    logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), endLine: (ended) => sessionEnd(ended, endContext).log, gridlockLine: (g) => gridlockLine(g, endContext) },
     endContext,
     previous: [],
     current: [],
@@ -289,7 +289,7 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
 }
 
 /**
- * The T key (PRD §4.5): asks tower for the next runway crossing on `callsign`'s route, as the
+ * The R key (PRD §4.5): asks tower for the next runway crossing on `callsign`'s route, as the
  * terse `request-crossing`. Tower answers after a beat, in a later frame's lines.
  */
 export function requestCrossing(session: Session, callsign: string): LogLine[] {
@@ -299,9 +299,19 @@ export function requestCrossing(session: Session, callsign: string): LogLine[] {
   return result.lines;
 }
 
-/** The banner's text once the session has ended (a collision or a gridlock, rules.ts); null while it runs. */
-/** How the session ended (3A.5): by the player, or by a collision or gridlock (with the banner's text); null while it runs. */
-export type SessionOutcome = { by: 'player'; tick: number } | { by: 'collision' | 'gridlock'; tick: number; text: SessionEndText };
+/**
+ * The T key (3A.8, PRD §8.7): calls a tug for `callsign`, as the terse `tow`. Its answer (called,
+ * or refused with why) is in the lines now; the tow itself comes in later frames'.
+ */
+export function callTug(session: Session, callsign: string): LogLine[] {
+  const result = submit(session, `${callsign} tow`);
+  // The callsign comes from the map, so it always parses; a failure here is a bug.
+  if (!result.ok) throw new Error(`tow for "${callsign}" didn't parse: ${result.error.message}`);
+  return result.lines;
+}
+
+/** How the session ended (3A.5): by the player, or by a collision (with the banner's text); null while it runs. A gridlock doesn't end it (3A.8). */
+export type SessionOutcome = { by: 'player'; tick: number } | { by: 'collision'; tick: number; text: SessionEndText };
 
 /** The player ends the session (3A.5, "End session"): the clock stops for good, and the report follows. */
 export function endByPlayer(session: Session): void {
@@ -361,10 +371,13 @@ function drain(session: Session): { events: SimEvent[]; lines: LogLine[] } {
 }
 
 function snapshot(session: Session): MapAircraft[] {
+  // Read only, as noteFrequency reads it: the tugs coming or towing (3A.8).
+  const tugs = new Map(session.sim.world.tows.map((t) => [t.callsign, t.phase]));
   return listAircraft(session.sim).map((view) =>
     fromAircraftView(view, {
       destination: destinationOf(view, { terminal: session.terminals.get(view.callsign) ?? null, departureEnds: session.departureEnds }),
       delayed: false,
+      tug: tugs.get(view.callsign) ?? null,
     }),
   );
 }

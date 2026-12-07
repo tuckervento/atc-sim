@@ -46,6 +46,15 @@ describe('fromAircraftView', () => {
     expect(fromAircraftView(view, { destination: '31L', delayed: false }).headingDeg).toBe(view.bodyHeadingDeg);
   });
 
+  it('carries a tug coming or towing from the caller (3A.8); none, no field', () => {
+    const sim = createSim(indexAirport(loadAirport(testAirport)), { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', role: 'departure', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    const [view] = listAircraft(sim);
+    if (!view) throw new Error('the sim lists no aircraft');
+    expect(fromAircraftView(view, { destination: '31L', delayed: false, tug: 'towing' }).tug).toBe('towing');
+    expect(fromAircraftView(view, { destination: '31L', delayed: false, tug: null })).not.toHaveProperty('tug');
+  });
+
   it("shows a delayed aircraft as delayed, whatever the sim's role (the sim doesn't track delay yet)", () => {
     const sim = createSim(indexAirport(loadAirport(testAirport)), { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', role: 'departure', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });

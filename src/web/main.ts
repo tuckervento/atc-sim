@@ -23,7 +23,7 @@ import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, 
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
-import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
+import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
 import { createSilentRadio } from './game/silent-radio.ts';
 import { statusBar } from './game/status-bar.ts';
 import { stripsOf } from './game/strips.ts';
@@ -306,6 +306,10 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       const lead = primary(selection);
       if (lead) panel.appendLines(requestCrossing(session, lead));
       refreshStrips();
+    } else if (key === 'tow') {
+      const lead = primary(selection);
+      if (lead) panel.appendLines(callTug(session, lead));
+      refreshStrips();
     } else if (key === 'push-to-talk') talk?.keyDown();
     else if (key === 'speed-1') setSpeed(1);
     else if (key === 'speed-2') setSpeed(2);
@@ -368,7 +372,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       }
     }
     refreshStatus(session, status, panel);
-    // A collision or gridlock ends it (the sim keeps drawing; the score has frozen): the report.
+    // A collision ends it (the sim keeps drawing; the score has frozen): the report.
     if (!reported && sessionOutcome(session) !== null) showEnd();
     requestAnimationFrame(frame);
   };

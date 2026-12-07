@@ -2,8 +2,8 @@
 // ended it, which aircraft, where, and whose aircraft they were.
 
 import { describe, expect, it } from 'vitest';
-import type { RuleParty, SessionEndCause } from '../../sim/sim.ts';
-import { sessionEnd, type EndContext } from './session-end.ts';
+import type { Gridlock, RuleParty, SessionEndCause } from '../../sim/sim.ts';
+import { gridlockLine, sessionEnd, type EndContext } from './session-end.ts';
 
 const CONTEXT: EndContext = {
   tickHz: 10,
@@ -34,17 +34,20 @@ describe('sessionEnd', () => {
     });
   });
 
-  it('a gridlock off the runways: the aircraft in the cycle, since when, near which taxiway; a sim origin says it is a sim bug', () => {
-    const cause: SessionEndCause = { kind: 'gridlock', aircraft: [party('DAL4'), party('JBU9'), party('AAL1')], sinceTick: 6640, origin: 'sim' };
-    expect(sessionEnd({ tick: 7240, cause }, CONTEXT)).toEqual({
-      title: 'Session over at 12:04: gridlock',
-      details: ['DAL4, JBU9 and AAL1 have blocked each other since 11:04, near KE.', 'Origin: sim — none of them was yours: a bug in the simulation.'],
-      log: 'SESSION OVER: gridlock of DAL4, JBU9 and AAL1, near KE (origin: sim)',
-    });
-  });
-
   it('with no named taxiway near, it says neither; a player origin says they were all yours', () => {
     const cause: SessionEndCause = { kind: 'collision', aircraft: [party('DAL4', { nose: [10, 0] }), party('JBU9', { nose: [12, 0] })], point: [11, 0], runways: [], origin: 'player' };
     expect(sessionEnd({ tick: 10, cause }, CONTEXT).details).toEqual(['DAL4 (A320, yours, taxiing) and JBU9 (A320, yours, taxiing) collided.', 'Origin: player — both were yours.']);
+  });
+});
+
+describe('gridlockLine (3A.8: a gridlock is logged, and the session runs on)', () => {
+  it('the aircraft in the cycle, since when, near which taxiway; with any of them yours, how to call a tug', () => {
+    const g: Gridlock = { tick: 7240, aircraft: [party('DAL4'), party('JBU9', { controller: 'tower' })], sinceTick: 6640, origin: 'mixed' };
+    expect(gridlockLine(g, CONTEXT)).toBe('GRIDLOCK: DAL4 and JBU9 have blocked each other since 11:04, near KE. Select one of yours and press T for a tug.');
+  });
+
+  it('none of them yours: a sim bug, and no tug hint; no taxiway near, none named', () => {
+    const g: Gridlock = { tick: 7240, aircraft: [party('DAL4', { controller: 'tower', nose: [10, 0] }), party('JBU9', { controller: 'ramp' }), party('AAL1', { controller: 'tower' })], sinceTick: 6640, origin: 'sim' };
+    expect(gridlockLine(g, CONTEXT)).toBe('GRIDLOCK: DAL4, JBU9 and AAL1 have blocked each other since 11:04. Origin: sim — none of them was yours: a bug in the simulation.');
   });
 });

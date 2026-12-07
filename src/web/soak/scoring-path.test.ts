@@ -44,6 +44,7 @@ describe('the scoring path (1.14)', () => {
     );
     expect(r.failure).toBeNull();
     expect(r.session).toEqual({ state: 'running' });
+    expect(r.sim.world.rules.gridlocks).toEqual([]);
     expect(count('tower').length).toBeGreaterThan(0);
     expect(count('ramp').length).toBeGreaterThan(0);
     expect(late(r.handoffs, 'tower', TO_TAKEOFF_MIN, endTick)).toEqual([]);
@@ -71,6 +72,7 @@ describe('the scoring path (1.14)', () => {
     }
     console.info('TEST scripted:', bot.said.join(' | '));
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     const within = (cs: string, boundMin: number) => (at[cs] ?? Infinity) - (handed[cs] ?? Infinity) <= boundMin * 60 * TICK_HZ;
     expect(handed.DAL1, 'DAL1 handed to tower').toBeDefined();
     expect(handed.BAW2, 'BAW2 handed to ramp').toBeDefined();

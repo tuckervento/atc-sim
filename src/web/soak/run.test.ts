@@ -11,7 +11,7 @@ import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { addAircraft, applyCommand, createSim, removeAircraft, step, TICK_HZ, type Sim } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
-import { gridlockToZap, runSession } from './run.ts';
+import { gridlockToZap, runSession, sessionFailure } from './run.ts';
 import { peakRates } from './traffic.ts';
 
 const airport = loadAirport(kjfkBase, kjfkOverrides);
@@ -23,6 +23,7 @@ describe('the soak runner (1.14)', () => {
     const r = runSession({ airport, seed: 1, minutes: 5, rates: PEAK, flows: KJFK_FLOWS });
     expect(r.failure).toBeNull();
     expect(r.session).toEqual({ state: 'running' });
+    expect(r.sim.world.rules.gridlocks).toEqual([]);
     expect(r.report.counts.seen).toBeGreaterThan(0);
     expect(r.bot.clearances).toBeGreaterThan(0);
   }, 60_000);
@@ -68,9 +69,10 @@ describe('which gridlock the soak breaks (gridlockToZap; 1.14, Q 2026-11-22: zap
     removeAircraft(sim, 'DAL4');
     step(sim, 2 * GRIDLOCK_S * TICK_HZ);
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
-  it("not one with an aircraft in it that isn't ground's: that gridlock is the sim's, and ends the session", () => {
+  it("not one with an aircraft in it that isn't ground's: that gridlock is the sim's, logged, and it fails the run (3A.8: the session runs on)", () => {
     const sim = headOn();
     step(sim, GRIDLOCK_S * TICK_HZ - 1);
     // A pure check on the jam's members: one of them made tower's here (no tower movement on A to set up).
@@ -78,5 +80,9 @@ describe('which gridlock the soak breaks (gridlockToZap; 1.14, Q 2026-11-22: zap
     if (!dal4) throw new Error('no DAL4');
     dal4.controller = 'tower';
     expect(gridlockToZap(sim)).toBeNull();
+    expect(sessionFailure(sim)).toBeNull();
+    step(sim, 1);
+    expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sessionFailure(sim)).toBe(`gridlock at tick ${sim.world.tick}: DAL4, JBU11 (origin mixed)`);
   });
 });

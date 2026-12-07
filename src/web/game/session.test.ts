@@ -127,7 +127,7 @@ describe('a session', () => {
     expect(drainEvents(session.sim)).toEqual([]);
   });
 
-  it("requests a crossing for an aircraft (the T key), and tower's reply comes after its beat", () => {
+  it("requests a crossing for an aircraft (the R key), and tower's reply comes after its beat", () => {
     const session = createSession(TEST, { seed: 1 });
     let checkIn: LogLine | undefined;
     while (!checkIn && session.sim.world.tick < 10 * 60 * 10) checkIn = run(session, 0.8).find((l) => / taxiing on /.test(l.text));

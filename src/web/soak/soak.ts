@@ -12,7 +12,7 @@ import { expect } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { getUnauthorizedCrossings } from '../../sim/sim.ts';
+import { getGridlocks, getUnauthorizedCrossings } from '../../sim/sim.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
 import { runSession, type RunResult } from './run.ts';
 import { peakRates, scaledRates } from './traffic.ts';
@@ -54,7 +54,7 @@ export function soakLine(r: RunResult): string {
     `landed ${c.landed}, at gate ${c.atGate}, towed ${c.towed}, go-arounds ${r.goArounds}`,
     `4L crossings ${waits('4L')}; 31R crossings ${waits('31R')}`,
     `opposing holds ${r.bot.opposingHolds} (longest ${r.bot.maxOpposingWaitS.toFixed(0)} s), re-routes ${r.bot.reroutes}, holding ${r.bot.holdingUses}`,
-    `lost ${r.report.lost.length}, stuck ${r.report.stuck.length}, gridlocks/collisions ${r.session.state === 'running' ? 0 : 1}, unauthorized crossings ${getUnauthorizedCrossings(r.sim).length}`,
+    `lost ${r.report.lost.length}, stuck ${r.report.stuck.length}, gridlocks ${getGridlocks(r.sim).length}, collisions ${r.session.state === 'running' ? 0 : 1}, unauthorized crossings ${getUnauthorizedCrossings(r.sim).length}`,
     `zaps ${r.report.zaps.length}${r.report.zaps.map((z) => ` [${z.callsign} ${(z.tick / 600).toFixed(1)} min: ${z.cause === 'gridlock' ? `gridlock with ${z.with.join(', ')}` : z.stuck.map((x) => x.bound).join(', ')}]`).join('')}, jammed ${r.report.jammed.length}`,
     `failure ${r.failure ?? 'none'}; wall ${r.wallS.toFixed(0)} s`,
   ].join('; ');

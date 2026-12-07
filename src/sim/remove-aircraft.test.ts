@@ -110,10 +110,12 @@ describe('removeAircraft (1.14 zap)', () => {
     toKG('DAL2');
     stepUntil(sim, () => sim.world.ramp.aircraft.some((r) => r.callsign === 'DAL2' && r.phase === 'called'));
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     removeAircraft(sim, 'DAL2');
     expect(leftovers(sim, 'DAL2')).toEqual([]);
     stepUntil(sim, () => sim.world.ramp.aircraft.some((r) => r.callsign === 'DAL1' && r.phase === 'parked'));
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
   it("an arrival waiting at a ramp entrance with no gate (a B77W at T8's S, its one B77W gate taken) leaves nothing behind", () => {
@@ -127,5 +129,6 @@ describe('removeAircraft (1.14 zap)', () => {
     expect(leftovers(sim, 'AFR1')).toEqual([]);
     step(sim, 10);
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 });

@@ -9,7 +9,7 @@ import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getSession, removeAircraft, step, type AircraftTypeCode, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getGridlocks, getSession, removeAircraft, step, type AircraftTypeCode, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -76,6 +76,7 @@ describe('see-and-avoid at nodes close in the plane but not joined in the graph'
     // 90 s: well past the time to reach rhW (about 130 m at up to 20 kt).
     stepClear(sim, 900, [['ARR1', 'DEP1']]);
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect(arr.v).toBe(0);
     expect(arr.blockedBy).toBe('DEP1');
     expect(arr.s).toBeLessThan(arr.track.lengthM);
@@ -96,6 +97,7 @@ describe('see-and-avoid at nodes close in the plane but not joined in the graph'
 
     stepClear(sim, 900, [['LOT1', 'DLH1']]);
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect(lot.v).toBe(0);
     expect(lot.blockedBy).toBe('DLH1');
   });
@@ -123,6 +125,7 @@ describe('see-and-avoid at nodes close in the plane but not joined in the graph'
 
       stepClear(sim, 1200, [['ARR2', 'DEP2']]);
       expect(getSession(sim)).toEqual({ state: 'running' });
+      expect(sim.world.rules.gridlocks).toEqual([]);
       expect([dep.v, arr.v]).toEqual([0, 0]);
       // One is at its end (the ramp edge it was going to); the other short of its own, blocked by it.
       const short = [dep, arr].filter((ac) => ac.s < ac.track.lengthM);
@@ -153,6 +156,7 @@ describe('a junction box kept clear (1.14, C3 seed 2 at J/Z)', () => {
     };
     for (let t = 0; t < 3 * 60 * 10 && !(past('ASA7108') && past('UAE8244')); t++) step(sim, 1);
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect([past('ASA7108'), past('UAE8244')]).toEqual([true, true]);
   });
 });
@@ -179,11 +183,12 @@ describe("a waiter beside a narrow wedge is the player's to sequence (Q, 2026-11
     for (let t = 0; t < 120 * 10 && !(aircraft(sim, 'VIR9880').v === 0 && aircraft(sim, 'VIR9880').blockedBy !== null); t++) stepClear(sim, 1, pairs);
     expect(aircraft(sim, 'VIR9880').blockedBy).toBe('ITY5985');
     removeAircraft(sim, 'BLK1');
-    for (let t = 0; t < 4 * 60 * 10 && getSession(sim).state === 'running'; t++) stepClear(sim, 1, [['ITY5985', 'VIR9880']]);
-    const session = getSession(sim);
-    if (session.state !== 'ended') throw new Error('no gridlock in 4 min: something resolved it for the player');
-    expect(session.cause).toMatchObject({ kind: 'gridlock', origin: 'player' });
-    expect(session.cause.aircraft.map((a) => a.callsign).sort()).toEqual(['ITY5985', 'VIR9880']);
+    for (let t = 0; t < 4 * 60 * 10 && getGridlocks(sim).length === 0; t++) stepClear(sim, 1, [['ITY5985', 'VIR9880']]);
+    const [gridlock] = getGridlocks(sim);
+    if (gridlock === undefined) throw new Error('no gridlock in 4 min: something resolved it for the player');
+    expect(gridlock).toMatchObject({ origin: 'player' });
+    expect(gridlock.aircraft.map((a) => a.callsign).sort()).toEqual(['ITY5985', 'VIR9880']);
+    expect(getSession(sim)).toEqual({ state: 'running' });
   });
 });
 
@@ -220,6 +225,7 @@ describe('a taxiing aircraft gives way to one pushing back across its way (F2; 0
       if (jbu.v === 0 && jbu.blockedBy === 'ANA5193') gaveWay = true;
     }
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect(gaveWay).toBe(true);
     expect(past()).toBe(true);
   });
@@ -247,6 +253,7 @@ describe('an arrival cleared to an entrance a push sweeps (F2; 0.75 seed 2 at S/
       }
     }
     expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect({ checkedIn, atGate }).toEqual({ checkedIn: true, atGate: true });
   }
   // FIN4186 pushes from T8's g1011515879 (its plan swings into g1011515875, out by T), through S/SA.

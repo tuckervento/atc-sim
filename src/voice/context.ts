@@ -42,6 +42,7 @@ const STATUS: Readonly<Record<AircraftStatus, string>> = {
   airborne: 'airborne',
   parked: 'parked',
   'pushing-back': 'pushing back',
+  'under-tow': 'being towed back',
 };
 
 function edgeSaid(edge: Edge, names: RadioNames): string | null {

@@ -1,14 +1,16 @@
 // The text event log (PLAN 1.13): one readable, time-stamped line per sim event that matters to
 // the player. Pure: the sim's events in, lines out.
 
-import type { SimEvent } from '../../sim/sim.ts';
+import type { Gridlock, SimEvent } from '../../sim/sim.ts';
 
 /**
  * How a line is shown:
  * - `pilot`: a pilot calling ground
  * - `tower`: the simulated tower answering the player
- * - `unable`: the player's instruction didn't take (unable, ambiguous, wrong frequency, no such aircraft)
- * - `info`: something that happened (takeoff, at the gate, go-around, a turnaround or tow)
+ * - `unable`: the player's instruction didn't take (unable, ambiguous, wrong frequency, no such
+ *   aircraft, a tug refused)
+ * - `info`: something that happened (takeoff, at the gate, go-around, a turnaround or tow, a
+ *   gridlock, the player's tug)
  * - `player`: the player's own input, echoed by the app
  */
 export type LogKind = 'pilot' | 'tower' | 'unable' | 'info' | 'player';
@@ -44,6 +46,8 @@ export interface LogContext {
   entranceName?: (rampHandoffId: string) => string;
   /** The line for the session's end (session-end.ts). Needed for session-ended; a log without it throws on one. */
   endLine?: (ended: { tick: number; cause: Extract<SimEvent, { type: 'session-ended' }>['cause'] }) => string;
+  /** The line for a gridlock (session-end.ts, 3A.8). Needed for gridlock; a log without it throws on one. */
+  gridlockLine?: (gridlock: Gridlock) => string;
 }
 
 export function initialLog(): LogState {
@@ -118,6 +122,17 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     case 'session-ended':
       if (!context.endLine) throw new Error('the log has no endLine to say how the session ended');
       return { kind: 'info', text: context.endLine({ tick: event.tick, cause: event.cause }) };
+    case 'tow-called':
+      return { kind: 'info', text: `${event.callsign}: tug called, here in about ${Math.round((event.dueTick - event.tick) / context.tickHz / 60)} min` };
+    case 'tow-refused':
+      return { kind: 'unable', text: `${event.callsign}: no tug: ${event.reason}` };
+    case 'tow-started':
+      return { kind: 'info', text: `${event.callsign}: tug attached, towing back clear of ${event.junction}` };
+    case 'tow-finished':
+      return { kind: 'info', text: `${event.callsign} towed clear of ${event.junction}, tug gone: waiting for instructions` };
+    case 'gridlock':
+      if (!context.gridlockLine) throw new Error('the log has no gridlockLine to say what jammed');
+      return { kind: 'info', text: context.gridlockLine(event.gridlock) };
     case 'turnaround':
       // The departure is the aircraft on the map now.
       return { kind: 'info', callsign: event.newCallsign, text: `${event.callsign} turned around at ${context.gateLabel(event.gate)}: departs as ${event.newCallsign}` };

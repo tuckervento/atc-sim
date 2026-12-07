@@ -366,6 +366,12 @@ describe('crossing request (key press, not a radio call)', () => {
   });
 });
 
+describe('tow (3A.8; key press, not a radio call)', () => {
+  it('calls a tug for the aircraft', () => {
+    expect(parse('DAL4 tow')).toEqual({ type: 'tow', callsign: 'DAL4' });
+  });
+});
+
 describe('tower exit priorities (P.19; typed, not a radio call)', () => {
   it('sets a list, in order', () => {
     expect(parse('tower exits 31R U2 U3 C5')).toEqual({ type: 'exit-priorities', runwayEnd: '31R', exits: ['U2', 'U3', 'C5'] });
@@ -522,6 +528,9 @@ describe('malformed input gives a specific error', () => {
       'DAL4 hold, request-crossing',
       "'request-crossing' is a key-press action, not a radio call; it can't be combined with other input",
     ],
+    ['DAL4 tow, hold', "'tow' is a key-press action, not a radio call; it can't be combined with other input, got ','"],
+    ['DAL4 tow 31L', "'tow' is a key-press action, not a radio call; it can't be combined with other input, got '31L'"],
+    ['DAL4 hold, tow', "'tow' is a key-press action, not a radio call; it can't be combined with other input"],
   ];
 
   it.each(cases)('%s', (input, message) => {

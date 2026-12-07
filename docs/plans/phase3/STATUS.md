@@ -1,21 +1,129 @@
 # STATUS
 
-_Last updated: 2026-12-07 (3A.7 done; 3A.8 next)_
+_Last updated: 2026-12-07 (3A.8 done; 3A.10 next)_
 
 ## Snapshot
 
-7 of 27 tasks done: 3A.1–3A.7.
-- 3A.7 is done: the radio log, a transcript of ground's frequency in a band under the map, hidden
-  until L (Q) or its button. Every pilot line as it airs; every player transmission (typed, drawn,
-  key, spoken) with its text, and for voice what was heard. **Without voice the radio is now
-  silent, not absent** (Q): the same pilots on the same frequency with no audio, each line held
-  for its reading time, so the log reads as the frequency would sound. Typed/drawn/key
-  transmissions get `typed` session-log rows with voice on.
-- `npm test` 1023 of 1023; typecheck exit 0. No soak: nothing in `src/sim/` changed.
-- Uncommitted (3A.6 is c44cc37).
-- Next: 3A.8, tugs. (3A.10 any time before 3A.9.)
+8 of 27 tasks done: 3A.1–3A.8 (3A.8 reworked: tugs work taxiways only).
+- 3A.8 is done: tugs. **A gridlock no longer ends the session, anywhere** (Q): it's logged once
+  per jam (`rules.gridlocks`, a `gridlock` event, an event-log line saying to press T), and the
+  report counts it. **T calls a tug** for the selected aircraft (terse `DAL4 tow`, a key action
+  like the crossing request); **R now requests a crossing** (Q). After 2 min the tug pulls the
+  aircraft back along the way it came until its nose is clear of the nearest junction behind it,
+  then leaves; it waits for instructions. Others give way to the tow's swept ground, as to a
+  pushback. Tows are a report row. **Tugs work taxiways only** (Q): an aircraft whose way back
+  is a ramp lane is refused, as tows onto ramp lanes met ramp's own movements in a probe.
+- `npm test` 1041 of 1041; typecheck exit 0; **`npm run test:soak` 10 of 10**.
+- Uncommitted (3A.7 is e43fbe2).
+- Next: 3A.10, warm start (the last task before playtest A, 3A.9).
 
 ## Completed
+
+- [x] 3A.8 — Tugs — done 2026-12-07 (me, inline on main; uncommitted) — verified:
+  - **The code:**
+    - **Gridlock logged, not ending** (`world.ts`, `rules.ts`): `SessionEndCause` is collision
+      only. A jam that lasts `GRIDLOCK_S` is recorded once (`rules.gridlocks`, `Gridlock`; a jam
+      entry is `logged`) and emitted once (`gridlock` event); the session runs on. `getGridlocks`.
+      `session-end.ts` `gridlockLine` (who, since when, where; "Select one of yours and press T
+      for a tug", or the origin when none is ground's), wired into the event log.
+      `SessionOutcome.by` is `'player' | 'collision'`.
+    - **Soak:** `run.ts` `sessionFailure(sim)` fails a run on a session end or a logged gridlock
+      (ground-only jams are still zapped the tick before they'd be logged, so only one with tower
+      or ramp in it is). The harness counts a `gridlock` event as a problem. The soak line prints
+      gridlocks and collisions apart.
+    - **New `src/sim/tow.ts`:** `callTow` (refusals; drops clearance, crossings, hold and
+      handoff; `world.tows`, `rules.tows`; `tow-called`), `planTow` (the way back and the
+      junction), `towDecide` (the tug arrives: a tow track, status `under-tow`, motion
+      `controller`), `towMove` (the pushback's speed and braking; stops `SPACING_M` short of
+      anything its swept ground would meet), `dropTow` (from `removeAircraft`). `TUG_DELAY_S`
+      120, `MAX_TOW_M` 600. Events `tow-called`, `tow-refused`, `tow-started`, `tow-finished`.
+    - `commands.ts` `TowRequest`; `terse.ts` `tow` (reserved; can't be combined); `apply.ts`: the
+      tow after the frequency check, and every instruction `unable` ("waiting for a tug", "under
+      tow") while one is coming or attached. `traffic.ts` `pushBodyOf`: an aircraft under tow
+      counts as the ground it has still to sweep, as a pushback does. `waiting.ts`: a `tug`
+      reason first.
+    - **The game:** `hotkeys.ts` T `tow`, R `request-crossing`; `session.ts` `callTug`;
+      `main.ts`; event-log lines for the four tow events; the card's "waiting for its tug, here
+      in m:ss"; the map: `MapAircraft.tug`, the data block's "TUG"/"TOW", a tug drawn at the nose
+      while towing; the report's Gridlocks and Tows rows (`getTows`). Text that named T for
+      crossings says R (`ui.ts` hint, card, comments, `docs/phase1-manual-test.md`).
+      `docs/terse-syntax.md`: `tow` (its object printed by the parser).
+  - **Tests** (each red first, or shown to fail under a mutation of the code it covers, restored
+    after):
+    - `rules.test.ts` acceptance rewritten: the head-on logged once at the threshold, not before;
+      still once, session running, 10 min on.
+    - `tow.test.ts` 4: **acceptance** on TEST's head-on (red before `tow.ts`): nothing moves
+      before the due tick; pulled back along A, never forward, never over 1.5 m/s; nose exactly
+      `wingspan/2 + SPACING_M` short of A/TC; idle, no clearance; JBU11 goes on to TC; DAL4
+      re-cleared reaches the hold short of 18/36 at aH1; 1 tow, 1 gridlock, session running.
+      **Gives way** (red before the `traffic.ts` change: the follower blocked the tow): AAL1
+      taxiing up behind stops short, never overlaps, the tow finishes. **Refusals:** moving, a tug
+      coming, attached, a runway's area, the way back ends, no room behind, not ground's (three
+      mutants each fail it). **Unable** while coming and towing (guard removed: fails).
+    - `terse.test.ts` 4; `session-end.test.ts` 2 (`gridlockLine`; the old gridlock-end case
+      replaced); `event-log.test.ts` 2; `harness.test.ts` 1; `run.test.ts` (a non-ground jam fails
+      the run); `waiting.test.ts` 1; `card.test.ts` 2; `datablock.test.ts` 1; `aircraft.test.ts` 1;
+      `report.test.ts` (rows).
+  - **Existing tests edited** (Q's "unconditional"; in the approved plan): tests that relied on the
+    gridlock end got a gridlock-record check beside their "session running" check (34 lines
+    across 13 files, plus `gridlocks` counts in the `tower-capacity` and `ramp-safety` helpers);
+    `traffic.test.ts`'s wedge gridlock and `rules.test.ts`'s acceptance now expect the record;
+    `counters-score.test.ts` freezes on a collision end; `soak.test.ts` one more failure string;
+    the R key in `hotkeys.test.ts` and `card.test.ts`; `manual-test.test.ts` (R label; report
+    rows); three test titles say R.
+  - **One failure in my own new test, reported to Q before fixing** (Q: "fix the test that
+    way"): the acceptance test waited for DAL4 `arrived`, but its route to 27 crosses 18/36, so it
+    holds short at aH1; the test now ends there (x > 700).
+  - **Checks:** typecheck exit 0; **`npm test` 1040 of 1040** (114 files).
+  - **`npm run test:soak`: 10 of 10, exit 0, 510 s.** Every seed 180 min, gridlocks 0, collisions
+    0, jammed 0. Zaps: seed 2 AIC9050 (162.7 min, gridlock with JBU124); 3 THY2797 (173.4,
+    unmoved); 4 AMX1950 (29.0, unmoved); 5 JAL6328 (111.7, unmoved), FIN3730 (137.3, unmoved),
+    JBU3893 (138.4, same blocker), JAL4217 (155.3, clear-of-runway to gate); 6 THY4395 (101.4,
+    clear-of-runway to gate); 7 QTR1409 (148.0, clear-of-runway to gate); 9 CPA6089 (62.9),
+    CPA3330 (82.2), WJA3814 (136.5), all unmoved; 1, 8, 10 none. (The first per-seed record since
+    1.14; it differs from 1.14's, as Phase 2 and the playtest changed the sim since.)
+  - **Unchanged by this task:** seeds 2 and 9 run at HEAD (a scratch worktree) give the same lines
+    as with the change, field for field (counts, crossings, holds, re-routes, every zap and its
+    time).
+  - **In the browser** (dev, no voice server, nothing paid; Chrome DevTools), KJFK seed 5:
+    - The hint reads "R asks tower for its crossing, T calls a tug".
+    - Strip click on SAS812 (checked in at 4:12), T: `› SAS812 tow`, `SAS812: tug called, here in
+      about 2 min`; the card "waiting for its tug, here in 2:00".
+    - 6:20 `SAS812: tug attached, towing back clear of N/NA`; zoomed in, the tug at the nose on
+      its towbar, the data block `A333 31L/31R TOW`. 6:59 `SAS812 towed clear of N/NA, tug gone:
+      waiting for instructions`.
+    - Typed `SAS812 taxi 31L via N A J Z hs J`: no unable; it moved off along A.
+    - End session: the report's rows end `Unauthorized crossings 0`, `Gridlocks 0`, `Tows 1`.
+    - Console: only the expected voice-server connection error.
+  - **Not tried in the browser:** a gridlock's log line (unit tested; a head-on is hard to set up
+    live); R for a crossing (the hotkey test, and the same `requestCrossing` path as before); a
+    tow stopped by traffic behind (sim tested).
+  - **Rework: tugs work taxiways only** (Q asked to test the ramp-lane tow the browser showed,
+    then picked A):
+    - **Before** (scratch probe, not committed: KJFK, departures at 20 an hour from one of T1, T4,
+      T5, T7, T8, seeds 1–5, 2 h, each towed the moment it checks in, removed once towed): **4
+      collisions in 25 runs**, the towed aircraft against ramp's own: pushbacks (T1 seeds 1 and
+      5, T7 seed 3) and a ramp taxi (T5 seed 2). And 1–3 tows per run that never finished (T1's
+      TOW1 in every seed). Ramp's movements are kept apart by reservations, granted once and not
+      rechecked, and a push doesn't look out for traffic; the tow didn't know the reservations.
+      The stalls weren't diagnosed; the change removes their setting.
+    - **The change** (`tow.ts`): the way back is taxiway edges only, never a ramp lane; an
+      aircraft whose way back is one is refused, "its way back is a ramp lane: tugs work taxiways
+      only".
+    - **Test** (`tow.test.ts`, red first: it got `tow-called`): a KJFK T1 departure towed as it
+      checks in is refused with that reason, nothing counted.
+    - **After, the same probe:** 0 tows called, every one refused with that reason, 0
+      collisions, none left towing.
+    - **Tows on taxiways near the ramp exits** (a second scratch probe: the test bot plays
+      departures from all five terminals, 8 an hour each, seeds 1–5, 2 h; 20 s or 40 s after each
+      check-in the aircraft is taken from the bot, held, and towed once stopped; removed once
+      towed or refused): 0 collisions, 0 overlaps with a towed aircraft, no tow towing more than
+      10 min, no bot error. At 20 s: 41 called, all finished; 359 refused (most still had their
+      tail on the ramp lane). At 40 s: 328 called, 321 finished (the rest under way when the run
+      ended); 71 refused.
+    - **Checks:** typecheck exit 0; **`npm test` 1041 of 1041**; **`npm run test:soak` 10 of
+      10**, exit 0, 617 s, every seed's line identical to the run before the rework (wall time
+      aside).
 
 - [x] 3A.7 — The radio log on a toggle — done 2026-12-07 (me, inline on main; uncommitted) —
   verified:
@@ -436,7 +544,39 @@ _Last updated: 2026-12-07 (3A.7 done; 3A.8 next)_
     radio-log), copied. A candidate for a shared test module; not done (existing tests would
     change).
 
+- **3A.8** (2026-12-07):
+  - **Q's picks** (this cycle's plan): **gridlock never ends the session, in the game, sim tests
+    and the soak** ("unconditional", over a sim option that kept the end off the game only); keys
+    **T = tow, R = request crossing** (moved from T), C stays continue.
+  - **The tow is a key action, not an instruction** (in the approved plan): `TowRequest` beside
+    `CrossingRequest`, so no readback, no radio-log line, no interpreter change (PRD §8.7: the
+    player doesn't talk to the tug). Like a crossing request, its events go through the radio's
+    `transmission`, which drops that flight's queued calls (P.16); nothing is said.
+  - **Where to, my reading of PRD §8.7's "nearest point where it can turn around or take another
+    route":** the first junction behind the nose with an open taxiway or ramp lane off the line,
+    the nose pulled back its half-span plus 20 m short of it (the box `clearOfJunctions` keeps).
+    Then the other aircraft can pass through the junction, and the towed one can drive up to it
+    and turn. The way back past the track's start takes the straightest open way, never onto a
+    runway or past a runway hold line.
+  - **Builder values:** `TUG_DELAY_S` 120 (PRD "a few minutes"; at 4× it's 30 s), `MAX_TOW_M`
+    600, the pushback's speed and braking. Q to judge at playtest A.
+  - **Not in the plan:** calling a tug also drops a pending handoff (`advisories.handoff`), so
+    tower can't take an aircraft that's been pulled off its hold; and a fourth refusal reason, "no
+    junction behind it before the way back ends (a dead end, or a runway or its hold line)", as
+    "no junction within 600 m" was wrong for those.
+  - **A tow counts when called** (PRD §4.8 "tows called"); a refused call doesn't.
+  - **The countdown is on the card** ("waiting for its tug, here in 1:23"), not the map label as
+    the plan said; the data block says TUG or TOW.
+  - **The bot doesn't call tugs:** the soak still zaps ground jams the tick before they'd be
+    logged, so its behaviour is unchanged (seeds 2 and 9, checked against HEAD).
+  - **Tugs work taxiways only** (Q, 2026-12-07, "A"; after a probe showed tows back onto ramp
+    lanes colliding with ramp's pushbacks and taxis): an aircraft whose way back is a ramp lane
+    is at its terminal exit, and the player tows the other one. The alternative, the tow as a
+    reserved movement like a pushback, wasn't needed.
+  - **Observed, not changed:** TEST's taxiway C between 9/27 and B is closed, so B/C isn't a
+    junction for a tow (a scratch probe's "refusals" there were right).
+
 ## Next Up
 
-- **3A.8 — Tugs** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm start) can go any time
-  before playtest A (3A.9).
+- **3A.10 — Warm start: gates seeded mid-turnaround** (PLAN.md, Phase 3A). Depends on 3A.3
+  (done). It's the last task before playtest A (3A.9), which depends on 3A.1–3A.8 and 3A.10.

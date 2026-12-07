@@ -32,7 +32,7 @@ export function cardLines(view: AircraftView, waiting: Waiting | null, ctx: Card
   const given = instructionsOf(view);
   if (given.length === 0) lines.push('no instructions');
   else lines.push(...given.map((i) => `› ${terse(view.callsign, i)}`));
-  if (waiting !== null) lines.push(`${waitText(waiting)} (waiting ${clock(ctx.tick - waiting.sinceTick)})`);
+  if (waiting !== null) lines.push(`${waitText(waiting, ctx.tick)} (waiting ${clock(ctx.tick - waiting.sinceTick)})`);
   return { header: headerOf(view), lines };
 }
 
@@ -125,14 +125,15 @@ function clock(ticks: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** One line per reason (waiting.ts `WaitReason`). */
-function waitText(w: Waiting): string {
+/** One line per reason (waiting.ts `WaitReason`), as of `tick`. */
+function waitText(w: Waiting, tick: number): string {
   switch (w.kind) {
+    case 'tug': return w.phase === 'coming' ? `waiting for its tug, here in ${clock(w.dueTick - tick)}` : 'under tow, waiting for the way behind it to clear';
     case 'hold-position': return 'holding position: say "continue" to move';
     case 'traffic': return `stopped behind ${w.behind}`;
     case 'crossing': {
       const rw = `runway ${w.runways.join(', ')}`;
-      if (w.state === 'not-requested') return `at the hold line for ${rw}, no crossing requested (T asks tower)`;
+      if (w.state === 'not-requested') return `at the hold line for ${rw}, no crossing requested (R asks tower)`;
       if (w.state === 'requested') return `asked tower to cross ${rw}, no answer yet`;
       return `tower is holding its crossing of ${rw}${w.reason === null ? '' : `: ${w.reason}`}`;
     }

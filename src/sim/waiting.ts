@@ -21,6 +21,8 @@ import type { Aircraft, DepartureHold, Sim } from './world.ts';
 
 /** What an aircraft is waiting on. In precedence order: the first that applies is the one. */
 export type WaitReason =
+  /** The player called a tug (tow.ts, 3A.8): it's coming (due at `dueTick`), or towing and stopped for the way behind. */
+  | { kind: 'tug'; phase: 'coming' | 'towing'; dueTick: number }
   /** Told to hold position. */
   | { kind: 'hold-position' }
   /** Stopped for the aircraft ahead or at a junction (traffic.ts). */
@@ -50,6 +52,8 @@ export function waitingOf(sim: Sim, callsign: string): Waiting | null {
 }
 
 function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
+  const tow = sim.world.tows.find((t) => t.callsign === ac.callsign);
+  if (tow) return { kind: 'tug', phase: tow.phase, dueTick: tow.dueTick };
   if (ac.holdPosition) return { kind: 'hold-position' };
   if (ac.status === 'stopped-for-traffic') {
     if (ac.blockedBy === null) throw new Error(`${ac.callsign}: stopped for traffic, but blocked by no one`);

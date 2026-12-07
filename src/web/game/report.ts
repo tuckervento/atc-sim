@@ -1,10 +1,10 @@
 // The end-of-session report (Phase 3, 3A.5; PRD §4.8): how the session ended, the time played,
-// departures and arrivals at gate (each and both: total, average an hour, 15-minute peak an hour)
-// and unauthorized crossings. Pure. Later tasks add rows: tows (3A.8), missed release windows and
-// ATC delay (3B.6), uncaught pilot mistakes (3C.3).
+// departures and arrivals at gate (each and both: total, average an hour, 15-minute peak an hour),
+// unauthorized crossings, gridlocks and tows called (3A.8). Pure. Later tasks add rows: missed
+// release windows and ATC delay (3B.6), uncaught pilot mistakes (3C.3).
 
 import type { Rates, ScoreView } from '../../sim/score.ts';
-import { getScore, getUnauthorizedCrossings, TICK_HZ } from '../../sim/sim.ts';
+import { getGridlocks, getScore, getTows, getUnauthorizedCrossings, TICK_HZ } from '../../sim/sim.ts';
 import { formatSimTime } from './event-log.ts';
 import { sessionOutcome, type Session, type SessionOutcome } from './session.ts';
 
@@ -24,6 +24,10 @@ export interface ReportInput {
   score: ScoreView;
   openedTick: number;
   unauthorizedCrossings: number;
+  /** Gridlocks logged (3A.8: they no longer end the session). */
+  gridlocks: number;
+  /** Tugs the player called (3A.8). */
+  tows: number;
 }
 
 export function reportFrom(input: ReportInput): Report {
@@ -39,6 +43,8 @@ export function reportFrom(input: ReportInput): Report {
       rates('Arrivals at gate', score.arrivals),
       rates('Total', score.combined),
       { label: 'Unauthorized crossings', value: String(input.unauthorizedCrossings) },
+      { label: 'Gridlocks', value: String(input.gridlocks) },
+      { label: 'Tows', value: String(input.tows) },
     ],
   };
 }
@@ -52,5 +58,7 @@ export function sessionReport(session: Session): Report | null {
     score: getScore(session.sim, session.openedTick),
     openedTick: session.openedTick,
     unauthorizedCrossings: getUnauthorizedCrossings(session.sim).length,
+    gridlocks: getGridlocks(session.sim).length,
+    tows: getTows(session.sim).length,
   });
 }

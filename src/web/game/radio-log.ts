@@ -6,7 +6,7 @@
 // Without voice the radio is silent (silent-sink.ts, Q), so the log reads as the frequency would
 // sound either way.
 //
-// Only ground's frequency: a crossing request (T) and exit priorities go to tower, and aren't in it.
+// Only ground's frequency: a crossing request (R), a tug (T) and exit priorities aren't to the pilots, and aren't in it.
 
 import { TICK_HZ, type SimEvent } from '../../sim/sim.ts';
 import type { Interpretation } from '../../voice/answer.ts';

@@ -72,10 +72,12 @@
 //   push stops (footprint.ts, sweptShape). A pilot sees it moving back (beacon, tug) along its
 //   lane and holds off until it's done. Without it, traffic passing a push planned against where
 //   the pushed body was, and the push moved into it (0.75 seed 5, ANA5193 and JBU3243 at A1).
-//   The ramp's own movements skip it, as they skip every body the reservations hold.
+//   The ramp's own movements skip it, as they skip every body the reservations hold. An aircraft
+//   under tow (tow.ts, 3A.8: the player's tug pulling it back) counts the same way, back to where
+//   its tow stops: a pilot sees the tug too.
 // It plans to stop there at the planned braking rate. A body ahead never moves back (no
-// reversing), except a pushback, which the rule above covers, so planning against where it is
-// now is safe.
+// reversing), except a pushback or a tow, which the rule above covers, so planning against where
+// it is now is safe.
 //
 // Not handled:
 // - Right of way, give-way, and gridlock resolution (two aircraft each waiting for the other).
@@ -250,23 +252,35 @@ const bodyCache = new WeakMap<Aircraft, { track: Track; s: number; body: Body }>
 const pushCache = new WeakMap<Aircraft, { track: Track; pushTo: number; stretches: { near: number; far: number; hull: Point[] }[] }>();
 
 /**
- * An aircraft pushing back: the ground its body has still to sweep, back to where the push stops
- * (the header's "Giving way to a pushback"), in stretches of up to SWEPT_STRETCH_M, the first one
- * whole while the nose is in it. null for anything else.
+ * An aircraft pushing back, or under tow (tow.ts, 3A.8, moved backward the same way): the ground
+ * its body has still to sweep, back to where the push or tow stops (the header's "Giving way to a
+ * pushback"), in stretches of up to SWEPT_STRETCH_M, the first one whole while the nose is in it.
+ * null for anything else.
  */
 function pushBodyOf(sim: Sim, ac: Aircraft): Body | null {
-  if (ac.status !== 'pushing-back') return null;
+  if (ac.status !== 'pushing-back' && ac.status !== 'under-tow') return null;
   let cached = pushCache.get(ac);
   if (!cached || cached.track !== ac.track) {
-    const r = sim.world.ramp.aircraft.find((x) => x.callsign === ac.callsign);
-    if (r?.pushTo === null || r?.pushTo === undefined) throw new Error(`${ac.callsign}: pushing back with nowhere to stop`);
-    cached = { track: ac.track, pushTo: r.pushTo, stretches: sweptStretches(ac, ac.s, r.pushTo) };
+    const pushTo = backTo(sim, ac);
+    cached = { track: ac.track, pushTo, stretches: sweptStretches(ac, ac.s, pushTo) };
     pushCache.set(ac, cached);
   }
   // A push runs back along its track (s falling): a stretch is still ahead while its far end is.
   const ahead = cached.stretches.filter((x) => Math.min(x.near, x.far) < ac.s || x.far === cached.pushTo);
   const shape = shapeOf(ahead.map((x) => x.hull));
   return { callsign: ac.callsign, shape, box: boxOf(shape) };
+}
+
+/** Where an aircraft moving backward stops, on its track: its push's end (ramp.ts) or its tow's (tow.ts). */
+function backTo(sim: Sim, ac: Aircraft): number {
+  if (ac.status === 'under-tow') {
+    const stopAt = sim.world.tows.find((t) => t.callsign === ac.callsign)?.stopAt;
+    if (stopAt === null || stopAt === undefined) throw new Error(`${ac.callsign}: under tow with nowhere to stop`);
+    return stopAt;
+  }
+  const r = sim.world.ramp.aircraft.find((x) => x.callsign === ac.callsign);
+  if (r?.pushTo === null || r?.pushTo === undefined) throw new Error(`${ac.callsign}: pushing back with nowhere to stop`);
+  return r.pushTo;
 }
 
 function bodyOf(ac: Aircraft): Body {

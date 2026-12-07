@@ -476,7 +476,7 @@ describe("calling a pilot drops their queued calls (P.16)", () => {
     ]);
   });
 
-  it("a crossing request (T) is a call to the pilot too: DAL4's queued call is dropped", () => {
+  it("a crossing request (R) is a call to the pilot too: DAL4's queued call is dropped", () => {
     const v = scene();
     v.speaker.events([holding('JBU11')], v.sim);
     v.speaker.events([holding('DAL4')], v.sim);

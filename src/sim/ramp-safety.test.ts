@@ -87,7 +87,7 @@ interface Scenario {
   boundTicks: number;
 }
 
-function run(scenario: Scenario, seed: number): { ticks: number; checkIns: number; atGate: number; session: Session } {
+function run(scenario: Scenario, seed: number): { ticks: number; checkIns: number; atGate: number; session: Session; gridlocks: number } {
   const sim = createSim(scenario.index, { seed });
   const rng = createRng(seed * 7919 + 1);
   for (const p of scenario.parked ?? []) addAircraft(sim, { ...p, role: 'arrival', at: { kind: 'gate', gate: p.gate } });
@@ -128,7 +128,7 @@ function run(scenario: Scenario, seed: number): { ticks: number; checkIns: numbe
     const hit = overlaps(sim, parkedShapes);
     if (hit.length > 0) throw new Error(`seed ${seed}, tick ${sim.world.tick}: footprints overlap: ${hit.join(', ')}`);
   }
-  return { ticks: sim.world.tick, checkIns, atGate, session: sim.world.session };
+  return { ticks: sim.world.tick, checkIns, atGate, session: sim.world.session, gridlocks: sim.world.rules.gridlocks.length };
 }
 
 /**
@@ -138,7 +138,7 @@ function run(scenario: Scenario, seed: number): { ticks: number; checkIns: numbe
  * ramp), and removes parked arrivals after a 1-minute turnaround. Checks every tick that on the
  * ground, motion is backward only in a pushback. Returns the state hash every 10 minutes.
  */
-function longRun(seed: number): { hashes: string[]; counts: Record<string, number>; leaving: number; session: Session } {
+function longRun(seed: number): { hashes: string[]; counts: Record<string, number>; leaving: number; session: Session; gridlocks: number } {
   const sim = createSim(TEST, {
     seed,
     arrivals: [{ runwayEnd: '27', perHour: 8, flight: (n) => ({ callsign: `BAW${n + 1}`, type: n % 3 ? 'A320' : 'B738', airline: 'BAW', terminal: 'T2' }) }],
@@ -204,15 +204,16 @@ function longRun(seed: number): { hashes: string[]; counts: Record<string, numbe
     if (t % (10 * 60 * 10) === 0) hashes.push(stateHash(sim));
   }
   const leaving = sim.world.ramp.aircraft.filter((r) => ['pushback', 'pushed', 'taxi-out'].includes(r.phase)).length;
-  return { hashes, counts, leaving, session: sim.world.session };
+  return { hashes, counts, leaving, session: sim.world.session, gridlocks: sim.world.rules.gridlocks.length };
 }
 
 describe('ramp and tower together', () => {
   it('over two simulated hours: backward motion only in pushbacks; the same seed gives the same state hash all the way (TEST)', () => {
     const first = longRun(1);
-    // No collision or gridlock ended it (rules.ts): the sim keeps running after one, so the
-    // counts alone don't show it (investigations/merge-throughput-17-takeoffs.md).
+    // No collision ended it and no gridlock was logged (rules.ts): the sim keeps running after
+    // either, so the counts alone don't show it (investigations/merge-throughput-17-takeoffs.md).
     expect(first.session).toEqual({ state: 'running' });
+    expect(first.gridlocks).toBe(0);
     // It flowed: departures pushed, checked in and took off; arrivals reached their gates.
     expect(first.counts['pushback']).toBeGreaterThanOrEqual(20);
     // Every pushback has checked in, or is still on its way out at the end.
@@ -223,6 +224,7 @@ describe('ramp and tower together', () => {
     expect(longRun(1).hashes).toEqual(first.hashes);
     const other = longRun(2);
     expect(other.session).toEqual({ state: 'running' });
+    expect(other.gridlocks).toBe(0);
     expect(other.hashes.at(-1)).not.toBe(first.hashes.at(-1));
   }, 60_000);
 });
@@ -245,7 +247,7 @@ describe('opposing ramp movements in one lane', () => {
       boundTicks: 9 * 60 * 10,
     };
     for (let seed = 1; seed <= 100; seed++) {
-      expect(run(scenario, seed)).toMatchObject({ checkIns: 2, atGate: 2, session: { state: 'running' } });
+      expect(run(scenario, seed)).toMatchObject({ checkIns: 2, atGate: 2, session: { state: 'running' }, gridlocks: 0 });
     }
   }, 60_000);
 
@@ -286,7 +288,7 @@ describe('opposing ramp movements in one lane', () => {
     };
     expect(fillers.length).toBeGreaterThan(0);
     for (let seed = 1; seed <= 100; seed++) {
-      expect(run(scenario, seed)).toMatchObject({ checkIns: 3, atGate: 3, session: { state: 'running' } });
+      expect(run(scenario, seed)).toMatchObject({ checkIns: 3, atGate: 3, session: { state: 'running' }, gridlocks: 0 });
     }
   }, 120_000);
 });

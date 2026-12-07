@@ -145,7 +145,7 @@ describe('the radio log (3A.7): a transcript of the frequency', () => {
     ]);
   });
 
-  it("a crossing request (T) and tower's exit priorities are to tower, not on ground's frequency: no line", () => {
+  it("a crossing request (R) and tower's exit priorities are to tower, not on ground's frequency: no line", () => {
     const v = silent();
     send(v.session, 'DAL4 taxi 27 via #7 A A9');
     const before = v.session.radioLog.length;

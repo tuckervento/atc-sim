@@ -8,7 +8,8 @@
 //   or stopped behind the same aircraft. The
 //   last two catch what the sim's gridlock rule can't: a wait that's no cycle (rules.ts counts
 //   only aircraft blocked by each other), such as one held behind an aircraft that's idle.
-// - Problems: the session ending (a collision or a gridlock), and any unauthorized crossing.
+// - Problems: the session ending (a collision), a gridlock (logged; 3A.8, the session runs on),
+//   and any unauthorized crossing.
 // - "Ramp and tower never jam themselves" (PLAN 1.14): the bounds only the controllers' own
 //   aircraft can break, tower's (accepted to lift-off) and ramp's (accepted to the gate).
 // The sim has no per-aircraft lifecycle record, so the harness keeps one: when each callsign
@@ -122,6 +123,10 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
   function onEvent(e: SimEvent): void {
     if (e.type === 'session-ended') {
       problems.push(`session ended at tick ${e.tick}: ${e.cause.kind} of ${e.cause.aircraft.map((a) => a.callsign).join(', ')} (origin ${e.cause.origin})`);
+      return;
+    }
+    if (e.type === 'gridlock') {
+      problems.push(`gridlock at tick ${e.tick}: ${e.gridlock.aircraft.map((a) => a.callsign).join(', ')} (origin ${e.gridlock.origin})`);
       return;
     }
     if (e.callsign === null) return;

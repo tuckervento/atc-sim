@@ -1,11 +1,11 @@
 # Phase 1 manual test: one departure and one arrival at KJFK
 
-PLAN 1.13's acceptance: Q completes this in Chrome, **using only typed commands and the T key**,
+PLAN 1.13's acceptance: Q completes this in Chrome, **using only typed commands and the crossing key** (T then; R since 3A.8),
 and the counters show **1 departure and 1 arrival**. Q's result goes in STATUS.
 
 - **Takes:** the session opens at 4:12 on the sim clock (see "Before you start") and the test ends at about 11:15, so about 7 minutes of sim time; about 2–3 real minutes at 4×, plus pauses.
 - **Its scripted twin:** `src/web/game/manual-test.test.ts` does exactly the steps below, on the
-  same seed, through the same session calls the app makes (Enter in the console, T on a selected
+  same seed, through the same session calls the app makes (Enter in the console, R on a selected
   aircraft), reacting only to the log lines below. `npm test` runs it. If you change this doc,
   change the twin to match, and the other way round.
 
@@ -24,7 +24,7 @@ Directing them too is fine, but it's not part of the test. (One matters: JBU6330
 departure, waits on T5's ramp lane by entrance D. That's why JBU7953 goes in at F: by the nearer
 entrance A4, ramp's way to its gate is behind JBU6330, and it would wait there.)
 
-Both runway crossings need tower's approval first (the T key), then your `cross` instruction.
+Both runway crossings need tower's approval first (the R key), then your `cross` instruction.
 4L/22R isn't in use on the 31s, so tower approves that one at once; 31R is landing traffic, so
 tower may hold you (see "If tower holds the crossing").
 
@@ -46,12 +46,13 @@ tower may hold you (see "If tower holds the crossing").
 - **Click an aircraft** on the map to select it: it's highlighted, and its callsign is put in the
   console for you. Its label (callsign and type) is clickable too, which is easier at the full-airport
   view; the mouse wheel zooms in.
-- **T** asks tower for the selected aircraft's next runway crossing. **P** pauses and resumes.
+- **R** asks tower for the selected aircraft's next runway crossing (it was T until 3A.8; T now
+  calls a tug). **P** pauses and resumes.
   These keys only work when the cursor is **not** in the console: click the map first, or press
   **Esc**. After you press Enter on a command the cursor is still in the console, so it's **Esc,
   then P** to resume.
 - **Pause (P) whenever you need time.** Commands you type while paused apply at once. Tower
-  answers a crossing request after a few seconds of sim time, so resume after pressing T.
+  answers a crossing request after a few seconds of sim time, so resume after pressing R.
 
 ## The steps
 
@@ -63,9 +64,9 @@ within a few seconds, and later if you pause. Each step starts with a line in th
 | 1 | 4:12–5:30 | `SAS812 taxiing on NA` is already in the log (the session's opening call; ignore it). Nothing for these two yet. On the map: WJA3571 is already taxiing along the ramp lanes (it appeared at T4 gate B31 at 0:34, pushed back from 1:32 to 3:11 and has been taxiing since 3:41). JBU7953 appeared on final for 31R at 2:36 and lands at 4:53. | Click **4×**, and wait. | |
 | 2 | 5:31 | `JBU7953 clear of 31R at D` | Type `JBU7953 taxi ramp T5 via W L:B R:DA L:A R:F` | Your line echoed (`› JBU7953 taxi …`). JBU7953 taxis along D. |
 | 3 | 6:17 | `WJA3571 taxiing on G` | Type `WJA3571 taxi 31L via G` | WJA3571 taxis out along G. |
-| 4 | 6:40 | `JBU7953 holding short of 31R at W` | Click JBU7953 on the map (Esc first if the cursor is in the console), press **T** | `› JBU7953 request-crossing`, then about 3 s later `TWR: JBU7953 cross 31R at W approved` |
+| 4 | 6:40 | `JBU7953 holding short of 31R at W` | Click JBU7953 on the map (Esc first if the cursor is in the console), press **R** | `› JBU7953 request-crossing`, then about 3 s later `TWR: JBU7953 cross 31R at W approved` |
 | 5 | 6:43 | `TWR: JBU7953 cross 31R at W approved` | **Press P to pause**, type `JBU7953 cross 31R`, Enter, then **Esc, P** to resume. Do it within a minute of sim time (15 s of real time at 4×), or tower withdraws the approval. | JBU7953 crosses 31R at W. |
-| 6 | 6:54 | `WJA3571 holding short of 4L at G` | Click WJA3571, press **T** | `TWR: WJA3571 cross 4L at G approved` |
+| 6 | 6:54 | `WJA3571 holding short of 4L at G` | Click WJA3571, press **R** | `TWR: WJA3571 cross 4L at G approved` |
 | 7 | 6:57 | `TWR: WJA3571 cross 4L at G approved` | P, type `WJA3571 cross 4L`, Enter, then Esc, P | WJA3571 crosses 4L and taxis on toward 31L. |
 | 8 | 9:36 | `WJA3571 holding short of 31L at Z` | Type `WJA3571 monitor tower` | Tower lines it up on 31L and clears it. |
 | 9 | 9:58 | `JBU7953 at the T5 ramp entrance F` | Type `JBU7953 monitor ramp` | Ramp takes it a moment later and taxis it in. |
@@ -82,15 +83,15 @@ surprised you.
   tower calls back, `TWR callback: JBU7953 cross 31R at W approved`. Then pause and type
   `JBU7953 cross 31R` as in step 5.
 - **If tower cancels the approval** (`TWR: … crossing 31R cancelled: …`): it wasn't used in time,
-  or landing traffic came. Don't cross; select the aircraft and press T again.
+  or landing traffic came. Don't cross; select the aircraft and press R again.
 - **If the pilot says unable:** the line is `JBU7953 unable (taxi): <why>`. Nothing changed: check
   the command against the table (a typo that's still a valid name, like `V` for `W`, gives this)
   and type it again. `… which way on X at Y/Z? Give the turn, L:X or R:X` means add the turn to that
   taxiway in the route.
 - **If a typed command shows a red error** under the console: it didn't parse; nothing was sent.
   Fix the highlighted word and press Enter.
-- **If T seems to do nothing:** the cursor is probably in the console (the T went into the text).
-  Press Esc, click the aircraft, press T.
+- **If R seems to do nothing:** the cursor is probably in the console (the R went into the text).
+  Press Esc, click the aircraft, press R.
 - **If `… is on tower's frequency` or `… ramp's frequency, not yours`:** the aircraft isn't yours
   yet (or any more). Wait for its call in the log.
 - **If a red "Session over" banner appears** over the map: a collision or gridlock ended the

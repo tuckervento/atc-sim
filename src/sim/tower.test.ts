@@ -705,6 +705,7 @@ describe("a committed arrival's way out (1.14a)", () => {
       }
     }
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect(cleared).toBe(true);
     expect(nearest).toBeGreaterThanOrEqual(35.8 / 2 + 20 - 0.5);
   });
@@ -741,6 +742,7 @@ describe("an exit guard's hold point out of the arrival's path (1.14, C3 seed 2 
     for (let t = 0; t < 3000 && !pastBWW(); t++) step(sim, 1);
     expect(pastBWW()).toBe(true);
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
   });
 });
 

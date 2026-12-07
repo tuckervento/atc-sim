@@ -28,7 +28,8 @@
 //     (movement.ts stops at every runway hold line without one), so it isn't "on the player's
 //     instruction" (PRD §8.6).
 // - Gridlock (PRD §4.8): aircraft each stopped up against the next, in a cycle, for GRIDLOCK_S.
-//   It ends the session, for now: until tugs exist (PRD §8.7), the player can't clear it.
+//   It's logged once per jam (`rules.gridlocks`, a `gridlock` event) and the session runs on
+//   (3A.8): the player calls a tug (tow.ts, PRD §8.7) to pull one back.
 //   - The graph: an aircraft on the ground, stopped (v = 0), points at its `blockedBy`, the
 //     aircraft whose body sets its nearest stop (traffic.ts). Only a cycle can be a gridlock: an
 //     aircraft queued behind a leader that will move isn't in one, nor is anything queued behind
@@ -42,7 +43,8 @@
 //     `blockedBy`), so they're never members while they wait. Arrivals waiting at a ramp
 //     entrance for ramp are ground's, stopped at the end of their taxi; they're members only of
 //     a real head-on.
-//   - It's the same cycle while its members are the same; it starts again if it breaks.
+//   - It's the same cycle while its members are the same; it starts again if it breaks, and is
+//     logged again if it lasts GRIDLOCK_S again.
 //
 // Once the session has ended, nothing more is checked or counted; the sim itself keeps advancing
 // (sim.ts, `step`), so a caller that wants the session over stops stepping.
@@ -52,20 +54,19 @@ import { LOOKAHEAD_M, TICK_HZ } from './movement.ts';
 import { placeOf, pointOf } from './track.ts';
 import { occupancyOf, RESTART_M, trafficStop, type Occupancy } from './traffic.ts';
 import type { Point } from '../airport/types.ts';
-import { emit, type Aircraft, type RuleOrigin, type RuleParty, type RulesState, type SessionEndCause, type Sim, type SimEvent } from './world.ts';
+import { emit, type Aircraft, type Gridlock, type RuleOrigin, type RuleParty, type RulesState, type SessionEndCause, type Sim, type SimEvent } from './world.ts';
 
 /**
- * How long a gridlock lasts before it ends the session, seconds. [Builder] (PRD §4.8). Mine: a
- * cycle can't clear itself (no reversing, no give-way), so the wait is for the player. Sometimes
- * a re-route at a junction ahead frees a member; 60 s is time to notice two aircraft stopped and
- * get one transmission and readback out (about 4 s each way, PLAN's peak assumption) with room
- * to spare, and short enough that the session ends next to its cause. It matches tower's 60 s
- * for an unused approval.
+ * How long a jam lasts before it's a gridlock, seconds. [Builder] (PRD §4.8). Mine: a cycle can't
+ * clear itself (no reversing, no give-way), so the wait is for the player. Sometimes a re-route at
+ * a junction ahead frees a member; 60 s is time to notice two aircraft stopped and get one
+ * transmission and readback out (about 4 s each way, PLAN's peak assumption) with room to spare.
+ * It matches tower's 60 s for an unused approval.
  */
 export const GRIDLOCK_S = 60;
 
 export function initialRulesState(): RulesState {
-  return { unauthorizedCrossings: [], jams: [] };
+  return { unauthorizedCrossings: [], jams: [], gridlocks: [], tows: [] };
 }
 
 /** This tick's rule checks. `events`: what the tick emitted, oldest first. */
@@ -75,7 +76,10 @@ export function checkRules(sim: Sim, events: readonly SimEvent[]): void {
   const collision = findCollision(sim);
   if (collision) return endSession(sim, collision);
   const gridlock = watchGridlock(sim);
-  if (gridlock) endSession(sim, gridlock);
+  if (gridlock) {
+    sim.world.rules.gridlocks.push(gridlock);
+    emit(sim, { type: 'gridlock', tick: sim.world.tick, callsign: null, gridlock });
+  }
 }
 
 function endSession(sim: Sim, cause: SessionEndCause): void {
@@ -164,8 +168,12 @@ function centre(corners: Point[]): Point {
 // ---------------------------------------------------------------------------------------------
 // Gridlock
 
-/** Updates `world.rules.jams` from this tick's cycles; the gridlock, if one has lasted GRIDLOCK_S. */
-function watchGridlock(sim: Sim): SessionEndCause | null {
+/**
+ * Updates `world.rules.jams` from this tick's cycles. A jam that has lasted GRIDLOCK_S and isn't
+ * logged yet is marked logged and returned (the first, if several are due at once; the rest are
+ * returned in the ticks after).
+ */
+function watchGridlock(sim: Sim): Gridlock | null {
   const world = sim.world;
   const byCallsign = new Map(world.aircraft.map((ac) => [ac.callsign, ac]));
   const next = new Map<string, string>();
@@ -175,7 +183,7 @@ function watchGridlock(sim: Sim): SessionEndCause | null {
     if (blocker && !blocker.airborne) next.set(ac.callsign, ac.blockedBy);
   }
   let occupancy: Occupancy | null = null;
-  const jams: { members: string[]; since: number; cycle: string[] }[] = [];
+  const jams: { members: string[]; since: number; logged: boolean; cycle: string[] }[] = [];
   for (const cycle of cyclesOf(next, world.aircraft.map((ac) => ac.callsign))) {
     occupancy ??= occupancyOf(sim);
     const at = occupancy;
@@ -183,13 +191,14 @@ function watchGridlock(sim: Sim): SessionEndCause | null {
     const members = [...cycle].sort();
     const key = members.join(' ');
     const before = world.rules.jams.find((j) => j.members.join(' ') === key);
-    jams.push({ members, since: before?.since ?? world.tick, cycle });
+    jams.push({ members, since: before?.since ?? world.tick, logged: before?.logged ?? false, cycle });
   }
-  world.rules.jams = jams.map(({ members, since }) => ({ members, since }));
-  const due = jams.find((j) => world.tick - j.since >= GRIDLOCK_S * TICK_HZ);
+  const due = jams.find((j) => !j.logged && world.tick - j.since >= GRIDLOCK_S * TICK_HZ);
+  if (due) due.logged = true;
+  world.rules.jams = jams.map(({ members, since, logged }) => ({ members, since, logged }));
   if (!due) return null;
   const parties = due.cycle.map((c) => partyOf(aircraftOf(byCallsign, c)));
-  return { kind: 'gridlock', aircraft: parties, sinceTick: due.since, origin: originOf(parties) };
+  return { tick: world.tick, aircraft: parties, sinceTick: due.since, origin: originOf(parties) };
 }
 
 /**

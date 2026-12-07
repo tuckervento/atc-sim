@@ -361,6 +361,12 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'towed-to-hangar':
     case 'unauthorized-crossing':
     case 'session-ended':
+    case 'gridlock':
+    // The player's tug: no radio call (PRD §8.7); the event log shows it.
+    case 'tow-called':
+    case 'tow-refused':
+    case 'tow-started':
+    case 'tow-finished':
       return null;
     default:
       return event satisfies never;

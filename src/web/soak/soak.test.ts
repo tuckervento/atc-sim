@@ -36,6 +36,7 @@ describe("the soak's gate (simFaults; 1.14, Q 2026-11-22: sim faults by their ca
 
   it('fails on a failure (a collision, a gridlock with tower or ramp in it, lost, an unauthorized crossing, the bot throwing, too many zaps)', () => {
     expect(simFaults(run({ failure: 'session ended at tick 9' }))).toEqual(['session ended at tick 9']);
+    expect(simFaults(run({ failure: 'gridlock at tick 9: DAL4, JBU11 (origin mixed)' }))).toEqual(['gridlock at tick 9: DAL4, JBU11 (origin mixed)']);
   });
 
   it("fails on a stuck bound only tower or ramp can break, though the aircraft was zapped", () => {

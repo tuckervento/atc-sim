@@ -34,7 +34,7 @@ describe('scoreCounters', () => {
     const counters = scoreCounters();
     counters.observe([], sim);
     sim.world.score.departures.push({ tick: 600, callsign: 'DAL1' });
-    sim.world.session = { state: 'ended', tick: 18_000, cause: { kind: 'gridlock', aircraft: [], sinceTick: 17_400, origin: 'player' } };
+    sim.world.session = { state: 'ended', tick: 18_000, cause: { kind: 'collision', aircraft: [], point: [0, 0], runways: [], origin: 'player' } };
     sim.world.tick = 36_000;
     expect(counters.read()).toEqual({ departures: 1, arrivals: 0, ratePerHour: 2, peak15PerHour: 4, unauthorizedCrossings: 0 });
   });

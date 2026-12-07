@@ -305,8 +305,9 @@ describe('runway safety', () => {
       for (let seed = 1; seed <= 50; seed++) {
         const { sim, stats } = run(scenario, seed, SESSION_TICKS, true);
         expect(stats.conflicts, `seed ${seed}`).toEqual([]);
-        // Nor a gridlock (rules.ts), which the per-tick checks don't see.
+        // Nor a collision or a gridlock (rules.ts), which the per-tick checks don't see.
         expect(sim.world.session, `seed ${seed}`).toEqual({ state: 'running' });
+        expect(sim.world.rules.gridlocks, `seed ${seed}`).toEqual([]);
         // Not vacuous: every session lands, launches and crosses.
         expect(stats.landed, `seed ${seed} landings`).toBeGreaterThan(0);
         expect(stats.tookOff, `seed ${seed} takeoffs`).toBeGreaterThan(0);

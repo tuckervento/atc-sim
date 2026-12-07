@@ -36,7 +36,7 @@ const QUEUES: Record<string, Queue> = {
 };
 
 /** One simulated hour with the queue kept full and `perHour` arrivals: the runway's ops. */
-function capacity(q: Queue, perHour: number, seed: number): { takeoffs: number; landings: number; goArounds: number; session: Session } {
+function capacity(q: Queue, perHour: number, seed: number): { takeoffs: number; landings: number; goArounds: number; session: Session; gridlocks: number } {
   const sim = createSim(q.airport, { seed, arrivals: [{ runwayEnd: q.runwayEnd, perHour, flight: (n) => ({ callsign: `AAL${n + 1}`, type: 'A321' }) }] });
   const back = q.airport.nodes.get(q.node);
   if (!back) throw new Error(`no node ${q.node}`);
@@ -58,7 +58,7 @@ function capacity(q: Queue, perHour: number, seed: number): { takeoffs: number; 
       if (e.type === 'go-around') counts.goArounds++;
     }
   }
-  return { ...counts, session: sim.world.session };
+  return { ...counts, session: sim.world.session, gridlocks: sim.world.rules.gridlocks.length };
 }
 
 describe('a mixed runway’s capacity (Q, 2026-11-15)', () => {
@@ -69,8 +69,9 @@ describe('a mixed runway’s capacity (Q, 2026-11-15)', () => {
       for (const seed of [1, 2, 3]) {
         const got = capacity(q, 15, seed);
         console.info(`${name}, seed ${seed}, 15 arrivals an hour:`, JSON.stringify(got));
-        // No collision or gridlock ended it (rules.ts): the counts alone wouldn't show one.
+        // No collision ended it, and no gridlock was logged (rules.ts): the counts alone wouldn't show one.
         expect(got.session, `${name} seed ${seed}`).toEqual({ state: 'running' });
+        expect(got.gridlocks, `${name} seed ${seed}`).toBe(0);
         expect(got.goArounds, `${name} seed ${seed}`).toBe(0);
         expect(got.landings, `${name} seed ${seed}`).toBeGreaterThanOrEqual(14);
         expect(got.takeoffs, `${name} seed ${seed}`).toBeGreaterThanOrEqual(28);
@@ -107,7 +108,7 @@ const PEAK_LINES: { runwayEnd: string; node: string; arrivedVia: string; clearan
   { runwayEnd: '31R', node: 'n45360769', arrivedVia: 'w586977161-n460010260-n45360769', clearance: 'taxi 31R via YA, monitor tower' },
 ];
 
-function peak(seed: number): { takeoffs: Record<string, number>; landings: number; goArounds: number; session: Session } {
+function peak(seed: number): { takeoffs: Record<string, number>; landings: number; goArounds: number; session: Session; gridlocks: number } {
   const types = peakTypes(seed);
   const arrivals = [
     { runwayEnd: '31L', perHour: 15 },
@@ -137,7 +138,7 @@ function peak(seed: number): { takeoffs: Record<string, number>; landings: numbe
       if (e.type === 'go-around') counts.goArounds++;
     }
   }
-  return { ...counts, session: sim.world.session };
+  return { ...counts, session: sim.world.session, gridlocks: sim.world.rules.gridlocks.length };
 }
 
 describe('the 31s at the FAA peak (1.14a)', () => {
@@ -146,6 +147,7 @@ describe('the 31s at the FAA peak (1.14a)', () => {
       const got = peak(seed);
       console.info(`KJFK 31s peak, seed ${seed}:`, JSON.stringify(got));
       expect(got.session, `seed ${seed}`).toEqual({ state: 'running' });
+      expect(got.gridlocks, `seed ${seed}`).toBe(0);
       expect(got.goArounds, `seed ${seed}`).toBe(0);
       expect(got.landings, `seed ${seed}`).toBeGreaterThanOrEqual(39);
       expect((got.takeoffs['31L'] ?? 0) + (got.takeoffs['31R'] ?? 0), `seed ${seed}`).toBeGreaterThanOrEqual(41);

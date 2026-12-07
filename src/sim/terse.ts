@@ -83,6 +83,7 @@ const INSTRUCTION_WORDS = new Set([
 export const KEYWORDS: ReadonlySet<string> = new Set([
   ...INSTRUCTION_WORDS,
   'request-crossing',
+  'tow',
   'via',
   'at',
   'to',
@@ -210,6 +211,13 @@ function parseCommand(c: Cursor): Command {
     return { type: 'crossing-request', callsign, runway };
   }
 
+  if (keyword(c.peek()) === 'tow') {
+    c.next();
+    const after = c.peek();
+    if (after !== undefined) c.fail(`'tow' is a key-press action, not a radio call; it can't be combined with other input, got ${got(after)}`, after);
+    return { type: 'tow', callsign };
+  }
+
   const instructions: Instruction[] = [];
   for (;;) {
     instructions.push(...parseInstruction(c));
@@ -220,7 +228,7 @@ function parseCommand(c: Cursor): Command {
       continue;
     }
     const kw = keyword(tok);
-    if (kw !== null && (INSTRUCTION_WORDS.has(kw) || kw === 'request-crossing')) {
+    if (kw !== null && (INSTRUCTION_WORDS.has(kw) || kw === 'request-crossing' || kw === 'tow')) {
       c.fail(`expected ',' before '${tok.text}' (separate instructions with commas)`, tok);
     }
     c.fail(`unexpected ${got(tok)} after '${c.lastText()}'`, tok);
@@ -274,6 +282,8 @@ function parseInstruction(c: Cursor): Instruction[] {
         `'request-crossing' is a key-press action, not a radio call; it can't be combined with other input`,
         tok,
       );
+    case 'tow':
+      return c.fail(`'tow' is a key-press action, not a radio call; it can't be combined with other input`, tok);
     case 'tower':
       // The console pre-fills the selected aircraft's callsign, so this is an easy slip (P.19).
       return c.fail(`'tower exits' starts the line, without a callsign, got ${got(tok)} after '${after}'`, tok);

@@ -14,7 +14,8 @@
 //   - "? say-again" (no callsign): whoever called last repeats their call; nothing if no one has
 //   - not on ground's frequency: nothing
 //   - no such aircraft: "station calling Ground, say again", in a pilot voice drawn for it
-//   - a crossing request (T) is the player asking tower: no reply, and tower's answer later is log text only
+//   - a crossing request (R) is the player asking tower: no reply, and tower's answer later is log text only
+//   - a tug (T, 3A.8) is no radio call: no reply; the tug's events are log text only
 // - Spoken transmissions (2.6) answer into the reply opened at key-up, the same way; one the game
 //   couldn't work out gets the pilot's "say again", or "station calling Ground" with no callsign.
 // - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest

@@ -237,6 +237,16 @@ export interface CrossingRequest {
 }
 
 /**
+ * The player calls a tug for an aircraft (3A.8, PRD §8.7): a key press on a selected aircraft,
+ * not a radio call. After a delay the tug pulls it back clear of the nearest junction behind it
+ * (tow.ts), and it waits for instructions.
+ */
+export interface TowRequest {
+  type: 'tow';
+  callsign: string;
+}
+
+/**
  * The player's standing exit priorities for tower (playtest P.19), typed in the console, not
  * said on the radio: `tower exits 31R U2 U3 C5`. Tower takes the first listed exit that's usable
  * and clear for each arrival on `runwayEnd`, else picks as it does with no list. `exits` are
@@ -248,5 +258,5 @@ export interface ExitPriorities {
   exits: string[];
 }
 
-/** Everything the player can do: talk to an aircraft, request a crossing for it, or set tower's exit priorities. */
-export type Command = Transmission | CrossingRequest | ExitPriorities;
+/** Everything the player can do: talk to an aircraft, request a crossing for it, call a tug for it, or set tower's exit priorities. */
+export type Command = Transmission | CrossingRequest | TowRequest | ExitPriorities;

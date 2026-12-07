@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getAircraft, getScore, getSession, getUnauthorizedCrossings, stateHash, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getAircraft, getGridlocks, getScore, getSession, getUnauthorizedCrossings, stateHash, step, type Sim, type SimEvent } from './sim.ts';
 import { checkRules, GRIDLOCK_S } from './rules.ts';
 import { APPROVAL_TIMEOUT_S } from './tower.ts';
 import { parseTerse } from './terse.ts';
@@ -226,7 +226,7 @@ function inCycle(sim: Sim, callsigns: string[]): boolean {
 }
 
 describe('gridlock', () => {
-  it('acceptance: a nose-to-nose standoff is detected after the threshold, and not before', () => {
+  it('acceptance: a nose-to-nose standoff is logged once after the threshold, not before, and the session runs on (3A.8)', () => {
     const sim = createSim(TEST, { seed: 1 });
     // Head-on on A between aTC and aJ: DAL4 east to 27, JBU11 west to TC.
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aTC', arrivedVia: 'aC-aTC' } });
@@ -240,15 +240,13 @@ describe('gridlock', () => {
     const since = sim.world.tick;
     drainEvents(sim);
     step(sim, GRIDLOCK_S * TICK_HZ - 1);
-    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(getGridlocks(sim)).toEqual([]);
     step(sim, 1);
-    const ended = getSession(sim);
     const tick = since + GRIDLOCK_S * TICK_HZ;
-    expect(ended).toMatchObject({
-      state: 'ended',
-      tick,
-      cause: {
-        kind: 'gridlock',
+    const logged = getGridlocks(sim);
+    expect(logged).toMatchObject([
+      {
+        tick,
         sinceTick: since,
         origin: 'player',
         aircraft: [
@@ -256,8 +254,13 @@ describe('gridlock', () => {
           { callsign: 'JBU11', controller: 'ground', status: 'stopped-for-traffic', speedMps: 0, blockedBy: 'DAL4', location: { kind: 'edge', edge: 'aTC-aJ' } },
         ],
       },
-    });
-    expect(drainEvents(sim).filter((e) => e.type === 'session-ended')).toEqual([{ type: 'session-ended', tick, callsign: null, cause: ended.state === 'ended' ? ended.cause : null }]);
+    ]);
+    expect(drainEvents(sim).filter((e) => e.type === 'gridlock')).toEqual([{ type: 'gridlock', tick, callsign: null, gridlock: logged[0] }]);
+    // Still jammed ten minutes on: the session runs, and the same jam isn't logged again.
+    step(sim, 10 * 60 * TICK_HZ);
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(getGridlocks(sim)).toHaveLength(1);
+    expect(drainEvents(sim).filter((e) => e.type === 'gridlock' || e.type === 'session-ended')).toEqual([]);
   });
 
   it("isn't an aircraft queued behind a leader that's holding short, however long it waits", () => {

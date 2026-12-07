@@ -509,4 +509,30 @@ function drawAircraft(ctx: CanvasRenderingContext2D, ac: MapAircraft, view: View
   ctx.strokeStyle = PALETTE.halo;
   ctx.lineWidth = 1;
   ctx.stroke();
+  if (ac.tug === 'towing' && ac.headingDeg !== null) drawTug(ctx, ac, view);
+}
+
+/** The player's tug (3A.8): a small box just ahead of the nose, on its towbar, along the heading. */
+const TUG_COLOR = '#f2c230';
+const TUG = { gapM: 3, lengthM: 6, widthM: 3 };
+function drawTug(ctx: CanvasRenderingContext2D, ac: MapAircraft, view: Viewport): void {
+  const [x, y] = worldToScreen(view, ac.nose);
+  const k = aircraftScale(ac, view);
+  const rad = ((ac.headingDeg ?? 0) * Math.PI) / 180;
+  // Screen y runs down: ahead along the heading is (+sin, -cos); across it, (cos, sin).
+  const [ax, ay] = [Math.sin(rad), -Math.cos(rad)];
+  const [cx, cy] = [Math.cos(rad), Math.sin(rad)];
+  const at = (along: number, across: number): [number, number] => [x + (ax * along + cx * across) * k, y + (ay * along + cy * across) * k];
+  const [near, far, half] = [TUG.gapM, TUG.gapM + TUG.lengthM, TUG.widthM / 2];
+  ctx.beginPath();
+  ctx.moveTo(...at(0, 0));
+  ctx.lineTo(...at(near, 0));
+  ctx.strokeStyle = TUG_COLOR;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  path(ctx, [at(near, -half), at(far, -half), at(far, half), at(near, half)], true);
+  ctx.fillStyle = TUG_COLOR;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.halo;
+  ctx.stroke();
 }

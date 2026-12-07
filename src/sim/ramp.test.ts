@@ -608,6 +608,7 @@ describe('departures', () => {
     }
     const tickOf = (type: string, callsign: string) => events.find((e) => e.type === type && e.callsign === callsign)?.tick ?? Infinity;
     expect(sim.world.session).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
     expect(tickOf('arrived-at-gate', 'JBU2739')).toBeLessThan(Infinity);
     expect(tickOf('check-in', 'JBU1603')).toBeLessThan(Infinity);
     expect(tickOf('pushback', 'JBU1603')).toBeGreaterThan(tickOf('ramp-accepted', 'JBU2739'));
