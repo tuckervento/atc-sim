@@ -1,11 +1,13 @@
 // The web app's entry (PLAN 1.7, 1.13): the airport map chosen by `?airport=<ID>`, with the sim
 // running on it in real time from `?seed=<n>` (default 1). Wiring only: the session (game/
 // session.ts) runs the sim, the map draws it, the status bar (game/ui.ts) holds the clock and the
-// counts, and the side panel the flight strips, the cards, the log and the dev console.
+// counts, the side panel the flight strips, the cards, the log and the dev console, and the radio
+// log (3A.7) the frequency's transcript, under the map when L shows it.
 //
 // Voice (Phase 2 PLAN, 2.5) is in the dev build only: `import.meta.env.DEV` is false in
 // `npm run build`, so the built page never loads game/voice-setup.ts or reaches for the voice
-// server. In dev, with no server running, the game plays as it does without voice.
+// server. In dev, with no server running, the game plays as it does without voice. Without voice the
+// radio is silent (game/silent-radio.ts, 3A.7, Q): pilots still speak, as text in the radio log.
 
 import { configurationIdOf, withConfiguration } from '../airport/graph.ts';
 import { AirportLoadError } from '../airport/load.ts';
@@ -19,17 +21,20 @@ import { showSetup } from './game/setup.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
+import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
-import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session } from './game/session.ts';
+import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
+import { createSilentRadio } from './game/silent-radio.ts';
 import { statusBar } from './game/status-bar.ts';
 import { stripsOf } from './game/strips.ts';
-import { buildSidePanel, buildStatusBar, type SidePanel, type StatusBarView } from './game/ui.ts';
+import { buildRadioLog, buildSidePanel, buildStatusBar, type SidePanel, type StatusBarView } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
 import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.ts';
 import { mountMap, type MapHandle } from './map/map-view.ts';
 import { buildScene } from './map/scene.ts';
 import { DELAYED_COLOR, RUNWAY_USE_COLOR } from './map/style.ts';
 import { committedExits, entrancesFor, gatesFor, getAircraft, occupiedSegments, routeStartOf, TICK_HZ, trackAhead } from '../sim/sim.ts';
+import type { Clock } from '../voice/radio.ts';
 
 /** A click within this of a taxi-graph node extends a route being drawn (3A.2), px. */
 const SNAP_PX = 12;
@@ -94,14 +99,18 @@ async function start(): Promise<void> {
 
 function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   const seed = setup.seed;
+  /** Voice, when on: its radio, and what only voice has (the mic, the session log, its problems). */
   const radio = voice?.on ? voice.voice : null;
+  /** The radio in use: voice's, or without voice the silent radio (3A.7, Q): the same pilots on the same frequency, no audio. */
+  const air: { speaker: SessionRadio; pause(): void; resume(): void } =
+    radio !== null ? { speaker: radio.radio, pause: () => radio.pause(), resume: () => radio.resume() } : createSilentRadio(airport, seed, browserClock);
   const session = createSession(airport, {
     seed,
     level: setup.level,
     errors: setup.errors,
     startAtFirstCall: true,
     counters: scoreCounters(),
-    ...(radio ? { radio: radio.radio } : {}),
+    radio: air.speaker,
   });
   let selection: Selection = emptySelection;
   /** The route being drawn with the mouse for the primary selected aircraft (3A.2), or null. */
@@ -113,6 +122,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     onSubmit(text) {
       const result = submit(session, text);
       if (!result.ok) return result.error;
+      logTypedRow(text, result);
       panel.appendLines(result.lines);
       panel.setExitPriorities(exitPrioritiesText(session.sim));
       refreshStrips();
@@ -124,13 +134,15 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     onSpeed: (speed) => setSpeed(speed),
     onEnd: () => {
       endByPlayer(session);
-      radio?.pause();
+      air.pause();
       showEnd();
     },
     onPickStrip: (callsign, shift) => select(click(selection, callsign, shift)),
+    onToggleRadioLog: () => toggleRadioLog(),
   });
   const status: StatusBarView = buildStatusBar();
-  root.replaceChildren(status.element, mapBox, legend(airport, () => map.fit()), panel.element);
+  const radioLog = buildRadioLog();
+  root.replaceChildren(status.element, mapBox, legend(airport, () => map.fit()), panel.element, radioLog.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
     onPick: (callsign, clicked) => pick(callsign, clicked),
     onSecondary: () => {
@@ -145,6 +157,18 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   if (voice !== null) panel.appendLines([infoLine(session, voice.on ? voice.voice.status : `Voice off: ${voice.reason}`)]);
   radio?.onProblem((message) => panel.appendLines([infoLine(session, `Voice: ${message}`)]));
   const talk = radio?.attach(session, (lines) => panel.appendLines(lines)) ?? null;
+  radioLog.update(session.radioLog);
+
+  /** L or the button (3A.7): the radio log shown or hidden; shown, the map gives it its bottom. */
+  function toggleRadioLog(): void {
+    root.classList.toggle('radio-open', radioLog.toggle());
+  }
+
+  /** A typed, drawn or key transmission on ground's frequency: its session-log row, with voice on (3A.7). */
+  function logTypedRow(text: string, result: Extract<SubmitResult, { ok: true }>): void {
+    if (radio === null || result.command.type !== 'transmission') return;
+    radio.logRow(typedRow(text.trim(), result.command.callsign, result.events, session.logContext));
+  }
 
   /** Takes a new selection: the map, the gates and the console follow it (the console, its primary). */
   function select(next: Selection, prefill = true): void {
@@ -235,6 +259,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       panel.appendLines([infoLine(session, `"${text}": ${result.error.message}`)]);
       return false;
     }
+    logTypedRow(text, result);
     panel.appendLines(result.lines);
     refreshStrips();
     return true;
@@ -257,8 +282,8 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   function togglePause(): void {
     if (sessionOutcome(session) !== null) return;
     session.controls.paused = !session.controls.paused;
-    if (session.controls.paused) radio?.pause();
-    else radio?.resume();
+    if (session.controls.paused) air.pause();
+    else air.resume();
     refreshStatus(session, status, panel);
   }
 
@@ -288,6 +313,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     else if (key === 'send-route') sendDraft();
     else if (key === 'cancel-route') setDraft(null);
     else if (key === 'undo-leg') setDraft(draft === null ? null : undo(draft));
+    else if (key === 'toggle-radio-log') toggleRadioLog();
     else if (key === 'hold-position' || key === 'continue' || key === 'monitor') {
       const lead = primary(selection);
       if (lead === null) return;
@@ -329,6 +355,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
       if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
       if (now - stripsShownAt >= 500) refreshStrips();
+      radioLog.update(session.radioLog);
       map.setCommittedExits(committedExits(session.sim));
       map.setOccupiedSegments(occupiedSegments(session.sim));
       map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
@@ -378,6 +405,13 @@ function reportCard(report: Report, airportId: string): HTMLElement {
   card.append(table, buttons);
   return card;
 }
+
+/** The page's clock for the silent radio (3A.7): as voice-setup.ts's. */
+const browserClock: Clock = {
+  now: () => performance.now(),
+  setTimer: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimer: (id) => window.clearTimeout(id as number),
+};
 
 /** A line of the app's own news for the log, at the sim's time now. */
 function infoLine(session: Session, text: string): LogLine {

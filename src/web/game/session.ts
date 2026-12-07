@@ -19,6 +19,7 @@ import { sessionEnd, type EndContext, type SessionEndText } from './session-end.
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
+import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
 
 /** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
@@ -62,6 +63,8 @@ export interface SessionRadio {
   events(events: readonly SimEvent[], sim: Sim): void;
   /** A spoken transmission the game couldn't work out: the pilot's say-again, or "station calling Ground". */
   notUnderstood(callsign: string | null, sim: Sim, reply: Reply): void;
+  /** The radio tells the session each line as it goes on the air (the radio log, 3A.7). */
+  onAir(listener: (line: { clip: number; callsign: string | null; text: string }) => void): void;
 }
 
 export interface Session {
@@ -98,6 +101,8 @@ export interface Session {
   readonly understood: Map<string, Understood>;
   /** The tick each aircraft on ground's frequency called it (`check-in`, `clear-of-runway`), for the strips' order (3A.6). */
   readonly calledAt: Map<string, number>;
+  /** The transcript of ground's frequency (3A.7, radio-log.ts), oldest first. Empty with no radio. */
+  readonly radioLog: RadioLogEntry[];
 }
 
 export function createSession(airport: Airport, options: SessionOptions): Session {
@@ -166,10 +171,13 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     openingLines: [],
     understood: new Map(),
     calledAt: new Map(),
+    radioLog: [],
     departureEnds: (config?.runways ?? []).filter((r) => r.roles.includes('departures')).map((r) => r.end),
   };
   // The counters see the sim from the start, before its first events.
   session.counters.observe([], sim);
+  // Lines on the air into the radio log, from the opening call on.
+  session.radio?.onAir((line) => logAired(session.radioLog, session.sim.world.tick, line));
   // Only where a call can come: with no live traffic none would, and the session opens at 0:00
   // with its "no live traffic" line (3A.4; since P.8 it threw, and the page stayed blank).
   if (options.startAtFirstCall === true && session.traffic.live) {
@@ -231,7 +239,8 @@ export function startupLines(session: Session): LogLine[] {
   return session.traffic.skipped.map((s) => line(`No traffic at ${s.terminal}: ${s.reason}`));
 }
 
-export type SubmitResult = { ok: true; lines: LogLine[] } | { ok: false; error: ParseError };
+/** `command` as parsed, and `events`, what applying it caused at once, its answer among them (for the session log's typed row, 3A.7). */
+export type SubmitResult = { ok: true; lines: LogLine[]; command: Command; events: SimEvent[] } | { ok: false; error: ParseError };
 
 /**
  * The dev console's Enter: parses `input` (terse syntax, parseTerse) and applies it now
@@ -244,11 +253,13 @@ export function submit(session: Session, input: string): SubmitResult {
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const tick = session.sim.world.tick;
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.type === 'exit-priorities' ? null : parsed.command.callsign, text };
+  // On ground's frequency, before the radio hears the answer: its readback may air at once (3A.7).
+  if (parsed.command.type === 'transmission') logTyped(session.radioLog, tick, parsed.command.callsign, text);
   applyCommand(session.sim, parsed.command);
   const { events, lines } = drain(session);
   noteUnderstood(session, parsed.command, events);
   if (events.length > 0) session.radio?.transmission(events, session.sim);
-  return { ok: true, lines: [echo, ...lines] };
+  return { ok: true, lines: [echo, ...lines], command: parsed.command, events };
 }
 
 /**
@@ -265,6 +276,7 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
   const tick = session.sim.world.tick;
   const said = `${heard === null ? '(nothing heard)' : `“${heard}”`} → ${interpretation.ok ? interpretation.terse : 'not understood'}`;
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: interpretation.ok ? interpretation.command.callsign : interpretation.callsign, text: said };
+  logSpoken(session.radioLog, tick, heard, interpretation);
   if (!interpretation.ok) {
     radio.notUnderstood(interpretation.callsign, session.sim, reply);
     return { lines: [echo], events: [] };

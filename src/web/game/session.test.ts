@@ -148,6 +148,8 @@ describe('a session', () => {
         { tick: 0, time: '0:00', kind: 'player', callsign: 'XYZ1', text: 'xyz1 hold' },
         { tick: 0, time: '0:00', kind: 'unable', callsign: 'XYZ1', text: 'No aircraft XYZ1' },
       ],
+      command: { type: 'transmission', callsign: 'XYZ1', instructions: [{ type: 'hold-position' }] },
+      events: [{ type: 'unknown-callsign', tick: 0, callsign: 'XYZ1' }],
     });
   });
 });
@@ -167,7 +169,7 @@ describe('startAtFirstCall (P.8)', () => {
   }
 
   function fakeRadio(heard: SimEvent[][]): SessionRadio {
-    return { transmission: () => {}, events: (events) => void heard.push([...events]), notUnderstood: () => {} };
+    return { transmission: () => {}, events: (events) => void heard.push([...events]), notUnderstood: () => {}, onAir: () => {} };
   }
 
   it('opens KJFK seeds 1-10 at the tick of the first call: the log\'s last line, the radio\'s only event, previous and current the same', () => {

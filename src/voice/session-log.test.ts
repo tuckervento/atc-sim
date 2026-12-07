@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLogRow, type LineRow, type ReportLogRow, type TransmissionRow } from './session-log.ts';
+import { parseLogRow, type LineRow, type ReportLogRow, type TransmissionRow, type TypedRow } from './session-log.ts';
 
 /** A deep copy, so the parser is handed a fresh object, not the fixture. */
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -80,5 +80,19 @@ describe('parseLogRow', () => {
     };
     expect(parseLogRow(copy(report))).toEqual(report);
     expect(() => parseLogRow({ ...report, rows: [{ label: 'Departures', total: 2 }] })).toThrow(/perHour/);
+  });
+
+  it('accepts a typed transmission row (3A.7), deep-equal; one with an extra field, or no answer, is refused', () => {
+    const typed: TypedRow = {
+      kind: 'typed',
+      text: 'DAL4 taxi 31L via A R:KE hs B',
+      callsign: 'DAL4',
+      answer: [{ event: 'command-applied', text: null }, { event: 'unable', text: 'DAL4 unable (taxi): no such taxiway' }],
+    };
+    expect(parseLogRow(copy(typed))).toEqual(typed);
+    expect(parseLogRow(copy({ ...typed, text: '? say-again', callsign: null }))).toEqual({ ...typed, text: '? say-again', callsign: null });
+    expect(() => parseLogRow({ ...typed, heard: 'delta four' })).toThrow('row.heard is not a field');
+    const { answer: _answer, ...noAnswer } = typed;
+    expect(() => parseLogRow(noAnswer)).toThrow('row.answer is missing');
   });
 });

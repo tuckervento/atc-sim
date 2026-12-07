@@ -89,7 +89,7 @@ describe('the understood record (3A.6): what the game understood the player to s
   });
 
   it('a spoken command (applyHeard, the voice path) is recorded as the typed one is', () => {
-    const radio: SessionRadio = { transmission: () => {}, events: () => {}, notUnderstood: () => {} };
+    const radio: SessionRadio = { transmission: () => {}, events: () => {}, notUnderstood: () => {}, onAir: () => {} };
     const spoken = createSession(loadAirport(testAirport), { seed: 1, radio });
     addAircraft(spoken.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
     const text = 'DAL4 taxi 27 via #7 A A9, monitor tower';

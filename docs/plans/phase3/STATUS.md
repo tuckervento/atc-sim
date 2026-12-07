@@ -1,22 +1,75 @@
 # STATUS
 
-_Last updated: 2026-12-07 (3A.6 done; 3A.7 next)_
+_Last updated: 2026-12-07 (3A.7 done; 3A.8 next)_
 
 ## Snapshot
 
-6 of 27 tasks done: 3A.1–3A.6.
-- 3A.6 is done: flight strips in the side panel (Departures / Arrivals, one per aircraft on
-  ground's frequency, from its call until tower or ramp takes it), each with the route as the game
-  understood the player, its handoff, crossing state and an arrival's gate; a click selects. A
-  status bar across the top: clock, configuration, tower's pending crossing requests, and the
-  counts (the panel's counters block moved there, Q).
-- `npm test` 1009 of 1009; typecheck exit 0. No soak: the sim change is a read-only view.
-- 3A.5 committed this cycle (7641ef7), before 3A.6 began (Q).
-- Next: 3A.7, the radio log on a toggle. (3A.10 any time before 3A.9.)
+7 of 27 tasks done: 3A.1–3A.7.
+- 3A.7 is done: the radio log, a transcript of ground's frequency in a band under the map, hidden
+  until L (Q) or its button. Every pilot line as it airs; every player transmission (typed, drawn,
+  key, spoken) with its text, and for voice what was heard. **Without voice the radio is now
+  silent, not absent** (Q): the same pilots on the same frequency with no audio, each line held
+  for its reading time, so the log reads as the frequency would sound. Typed/drawn/key
+  transmissions get `typed` session-log rows with voice on.
+- `npm test` 1023 of 1023; typecheck exit 0. No soak: nothing in `src/sim/` changed.
+- Uncommitted (3A.6 is c44cc37).
+- Next: 3A.8, tugs. (3A.10 any time before 3A.9.)
 
 ## Completed
 
-- [x] 3A.6 — Flight strips and the status bar — done 2026-12-07 (me, inline on main; uncommitted)
+- [x] 3A.7 — The radio log on a toggle — done 2026-12-07 (me, inline on main; uncommitted) —
+  verified:
+  - **The code:**
+    - New `src/voice/silent-sink.ts`: `silentSink(clock, msFor)`, an `AudioSink` that plays
+      nothing and ends a clip after `readingMs` (words at `READ_WORDS_PER_S` 3, at least 1 s);
+      `stop` cancels. New `src/web/game/silent-radio.ts`: a `Radio` on it and the speaker.
+    - New `src/web/game/radio-log.ts`: `RadioLogEntry` (pilot: text and clip; player: `said`,
+      and `heard` for voice only), `logTyped`, `logSpoken`, `logAired` (a clip already logged,
+      cut by pause and aired again, isn't logged twice), `typedRow`.
+    - `session.ts`: `radioLog`; `submit` (ground's transmissions only, not `request-crossing` or
+      exit priorities) and `applyHeard` log the player's line **before** the radio hears the
+      answer; `SessionRadio.onAir`, subscribed in `createSession` before the opening call;
+      `SubmitResult` gains `command` and `events`.
+    - `voice.ts`: the speaker's `onAir`, called as each line starts. `session-log.ts`: the
+      `typed` row and its parser.
+    - `hotkeys.ts` L; `ui.ts` `buildRadioLog` (the band, appended incrementally, last 500 kept)
+      and the "Radio log (L)" button; `index.html` the band's CSS, the map and legend move up
+      when it shows. `main.ts`: the silent radio when voice is off (pause, resume and End drive
+      whichever radio is in use), the band and toggle, `typed` rows from `onSubmit` and
+      `transmitText`.
+  - **Tests** (each red first, or shown to fail under a mutation of the code it covers, restored
+    after): `silent-sink.test.ts` 4 (`stop` not clearing: fails); `radio-log.test.ts` 8: typed
+    line then its readback (logging after the radio: fails); back-to-back while a line airs,
+    YOU₁ YOU₂ RB₁ RB₂; drawn the same as typed; spoken, understood / not understood / nothing
+    heard (heard dropped: fails); T and tower exits not logged (logging every command: fails);
+    cut and replayed once (no dedupe: fails); the opening call logged (subscribing after it:
+    fails); `typedRow`'s unable (text null: fails). `session-log.test.ts` 1 (parser branch
+    removed: fails); `hotkeys.test.ts` 1 (red first). Back-to-back and drawn-vs-typed passed on
+    first run: the order is the radio's slots', and drawn goes through `submit`; no mutation of
+    radio-log code applies.
+  - **Three failures, reported to Q before fixing** (Q: "fix the test that way" ×2, "make the
+    test fix that way"): my sink test played a clip it never loaded; my test's
+    `toMatchObject({heard: undefined})` needs the key present (now `not.toHaveProperty`); and
+    `session.test.ts`'s "applies a command, echoing it…" deep-equals `SubmitResult`, which now has
+    `command` and `events` (added to its expected object, still deep-equal).
+  - **Existing tests edited:** that one; and the two `SessionRadio` fakes gain `onAir: () => {}`
+    (`session.test.ts`, `understood.test.ts`; in the approved plan).
+  - **Checks:** typecheck exit 0; **`npm test` 1023 of 1023** (113 files, run alone).
+  - **In the browser** (dev, no voice server, so the silent radio; nothing paid; Chrome
+    DevTools), KJFK seed 5:
+    - Band hidden at start, map bottom 0px; the log already held SAS812's 4:12 check-in.
+    - L → shown, map bottom 170px, legend above it; L → hidden; the button the same both ways.
+    - JBU6330's check-in (event log 4:22) aired 4:25: the radio's hold after an unanswered call.
+    - Typed `SAS812 taxi 31L via N A J Z hs J` → `4:38 YOU: …`, then `4:38 SAS812: November,
+      Alpha, Juliet, Zulu to three one left, hold short Juliet, Scandinavian eight twelve heavy.`
+    - Strip click + M → `4:51 YOU: SAS812 monitor tower`; paused at once (ANA9089's call still
+      on the frequency), the readback waited and aired at 4:52 after resume.
+    - Console: only the expected voice-server connection error.
+  - **Not tried in the browser:** a drawn route (same `transmitText` → `submit` path as M; unit
+    tested); a line cut mid-air by pause (unit tested); voice's `heard` line and `typed`
+    session-log rows (need the paid voice server; unit tested).
+
+- [x] 3A.6 — Flight strips and the status bar — done 2026-12-07 (me, inline on main, c44cc37)
   — verified:
   - **The code:**
     - `src/sim/sim.ts` `crossingRequests(sim)`: tower's open requests (requested, held with why)
@@ -74,7 +127,7 @@ _Last updated: 2026-12-07 (3A.6 done; 3A.7 next)_
   - **Not tried in the browser:** a drawn route on a strip (unit tested), a held crossing, an
     arrival's "no gate free" / "waiting for a gate".
 
-- [x] 3A.5 — End of session and the report — done 2026-12-06 (me, inline on main; uncommitted) —
+- [x] 3A.5 — End of session and the report — done 2026-12-06 (me, inline on main, 7641ef7) —
   verified:
   - **The code:**
     - `src/sim/score.ts` `scoreView(score, nowTick, fromTick = 0)` and `getScore(sim, fromTick?)`:
@@ -358,7 +411,32 @@ _Last updated: 2026-12-07 (3A.6 done; 3A.7 next)_
     radio log and its open question (whether the event log stays) bear on it.
   - **3A.5 committed at the start of this cycle** (Q), as 7641ef7.
 
+- **3A.7** (2026-12-07):
+  - **Q's picks** (this cycle's plan): **without voice the radio is silent, not absent**: the
+    speaker runs on a `Radio` with a sink that plays nothing (each line ~3 words/s, ≥ 1 s), so
+    readbacks, and from 3C.2 pilots' mistakes, show as text in the build and in dev without the
+    voice server. L toggles the log, a band under the map (the PRD's layout C). PLAN's open
+    question: the event log stays as it was (PLAN's default).
+  - **This changes the no-voice game:** the session now always has a radio. Pilots' calls still
+    appear at once in the event log, but in the radio log they're paced by the radio's rules
+    (P.21 holds, P.16 drops). The speaker's existing throws (an aircraft type with no weight
+    class, an answer naming two callsigns) can now surface without voice; they've run in dev with
+    voice since Phase 2. The reading speed is a guess: Q to judge at playtest A.
+  - **The player's line is logged in `submit` / `applyHeard`, before the radio hears the answer:**
+    on an idle frequency a typed readback goes on the air synchronously, so logging after
+    `submit` returned put the readback first (the mutation test shows it).
+  - **Ground's frequency only:** a crossing request (T) and tower exit priorities aren't radio
+    log lines or `typed` rows; they're to tower, as `voice.ts` already treats them.
+  - **`SubmitResult` gained `command`** (not in the plan, only `events` was), so main.ts writes a
+    `typed` row only for a frequency transmission without parsing again.
+  - **A `typed` row has no readback;** the `line` rows have it, as for spoken transmissions.
+  - **Back-to-back typed transmissions stack (YOU₁ YOU₂ RB₁ RB₂) only while a line is on the
+    air;** on an idle frequency the first readback airs at once.
+  - **Test helper:** `FakeClock` is now in four test files (radio, voice, silent-sink,
+    radio-log), copied. A candidate for a shared test module; not done (existing tests would
+    change).
+
 ## Next Up
 
-- **3A.7 — The radio log on a toggle** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm start)
-  can go any time before playtest A (3A.9).
+- **3A.8 — Tugs** (PLAN.md, Phase 3A). Depends on nothing. 3A.10 (warm start) can go any time
+  before playtest A (3A.9).

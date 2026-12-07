@@ -9,6 +9,7 @@
 // - Enter: back to the console (Q: "pressing enter should switch to the text box if it doesn't
 //   have focus"). In the console, Enter applies the command; the console handles that itself.
 // - H, C, M: hold position, continue, monitor the next facility, for the selected aircraft (3A.2).
+// - L: show or hide the radio log (3A.7; Q picked L).
 // - While a route is being drawn on the map (3A.2): Enter sends it, Escape drops it, Backspace
 //   undoes its last leg. Otherwise Enter and Escape are as above.
 
@@ -26,7 +27,8 @@ export type Hotkey =
   | 'monitor'
   | 'send-route'
   | 'cancel-route'
-  | 'undo-leg';
+  | 'undo-leg'
+  | 'toggle-radio-log';
 
 /** The parts of a KeyboardEvent this reads. */
 export interface KeyPress {
@@ -68,6 +70,9 @@ export function hotkeyFor(press: KeyPress): Hotkey | null {
     case 'm':
     case 'M':
       return 'monitor';
+    case 'l':
+    case 'L':
+      return 'toggle-radio-log';
     case '1':
       return 'speed-1';
     case '2':

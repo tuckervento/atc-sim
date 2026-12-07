@@ -1,6 +1,7 @@
 // The game's side panel (PLAN 1.13): pause and speed, the flight strips (3A.6), the selected
-// aircraft's cards, the event log and the dev console; and the status bar across the top (3A.6):
-// clock, configuration, tower's pending requests, the counts. DOM only, kept thin: what to show
+// aircraft's cards, the event log and the dev console; the status bar across the top (3A.6):
+// clock, configuration, tower's pending requests, the counts; and the radio log (3A.7), a band
+// under the map, hidden until L or its button shows it. DOM only, kept thin: what to show
 // comes from the pure modules (strips.ts, status-bar.ts, card.ts, event-log.ts, console.ts);
 // main.ts wires it to the session.
 
@@ -8,6 +9,7 @@ import type { ParseError } from '../../sim/terse.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
 import type { PanelCard } from './card.ts';
 import type { LogLine } from './event-log.ts';
+import { NOTHING_HEARD, type RadioLogEntry } from './radio-log.ts';
 import type { StatusBar } from './status-bar.ts';
 import type { Strip, StripBay } from './strips.ts';
 
@@ -24,6 +26,8 @@ export interface SidePanelHandlers {
   onEnd(): void;
   /** A click on a flight strip (3A.6): select its aircraft, as a click on the map does (Shift adds). */
   onPickStrip(callsign: string, shift: boolean): void;
+  /** The "Radio log (L)" button (3A.7): show or hide it, as L does. */
+  onToggleRadioLog(): void;
 }
 
 /** "End session" needs a second click within this to end it (3A.5; Q: click twice). */
@@ -85,7 +89,10 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     disarm();
     handlers.onEnd();
   });
-  bar.append(el('h1', '', title), pause, speeds, end);
+  // The radio log's toggle (3A.7), beside L.
+  const radioLog = el('button', 'radio', 'Radio log (L)');
+  radioLog.addEventListener('click', () => handlers.onToggleRadioLog());
+  bar.append(el('h1', '', title), pause, speeds, radioLog, end);
 
   // Flight strips (3A.6): Departures, then Arrivals. A click selects; delegated, as they're redrawn.
   const strips = el('div', 'strips');
@@ -119,7 +126,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
   input.setAttribute('aria-label', 'Dev console: terse command');
   const error = el('p', 'error');
   error.hidden = true;
-  const hint = el('p', 'hint', 'Enter applies · ↑/↓ history · Esc leaves the console, Enter comes back. On the map: click an aircraft, T asks tower for its crossing, P pauses. Route it: click along taxiways, Option-click marks a hold-short or crossing, Enter or right-click sends, Backspace undoes, Esc drops it; H hold, C continue, M monitor.');
+  const hint = el('p', 'hint', 'Enter applies · ↑/↓ history · Esc leaves the console, Enter comes back. On the map: click an aircraft, T asks tower for its crossing, P pauses. Route it: click along taxiways, Option-click marks a hold-short or crossing, Enter or right-click sends, Backspace undoes, Esc drops it; H hold, C continue, M monitor. L shows the radio log.');
   form.append(input, error, hint);
 
   let history: History = emptyHistory();
@@ -243,6 +250,59 @@ function stripElement(s: Strip, color: string | undefined): HTMLElement {
   strip.append(head, el('p', s.route === null ? 'route none' : 'route', s.route ?? 'no taxi given'));
   for (const line of [s.crossing, s.gate]) if (line !== null) strip.append(el('p', 'note', line));
   return strip;
+}
+
+/**
+ * The radio log (3A.7, radio-log.ts): the frequency's transcript, a band under the map. Hidden by
+ * default (PRD §5: the player listens rather than reads); `toggle` shows or hides it.
+ */
+export interface RadioLogView {
+  element: HTMLElement;
+  /** Shows it if hidden, else hides it; returns whether it's shown now. */
+  toggle(): boolean;
+  /** Adds the entries not shown yet: the log only grows. */
+  update(entries: readonly RadioLogEntry[]): void;
+}
+
+export function buildRadioLog(): RadioLogView {
+  const element = el('section', 'radio-log');
+  element.hidden = true;
+  element.setAttribute('aria-label', 'Radio log');
+  const list = el('ol', '');
+  element.append(el('h2', '', 'Radio log (L)'), list);
+  let shown = 0;
+  const toBottom = () => {
+    list.scrollTop = list.scrollHeight;
+  };
+  return {
+    element,
+    toggle() {
+      element.hidden = !element.hidden;
+      if (!element.hidden) toBottom();
+      return !element.hidden;
+    },
+    update(entries) {
+      if (entries.length === shown) return;
+      if (entries.length < shown) throw new Error(`the radio log shrank from ${shown} entries to ${entries.length}`);
+      const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
+      for (const e of entries.slice(shown)) list.append(radioLogItem(e));
+      shown = entries.length;
+      while (list.childElementCount > LOG_LIMIT) list.firstElementChild?.remove();
+      if (atBottom) toBottom();
+    },
+  };
+}
+
+/** A pilot's line, "4:12 SAS812: Kennedy Ground, …"; the player's, "4:20 YOU: SAS812 taxi …", with what was heard under it for voice. */
+function radioLogItem(e: RadioLogEntry): HTMLElement {
+  const item = el('li', e.kind);
+  if (e.kind === 'pilot') {
+    item.append(el('time', '', e.time), document.createTextNode(` ${e.callsign ?? 'Station'}: ${e.text}`));
+    return item;
+  }
+  item.append(el('time', '', e.time), document.createTextNode(` YOU: ${e.said}`));
+  if (e.heard !== undefined) item.append(el('span', 'heard', `heard: ${e.heard === NOTHING_HEARD ? e.heard : `“${e.heard}”`}`));
+  return item;
 }
 
 /**

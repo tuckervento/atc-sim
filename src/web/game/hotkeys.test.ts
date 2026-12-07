@@ -57,4 +57,11 @@ describe('hotkeyFor', () => {
     expect(hotkeyFor(key('Escape'))).toBe('deselect');
     expect(hotkeyFor(key('Backspace'))).toBeNull();
   });
+
+  it('L toggles the radio log (3A.7, Q), either case, drawing or not; not in the console', () => {
+    expect(hotkeyFor(key('l'))).toBe('toggle-radio-log');
+    expect(hotkeyFor(key('L'))).toBe('toggle-radio-log');
+    expect(hotkeyFor(key('l', { drawing: true }))).toBe('toggle-radio-log');
+    expect(hotkeyFor(key('l', { inTextField: true }))).toBeNull();
+  });
 });

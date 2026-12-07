@@ -8,6 +8,8 @@
 // - `line`: one airing of a radio line (browser): a line cut by pause and replayed is two. A line
 //   already heard, replayed from the browser's kept audio (2.12), is marked: it sent no speak
 //   request, so it has no request row and costs nothing
+// - `typed`: one typed, drawn or key transmission (browser, 3A.7): its text and the sim's answer.
+//   Its readback is in the `line` rows
 // - `withheld`: a row that held an API key, not written (server)
 //
 // The browser's rows arrive as `log` messages and are checked field by field (parseLogRow), so
@@ -82,8 +84,16 @@ export interface ReportLogRow {
   rows: ({ label: string; total: number; perHour: number | null; peakPerHour: number } | { label: string; value: string })[];
 }
 
+/** One typed, drawn or key transmission on ground's frequency (3A.7): its terse text and what applyCommand answered. */
+export interface TypedRow {
+  kind: 'typed';
+  text: string;
+  callsign: string | null;
+  answer: AnswerEvent[];
+}
+
 /** The rows the browser sends. */
-export type BrowserRow = TransmissionRow | LineRow | ReportLogRow;
+export type BrowserRow = TransmissionRow | LineRow | ReportLogRow | TypedRow;
 
 export interface SessionRow {
   kind: 'session';
@@ -192,6 +202,8 @@ const reportItem: Check = (v, path) =>
 
 const reportRow = shape({ kind: oneOf('report'), title: str, ended: list(str), rows: list(reportItem) });
 
+const typedRow = shape({ kind: oneOf('typed'), text: str, callsign: orNull(str), answer: list(shape({ event: str, text: orNull(str) })) });
+
 /** A browser's row, checked field by field: throws naming the first field that's wrong. */
 export function parseLogRow(raw: unknown): BrowserRow {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) fail('row', 'must be an object');
@@ -199,5 +211,6 @@ export function parseLogRow(raw: unknown): BrowserRow {
   if (kind === 'transmission') return transmissionRow(raw, 'row') as TransmissionRow;
   if (kind === 'line') return lineRow(raw, 'row') as LineRow;
   if (kind === 'report') return reportRow(raw, 'row') as ReportLogRow;
-  return fail('row.kind', `must be transmission, line or report, got ${JSON.stringify(kind)}`);
+  if (kind === 'typed') return typedRow(raw, 'row') as TypedRow;
+  return fail('row.kind', `must be transmission, line, report or typed, got ${JSON.stringify(kind)}`);
 }

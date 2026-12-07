@@ -31,6 +31,8 @@
         --side: 400px;
         /* The status bar across the top (3A.6, layout C); the map and the side panel sit below it. */
         --status: 32px;
+        /* The radio log (3A.7), a band under the map when shown. */
+        --radio: 170px;
       }
       .status {
         position: fixed;
@@ -130,6 +132,59 @@
       .map {
         position: fixed;
         inset: var(--status) var(--side) 0 0;
+      }
+      /* The radio log (3A.7): shown, it takes the bottom of the map's side; the map and legend move up. */
+      #app.radio-open .map {
+        bottom: var(--radio);
+      }
+      #app.radio-open .legend {
+        bottom: calc(var(--radio) + 12px);
+      }
+      .radio-log {
+        position: fixed;
+        left: 0;
+        right: var(--side);
+        bottom: 0;
+        height: var(--radio);
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        background: #0a0e14;
+        border-top: 1px solid var(--edge);
+      }
+      .radio-log[hidden] {
+        display: none;
+      }
+      .radio-log h2 {
+        margin: 0;
+        padding: 4px 12px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .radio-log ol {
+        flex: 1;
+        overflow-y: auto;
+        margin: 0;
+        padding: 0 12px 6px;
+        list-style: none;
+        font: 12px/1.45 ui-monospace, Menlo, monospace;
+      }
+      .radio-log time {
+        color: var(--dim);
+      }
+      .radio-log .pilot {
+        color: #d5dde6;
+      }
+      .radio-log .player {
+        color: var(--accent);
+      }
+      .radio-log .heard {
+        display: block;
+        padding-left: 5ch;
+        color: var(--dim);
       }
       /* The end-of-session report (3A.5, report.ts): a card over the map, which stays as it was under it. */
       .map .report {

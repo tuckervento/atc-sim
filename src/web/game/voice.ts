@@ -56,6 +56,8 @@ export interface TraceEntry {
 
 export interface Speaker extends SessionRadio {
   readonly trace: readonly TraceEntry[];
+  /** Called with each trace entry as its airing starts (the radio log, 3A.7: SessionRadio's onAir). */
+  onAir(listener: (entry: TraceEntry) => void): void;
   /** Each pilot's last line on the air, by callsign: the interpreter's context (2.6). */
   lastLines(): ReadonlyMap<string, string>;
   /** Called with each trace entry once its airing has ended or been cut (the session log's line rows). */
@@ -90,15 +92,18 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
   let lastCall: { line: RadioLine; voice: VoiceSpec } | null = null;
   const trace: TraceEntry[] = [];
   const airedListeners: Array<(entry: TraceEntry) => void> = [];
+  const onAirListeners: Array<(entry: TraceEntry) => void> = [];
 
   radio.onEvent((e) => {
     const { line, voice } = e.clip;
     if (e.type === 'start') {
-      trace.push({ clip: e.clip.id, speaker: line.speaker, callsign: line.callsign, voice: voice.name, text: line.text, start: e.at, end: null, cut: null, replayed: replayed(e.clip.id) });
+      const entry: TraceEntry = { clip: e.clip.id, speaker: line.speaker, callsign: line.callsign, voice: voice.name, text: line.text, start: e.at, end: null, cut: null, replayed: replayed(e.clip.id) };
+      trace.push(entry);
       if (line.speaker === 'pilot' && line.callsign !== null) {
         lastLine.set(line.callsign, { line, voice });
         if (calls.has(line)) lastCall = { line, voice };
       }
+      for (const listener of onAirListeners) listener(entry);
       return;
     }
     const entry = trace.findLast((t) => t.clip === e.clip.id);
@@ -187,6 +192,7 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
     trace,
     lastLines: () => new Map([...lastLine].map(([cs, { line }]) => [cs, line.text])),
     onAired: (listener) => void airedListeners.push(listener),
+    onAir: (listener) => void onAirListeners.push(listener),
     events(events, sim) {
       look(sim);
       speakCalls(events);
