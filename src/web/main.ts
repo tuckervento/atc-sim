@@ -15,6 +15,7 @@ import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseInterpParam, parseRadioFxParam, parseSeedParam } from './game/params.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
+import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { advance, createSession, drawnAircraft, endedText, requestCrossing, startupLines, submit, type Session } from './game/session.ts';
 import { buildSidePanel, type SidePanel } from './game/ui.ts';
@@ -23,7 +24,10 @@ import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.t
 import { mountMap, type MapHandle } from './map/map-view.ts';
 import { buildScene } from './map/scene.ts';
 import { DELAYED_COLOR, RUNWAY_USE_COLOR } from './map/style.ts';
-import { committedExits, entrancesFor, gatesFor, occupiedSegments, TICK_HZ, trackAhead } from '../sim/sim.ts';
+import { committedExits, entrancesFor, gatesFor, getAircraft, occupiedSegments, routeStartOf, TICK_HZ, trackAhead } from '../sim/sim.ts';
+
+/** A click within this of a taxi-graph node extends a route being drawn (3A.2), px. */
+const SNAP_PX = 12;
 
 const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('index.html is missing the #app element');
@@ -72,6 +76,8 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   const radio = voice?.on ? voice.voice : null;
   const session = createSession(airport, { seed, startAtFirstCall: true, counters: scoreCounters(), ...(radio ? { radio: radio.radio } : {}) });
   let selection: Selection = emptySelection;
+  /** The route being drawn with the mouse for the primary selected aircraft (3A.2), or null. */
+  let draft: Draft | null = null;
 
   const mapBox = document.createElement('div');
   mapBox.className = 'map';
@@ -90,7 +96,12 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   });
   root.replaceChildren(mapBox, legend(airport, () => map.fit()), panel.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
-    onPick: (callsign, { shift }) => select(click(selection, callsign, shift)),
+    onPick: (callsign, clicked) => pick(callsign, clicked),
+    onSecondary: () => {
+      if (draft === null) return false;
+      sendDraft();
+      return true;
+    },
   });
   panel.setSpeed(session.controls.speed);
   panel.appendLines(startupLines(session));
@@ -102,6 +113,8 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   /** Takes a new selection: the map, the gates and the console follow it (the console, its primary). */
   function select(next: Selection, prefill = true): void {
     selection = next;
+    // A route being drawn is for the primary aircraft: another primary, or none, drops it.
+    if (draft !== null && primary(next) !== draft.callsign) setDraft(null);
     map.setSelected(colorsOf(next));
     highlightGates();
     refreshCards();
@@ -127,6 +140,61 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     panel.setCards(cardsOf(session.sim, selection));
   }
 
+  /**
+   * A click on the map (3A.2). On an aircraft, or with Shift: selection, as before. Elsewhere, with
+   * a primary aircraft on ground's frequency, near a taxi-graph node: the route being drawn for it
+   * goes on to that node (Option-click: marks that node instead). Anywhere else: deselect.
+   */
+  function pick(callsign: string | null, clicked: { shift: boolean; alt: boolean; world: [number, number]; view: { scale: number } }): void {
+    const lead = primary(selection);
+    if (callsign !== null || clicked.shift || lead === null || getAircraft(session.sim, lead).controller !== 'ground') {
+      select(click(selection, callsign, clicked.shift));
+      return;
+    }
+    const index = session.sim.index;
+    const node = nearestNode(index, clicked.world, SNAP_PX / clicked.view.scale);
+    if (node === null) {
+      select(click(selection, null, false));
+      return;
+    }
+    if (clicked.alt) {
+      if (draft !== null) setDraft(toggleMarkAt(index, draft, node));
+      return;
+    }
+    const next = extendTo(index, draft ?? startDraft(lead, routeStartOf(session.sim, lead)), node);
+    if (next === null) panel.appendLines([infoLine(session, `${lead}: no way along open taxiways from the drawn route's end to there`)]);
+    else setDraft(next);
+  }
+
+  function setDraft(next: Draft | null): void {
+    draft = next;
+    const color = next === null ? undefined : colorsOf(selection).get(next.callsign);
+    map.setDraft(next === null || color === undefined ? null : { ...draftShape(session.sim.index, next), color });
+  }
+
+  /** Enter or right-click while drawing: the route as the clearance that follows it, through the console's path. */
+  function sendDraft(): void {
+    if (draft === null) return;
+    const sent = sendText(session.sim.index, draft, routeStartOf(session.sim, draft.callsign));
+    if (!sent.ok) {
+      panel.appendLines([infoLine(session, `${draft.callsign}: route not sent: ${sent.reason}`)]);
+      setDraft({ ...draft, failAt: sent.at });
+      return;
+    }
+    if (transmitText(sent.text)) setDraft(null);
+  }
+
+  /** A command from the map or a key, as its console text: applied and logged as typed commands are. True if it parsed. */
+  function transmitText(text: string): boolean {
+    const result = submit(session, text);
+    if (!result.ok) {
+      panel.appendLines([infoLine(session, `"${text}": ${result.error.message}`)]);
+      return false;
+    }
+    panel.appendLines(result.lines);
+    return true;
+  }
+
   function togglePause(): void {
     session.controls.paused = !session.controls.paused;
     if (session.controls.paused) radio?.pause();
@@ -143,7 +211,7 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
   window.addEventListener('keydown', (ev) => {
     const target = ev.target;
     const inTextField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-    const key = hotkeyFor({ key: ev.key, inTextField, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey, repeat: ev.repeat });
+    const key = hotkeyFor({ key: ev.key, inTextField, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey, repeat: ev.repeat, drawing: draft !== null });
     if (key === null) return;
     ev.preventDefault();
     if (key === 'toggle-pause') togglePause();
@@ -156,7 +224,15 @@ function play(airport: Airport, seed: number, voice: VoiceStart | null): void {
     else if (key === 'speed-1') setSpeed(1);
     else if (key === 'speed-2') setSpeed(2);
     else if (key === 'speed-4') setSpeed(4);
-    else key satisfies never;
+    else if (key === 'send-route') sendDraft();
+    else if (key === 'cancel-route') setDraft(null);
+    else if (key === 'undo-leg') setDraft(draft === null ? null : undo(draft));
+    else if (key === 'hold-position' || key === 'continue' || key === 'monitor') {
+      const lead = primary(selection);
+      if (lead === null) return;
+      const said = key === 'hold-position' ? 'hold' : key === 'continue' ? 'continue' : `monitor ${getAircraft(session.sim, lead).role === 'departure' ? 'tower' : 'ramp'}`;
+      transmitText(`${lead} ${said}`);
+    } else key satisfies never;
   });
   // Push-to-talk ends on Space's release, or when the page loses focus mid-hold.
   window.addEventListener('keyup', (ev) => {

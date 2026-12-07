@@ -8,8 +8,25 @@
 //   automatically make the game switch to those speeds").
 // - Enter: back to the console (Q: "pressing enter should switch to the text box if it doesn't
 //   have focus"). In the console, Enter applies the command; the console handles that itself.
+// - H, C, M: hold position, continue, monitor the next facility, for the selected aircraft (3A.2).
+// - While a route is being drawn on the map (3A.2): Enter sends it, Escape drops it, Backspace
+//   undoes its last leg. Otherwise Enter and Escape are as above.
 
-export type Hotkey = 'push-to-talk' | 'request-crossing' | 'toggle-pause' | 'deselect' | 'focus-console' | 'speed-1' | 'speed-2' | 'speed-4';
+export type Hotkey =
+  | 'push-to-talk'
+  | 'request-crossing'
+  | 'toggle-pause'
+  | 'deselect'
+  | 'focus-console'
+  | 'speed-1'
+  | 'speed-2'
+  | 'speed-4'
+  | 'hold-position'
+  | 'continue'
+  | 'monitor'
+  | 'send-route'
+  | 'cancel-route'
+  | 'undo-leg';
 
 /** The parts of a KeyboardEvent this reads. */
 export interface KeyPress {
@@ -21,6 +38,8 @@ export interface KeyPress {
   alt: boolean;
   /** Held down, auto-repeating. */
   repeat: boolean;
+  /** A route is being drawn on the map (3A.2). */
+  drawing: boolean;
 }
 
 export function hotkeyFor(press: KeyPress): Hotkey | null {
@@ -35,9 +54,20 @@ export function hotkeyFor(press: KeyPress): Hotkey | null {
     case 'P':
       return 'toggle-pause';
     case 'Escape':
-      return 'deselect';
+      return press.drawing ? 'cancel-route' : 'deselect';
     case 'Enter':
-      return 'focus-console';
+      return press.drawing ? 'send-route' : 'focus-console';
+    case 'Backspace':
+      return press.drawing ? 'undo-leg' : null;
+    case 'h':
+    case 'H':
+      return 'hold-position';
+    case 'c':
+    case 'C':
+      return 'continue';
+    case 'm':
+    case 'M':
+      return 'monitor';
     case '1':
       return 'speed-1';
     case '2':

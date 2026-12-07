@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hotkeyFor, type KeyPress } from './hotkeys.ts';
 
-const key = (k: string, more: Partial<KeyPress> = {}): KeyPress => ({ key: k, inTextField: false, ctrl: false, meta: false, alt: false, repeat: false, ...more });
+const key = (k: string, more: Partial<KeyPress> = {}): KeyPress => ({ key: k, inTextField: false, ctrl: false, meta: false, alt: false, repeat: false, drawing: false, ...more });
 
 describe('hotkeyFor', () => {
   it('T requests a crossing, P pauses, Escape deselects, Enter goes to the console, either case', () => {
@@ -37,5 +37,24 @@ describe('hotkeyFor', () => {
       expect(hotkeyFor(key(k, { alt: true }))).toBeNull();
       expect(hotkeyFor(key(k, { repeat: true }))).toBeNull();
     }
+  });
+
+  it('H holds position, C continues, M monitors (3A.2), either case; not in the console', () => {
+    expect(hotkeyFor(key('h'))).toBe('hold-position');
+    expect(hotkeyFor(key('H'))).toBe('hold-position');
+    expect(hotkeyFor(key('c'))).toBe('continue');
+    expect(hotkeyFor(key('C'))).toBe('continue');
+    expect(hotkeyFor(key('m'))).toBe('monitor');
+    expect(hotkeyFor(key('M'))).toBe('monitor');
+    for (const k of ['h', 'c', 'm', 'Backspace']) expect(hotkeyFor(key(k, { inTextField: true, drawing: true }))).toBeNull();
+  });
+
+  it('while a route is drawn (3A.2): Enter sends it, Escape drops it, Backspace undoes the last leg; otherwise Enter and Escape are as before and Backspace is nothing', () => {
+    expect(hotkeyFor(key('Enter', { drawing: true }))).toBe('send-route');
+    expect(hotkeyFor(key('Escape', { drawing: true }))).toBe('cancel-route');
+    expect(hotkeyFor(key('Backspace', { drawing: true }))).toBe('undo-leg');
+    expect(hotkeyFor(key('Enter'))).toBe('focus-console');
+    expect(hotkeyFor(key('Escape'))).toBe('deselect');
+    expect(hotkeyFor(key('Backspace'))).toBeNull();
   });
 });

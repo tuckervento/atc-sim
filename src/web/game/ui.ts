@@ -82,7 +82,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
   input.setAttribute('aria-label', 'Dev console: terse command');
   const error = el('p', 'error');
   error.hidden = true;
-  const hint = el('p', 'hint', 'Enter applies · ↑/↓ history · Esc leaves the console, Enter comes back. On the map: click an aircraft, T asks tower for its crossing, P pauses.');
+  const hint = el('p', 'hint', 'Enter applies · ↑/↓ history · Esc leaves the console, Enter comes back. On the map: click an aircraft, T asks tower for its crossing, P pauses. Route it: click along taxiways, Option-click marks a hold-short or crossing, Enter or right-click sends, Backspace undoes, Esc drops it; H hold, C continue, M monitor.');
   form.append(input, error, hint);
 
   let history: History = emptyHistory();

@@ -5,7 +5,7 @@ import { loadAirport } from '../airport/load.ts';
 import { footprintsOverlap } from './footprint.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { SPACING_M } from './traffic.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, stateHash, step, TICK_S, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, routeStartOf, stateHash, step, TICK_S, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import eLoop from './__fixtures__/e-loop.overrides.json' with { type: 'json' };
 
@@ -82,6 +82,29 @@ describe('movement along a resolved path', () => {
     expect(kt('aTC')).toBeLessThanOrEqual(10);
     expect(kt('aD')).toBeGreaterThan(19);
     expect(fastest / KNOT).toBeCloseTo(20, 5);
+  });
+});
+
+describe('routeStartOf: where a new clearance would start (3A.2, for drawn routes)', () => {
+  it('at a node: that node and the edge it arrived by; mid-edge: the node ahead, by that edge; and the next clearance starts there', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    expect(routeStartOf(sim, 'DAL4')).toMatchObject({ node: 'rb7', arrivedVia: 'rb7-l7A' });
+    transmit(sim, 'DAL4 taxi ramp T2 via #7 L:A');
+    let location = getAircraft(sim, 'DAL4').location;
+    for (let i = 0; i < 3000 && !(location.kind === 'edge' && location.from === 'a7'); i++) {
+      step(sim, 1);
+      location = getAircraft(sim, 'DAL4').location;
+    }
+    if (location.kind !== 'edge') throw new Error('never on the edge out of a7');
+    const start = routeStartOf(sim, 'DAL4');
+    expect(start).toMatchObject({ node: location.to, arrivedVia: location.edge });
+    transmit(sim, 'DAL4 taxi ramp T2 via A');
+    expect(getAircraft(sim, 'DAL4').clearance?.start).toEqual(start);
+  });
+
+  it('throws for an unknown callsign', () => {
+    expect(() => routeStartOf(createSim(TEST, { seed: 1 }), 'NOPE1')).toThrow(/NOPE1/);
   });
 });
 

@@ -3,11 +3,11 @@
 
 import type { Point } from '../../airport/types.ts';
 import type { MapAircraft } from './aircraft.ts';
-import { aircraftBlocks, drawMap, labelMeasurer, type MapEntrance, type MapExit, type MapPath } from './draw.ts';
+import { aircraftBlocks, drawMap, labelMeasurer, type MapDraft, type MapEntrance, type MapExit, type MapPath } from './draw.ts';
 import { hitTest } from './hit.ts';
 import { createLabelLayer } from './labels.ts';
 import type { Scene } from './scene.ts';
-import { fitView, panBy, zoomAt, type Viewport } from './view.ts';
+import { fitView, panBy, screenToWorld, zoomAt, type Viewport } from './view.ts';
 
 /** Space around the airport in the first view, px. */
 const FIT_PADDING_PX = 40;
@@ -32,14 +32,24 @@ export interface MapHandle {
   setSelectedPaths(paths: readonly MapPath[]): void;
   /** Draws the taxiway segments with an aircraft on them (sim.ts occupiedSegments); main calls this every frame. */
   setOccupiedSegments(lines: readonly Point[][]): void;
+  /** Draws the route being drawn with the mouse (3A.2), or none. */
+  setDraft(draft: MapDraft | null): void;
   /** Back to the whole-airport view. */
   fit(): void;
   getView(): Viewport;
 }
 
 export interface MapOptions {
-  /** A click (not a drag) on the map: the aircraft under it (hit.ts), or null for none; `shift` if Shift was held. */
-  onPick?: (callsign: string | null, modifiers: { shift: boolean }) => void;
+  /**
+   * A click (not a drag) on the map: the aircraft under it (hit.ts), or null for none; `shift` /
+   * `alt` if Shift / Option was held; `world`, the point clicked (3A.2) and `view`, to size snaps.
+   */
+  onPick?: (callsign: string | null, click: { shift: boolean; alt: boolean; world: Point; view: Viewport }) => void;
+  /**
+   * A right-click on the map (3A.2: it sends a route being drawn). True if it was used, which
+   * keeps the browser's menu away; false leaves the menu as it is.
+   */
+  onSecondary?: () => boolean;
 }
 
 export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: MapAircraft[], options: MapOptions = {}): MapHandle {
@@ -58,6 +68,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
   let paths: readonly MapPath[] = [];
   let occupied: readonly Point[][] = [];
   let entrances: readonly MapEntrance[] = [];
+  let draft: MapDraft | null = null;
   let view: Viewport = fitView(scene.bounds, container.clientWidth, container.clientHeight, FIT_PADDING_PX);
   let fitted = true;
   let frame = 0;
@@ -68,7 +79,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
       frame = 0;
       const dpr = window.devicePixelRatio || 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawMap(ctx, scene, view, aircraft, labels, selected, highlighted, exits, paths, occupied, entrances);
+      drawMap(ctx, scene, view, aircraft, labels, selected, highlighted, exits, paths, occupied, entrances, draft);
     });
   };
 
@@ -127,9 +138,13 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
     if (click && options.onPick) {
       const rect = canvas.getBoundingClientRect();
       const blocks = aircraftBlocks(ctx, aircraft, view).map((b) => b.box);
-      options.onPick(hitTest(aircraft, view, [ev.clientX - rect.left, ev.clientY - rect.top], blocks), { shift: ev.shiftKey });
+      const screen: [number, number] = [ev.clientX - rect.left, ev.clientY - rect.top];
+      options.onPick(hitTest(aircraft, view, screen, blocks), { shift: ev.shiftKey, alt: ev.altKey, world: screenToWorld(view, screen), view });
     }
   };
+  canvas.addEventListener('contextmenu', (ev) => {
+    if (options.onSecondary?.()) ev.preventDefault();
+  });
   canvas.addEventListener('pointerup', (ev) => endDrag(ev, true));
   canvas.addEventListener('pointercancel', (ev) => endDrag(ev, false));
 
@@ -160,6 +175,10 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
     },
     setOccupiedSegments(next) {
       occupied = next;
+      redraw();
+    },
+    setDraft(next) {
+      draft = next;
       redraw();
     },
     fit() {

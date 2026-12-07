@@ -11,6 +11,9 @@ import { AIRCRAFT_FONT, ENTRANCE_CLOSED_COLOR, LABEL_FONT, MIN_WIDTH_PX, OCCUPIE
 import { worldToScreen, type Viewport } from './view.ts';
 
 /** Box padding around label text, px. */
+/** Where a drawn route can't be said (3A.2). */
+const DRAFT_FAIL_COLOR = '#ff4d4d';
+
 const PAD_X = 4;
 const PAD_Y = 2;
 
@@ -43,6 +46,19 @@ export interface MapPath {
   color: string;
 }
 
+/**
+ * A route being drawn with the mouse (3A.2, game/route-draw.ts): a solid line in the aircraft's
+ * selection color, a bar at each hold-short, a ring at each crossing, a red cross where it can't
+ * be said.
+ */
+export interface MapDraft {
+  line: Point[];
+  color: string;
+  holdShorts: Point[];
+  crossings: Point[];
+  failAt: Point | null;
+}
+
 /** A ramp entrance serving the selected arrival's terminal (sim.ts entrancesFor); `open`: it has a gate for it now. */
 export interface MapEntrance {
   id: string;
@@ -68,6 +84,8 @@ export function drawMap(
   occupied: readonly Point[][] = [],
   /** The selected arrival's ramp entrances (P.7): filled where it has a gate, hollow and muted where not. */
   entrances: readonly MapEntrance[] = [],
+  /** The route being drawn with the mouse (3A.2), or null. */
+  draft: MapDraft | null = null,
 ): void {
   ctx.fillStyle = PALETTE.background;
   ctx.fillRect(0, 0, view.widthPx, view.heightPx);
@@ -222,6 +240,8 @@ export function drawMap(
     ctx.restore();
   }
 
+  if (draft) drawDraft(ctx, view, draft);
+
   // The map's labels are laid out against the map alone, once per view (labels.ts); an aircraft
   // or its data block only hides the ones it covers, so the rest never move.
   const blocks = aircraftBlocks(ctx, aircraft, view);
@@ -236,6 +256,54 @@ export function drawMap(
     drawAircraft(ctx, ac, view);
     if (block) drawDataBlock(ctx, ac, block);
   });
+}
+
+/** The route being drawn (3A.2): solid and wider than the dashed paths ahead, so it reads as "not sent yet". */
+function drawDraft(ctx: CanvasRenderingContext2D, view: Viewport, draft: MapDraft): void {
+  const px = (p: Point) => worldToScreen(view, p);
+  ctx.save();
+  ctx.strokeStyle = draft.color;
+  ctx.fillStyle = draft.color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (draft.line.length > 1) {
+    path(ctx, draft.line.map(px), false);
+    ctx.stroke();
+  }
+  const [sx, sy] = px(draft.line[0] ?? [0, 0]);
+  ctx.beginPath();
+  ctx.arc(sx, sy, 4, 0, 2 * Math.PI);
+  ctx.fill();
+  // A hold-short: a bar across the line. A crossing: a ring.
+  ctx.lineWidth = 3;
+  // The bar is outlined in the background color: on a line of its own color it would vanish.
+  for (const p of draft.holdShorts) {
+    const [x, y] = px(p);
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = PALETTE.background;
+    ctx.fillRect(x - 9, y - 3, 18, 6);
+    ctx.strokeRect(x - 9, y - 3, 18, 6);
+    ctx.restore();
+  }
+  for (const p of draft.crossings) {
+    const [x, y] = px(p);
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  if (draft.failAt) {
+    const [x, y] = px(draft.failAt);
+    ctx.strokeStyle = DRAFT_FAIL_COLOR;
+    ctx.beginPath();
+    ctx.moveTo(x - 7, y - 7);
+    ctx.lineTo(x + 7, y + 7);
+    ctx.moveTo(x + 7, y - 7);
+    ctx.lineTo(x - 7, y + 7);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /** Every aircraft's data block as drawMap draws it: for drawing, and for click-to-select (hit.ts). */

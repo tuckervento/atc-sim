@@ -1,21 +1,51 @@
 # STATUS
 
-_Last updated: 2026-12-06 (3A.1 done; 3A.2 next)_
+_Last updated: 2026-12-06 (3A.2 done; 3A.3 next)_
 
 ## Snapshot
 
-1 of 26 tasks done: 3A.1.
-- 3A.1 is done: `sayRoute` (`src/sim/say-route.ts`) says a drawn path as a taxi, with its
-  hold-shorts and crossings, and keeps it only if the sim's resolver follows exactly the drawn
-  edges. It said all 1,397 bot paths at KJFK, and 435 of 500 random ones; the rest get a reason
-  and the path index where they fail.
-- `npm test` 951 of 951; typecheck exit 0. No soak: nothing in the sim's runtime changed.
-- Next: 3A.2, drawing routes with the mouse.
+2 of 26 tasks done: 3A.1, 3A.2.
+- 3A.2 is done: with an aircraft selected, clicks along taxiways draw its route; Option-click
+  marks a hold-short or a crossing; Enter or right-click sends it as the clearance that follows
+  it exactly, through the console's path. H, C, M hold, continue and monitor. Checked in the
+  browser at KJFK (SAS812 to 31L, sent and handed off without typing).
+- `npm test` 971 of 971; typecheck exit 0.
+- Next: 3A.3, traffic levels in airport data.
 
 ## Completed
 
-- [x] 3A.1 — Drawn routes become terse commands — done 2026-12-06 (me, inline on main;
-  uncommitted) — verified:
+- [x] 3A.2 — Draw routes with the mouse — done 2026-12-06 (me, inline on main; uncommitted) —
+  verified:
+  - **The code:**
+    - `src/sim/sim.ts` `routeStartOf(sim, callsign)`: apply.ts's own `routeStartOf`, exported (no
+      behaviour change).
+    - New `src/web/game/route-draw.ts` (pure): `nearestNode`, `startDraft`, `extendTo` (shortest
+      way on open taxiways, no reversing, no reused edge, no unnamed run back onto the taxiway it
+      left), `undo`, `toggleMarkAt` (crossing at a runway hold line, else hold-short), `trimTo`
+      (from where the aircraft is now), `sendText` (→ `sayRoute` → `toTerse`), `draftShape`.
+    - `hotkeys.ts`: H hold, C continue, M monitor (tower for a departure, ramp for an arrival);
+      while drawing, Enter sends, Esc drops, Backspace undoes a leg.
+    - `map-view.ts`: clicks carry the world point and Option; right-click calls `onSecondary`
+      (the browser menu only kept away while drawing); `setDraft`. `draw.ts`: the draft layer
+      (solid line in the selection color, outlined hold-short bars, crossing rings, a red cross
+      where it can't be said). `main.ts` wires it; `ui.ts`'s hint line lists the keys.
+  - **Tests** (each red first): `routeStartOf` 2 (`sim.test.ts`); `route-draw.test.ts` 16 (snap,
+    legs, undo, marks, trim, send through a TEST session with the taxi and crossing applied and no
+    unable, the shape, and KJFK below); `hotkeys.test.ts` 2.
+  - **Checks:** typecheck exit 0; **`npm test` 971 of 971** (run alone). No soak: the only sim
+    change is an export.
+  - **In the browser** (dev build, no voice server, nothing paid; driven through Chrome DevTools
+    with synthetic pointer events at nodes' screen points, the map fitted): KJFK seed 5, paused at
+    4:17. SAS812 selected by click; four clicks along the bot's route (N, A, J, Z to 31L);
+    Option-clicks for a hold-short before J and the 4L/22R crossing; Enter → log
+    `› SAS812 taxi 31L via N A J Z hs J, cross 4L at J`, the card shows both, and the dashed path
+    ahead lies on the drawn line; M → `› SAS812 monitor tower`; a new draft dropped by Esc, the
+    aircraft still selected. **First try refused** (below, "a leg stays on its taxiway"); fixed
+    test first, then sent. **Not tried in the browser:** right-click send, Backspace, H, C (unit
+    tested; same wiring as Enter and M).
+
+- [x] 3A.1 — Drawn routes become terse commands — done 2026-12-06 (me, inline on main, 8131611) —
+  verified:
   - **The code:** new `src/sim/say-route.ts`, `sayRoute(index, start, drawn, marks)` →
     `{ ok, instructions, taxi, path }` or `{ ok: false, reason, at }`. Nothing else changed; the
     bot (`src/sim/test/routes.ts`) is untouched.
@@ -79,6 +109,22 @@ _Last updated: 2026-12-06 (3A.1 done; 3A.2 next)_
     taxiway, so a mark anywhere else can't be said. A runway hold-short is said by the runway's
     first end designator (`18` for 18/36).
 
+- **3A.2** (2026-12-06):
+  - **A leg stays on its taxiway** (found in the browser; Q: "fix the leg search and the
+    hold-short bar"): the shortest way along A from N cut an unnamed fillet and came back onto A
+    (`N N A · A …`). No clearance can say that (the resolver uses an unnamed connector only to
+    turn onto a *different* taxiway), so `sayRoute` refused it. The leg search now never takes an
+    unnamed run back onto the taxiway it left. Test: at KJFK, clicks at the bot's junctions from
+    NA give exactly the bot's path, and it's sent (red before: `N N A · A …`).
+  - **Hold-short bar outlined** (same message): white on its white line it vanished at full view;
+    now outlined in the background color, 18×6 px, axis-aligned (not across the line): Q to judge.
+  - **Drawing is for the primary selected aircraft,** and only on ground's frequency; otherwise a
+    click is selection, as before. A click near no node deselects, as before.
+  - **Observed, not changed: `hs <taxiway>` holds a whole edge early at KJFK.** `hs J` on SAS812's
+    route holds at node 12, the A/KE junction, not at A/J (node 13): the resolver puts a taxiway
+    hold-short at the node *before* the first node on that taxiway (route.ts:1210–1218). A typed
+    `hs J` does the same; it predates Phase 3. A candidate task for Q.
+
 ## Next Up
 
-- **3A.2 — Draw routes with the mouse** (PLAN.md, Phase 3A). Depends on 3A.1, done.
+- **3A.3 — Traffic levels in airport data** (PLAN.md, Phase 3A). Depends on nothing.

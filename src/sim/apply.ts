@@ -326,7 +326,7 @@ function rerouteFromStart(sim: Sim, ac: Aircraft, clearance: Clearance, taxi: Ta
  * Where a new route starts: the node the nose is at, or the node ahead if it's mid-edge, with
  * the edge it arrived along. `nodeIndex` is that node's index in the current track.
  */
-function routeStartOf(ac: Aircraft): { start: RouteStart; nodeIndex: number } {
+export function routeStartOf(ac: Aircraft): { start: RouteStart; nodeIndex: number } {
   const place = placeOf(ac.track, ac.s);
   const nodeIndex = place.kind === 'node' ? place.i : place.i + 1;
   const arrivedVia = nodeIndex > 0 ? (ac.track.edges[nodeIndex - 1] ?? null) : null;

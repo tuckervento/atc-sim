@@ -54,6 +54,7 @@ import { emit, type Advisories, type Aircraft, type AircraftStatus, type Control
 
 export { AIRCRAFT_TYPES, type AircraftTypeCode } from './aircraft-types.ts';
 export { applyCommand } from './apply.ts';
+import { routeStartOf as trackRouteStart } from './apply.ts';
 export { footprintOf, footprintsOverlap, polygonsOverlap } from './footprint.ts';
 export { GRIDLOCK_S } from './rules.ts';
 export { PEAK_WINDOW_S, type Rates, type ScoreView } from './score.ts';
@@ -408,6 +409,19 @@ export interface AircraftView {
 }
 
 /** The aircraft with `callsign`. Throws if there's none. */
+/**
+ * Where a new clearance for `callsign` would start now: the node its nose is at, or the node
+ * ahead if it's mid-edge, with the edge it arrived along (apply.ts's own `routeStartOf`, which
+ * every clearance uses). For drawing a route from where the aircraft is (3A.2).
+ *
+ * @throws Error for a callsign that isn't in the sim.
+ */
+export function routeStartOf(sim: Sim, callsign: string): RouteStart {
+  const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
+  if (!ac) throw new Error(`no aircraft ${callsign}`);
+  return trackRouteStart(ac).start;
+}
+
 export function getAircraft(sim: Sim, callsign: string): AircraftView {
   const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
   if (!ac) throw new Error(`no aircraft ${callsign}`);
