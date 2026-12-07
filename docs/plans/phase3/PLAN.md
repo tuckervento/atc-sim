@@ -222,10 +222,37 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
       tow's sweep.
     - The soak 10 of 10.
 
+- [ ] **3A.10 — Warm start: gates seeded mid-turnaround** (added 2026-12-06, Q)
+  - Scope:
+    - At session start, when turnarounds are on (the game; the soak has none), the ramp places
+      parked aircraft at gates as if the level's traffic had already been running: per terminal,
+      about its steady-state occupancy (its arrivals an hour × mean time at a gate, from
+      `levelTraffic`'s `TerminalLoad`: share, type mix, `meanGateS`), each partway through its
+      turnaround (remaining time drawn as in steady operation), seeded. They then leave as the
+      ramp's turnarounds do: `TURNAROUND_DEPART_SHARE` depart again under a turnaround callsign,
+      the rest towed.
+    - Only at gates the type can leave (`canDepartFrom`), one per gate, leaving gates free for
+      arrivals as the occupancy implies.
+    - Plug-in: the ramp's turnarounds (`src/sim/ramp.ts`, "Turnarounds"; `sim.ts` spawning) and
+      the session (`src/web/game/session.ts`); a sim option, off by default, so sim tests and the
+      soak are unchanged.
+  - Depends on: 3A.3
+  - Acceptance:
+    - A test at KJFK, moderate: gates occupied at start within ±15% of the expected occupancy; no
+      two aircraft at one gate; each at a gate its type can leave.
+    - A seeded session test: departures checking in over the first 60 min are within ±25% of the
+      level's 20.5 an hour (today: about 4.5 an hour for the first ~45 min).
+    - The soak's state hashes are unchanged (it doesn't warm-start), and the soak is 10 of 10.
+  - Context: Q, 2026-12-06. At moderate, KJFK's departure streams carry about 4.5 an hour and
+    turnarounds the rest, but those start about 45 min in and reach full rate only after 1–2 h
+    (narrowbodies 35–60 min at the gate, widebodies 75–120). Front-loading the streams instead
+    was rejected: new departures spawn at gates, so they'd fill the gates the first hour's
+    arrivals need, and the rate would step down at the switch.
+
 - [ ] **3A.9 — Playtest A**
   - Scope: Q plays KJFK from the setup screen to the end report, 20+ minutes at busy, using the
     mouse, typing and voice.
-  - Depends on: 3A.1–3A.8
+  - Depends on: 3A.1–3A.8, 3A.10
   - Acceptance: Q's verdict on each 3A task, recorded in STATUS. New notes become tasks (new ids)
     or `BACKLOG.md` entries.
 
@@ -394,4 +421,5 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
 - 3A.1 → 3A.2 (mouse) is independent of the rest of 3A; doing it first speeds up every playtest.
 - 3A.5, 3A.6, 3A.7 and 3A.8 are independent of each other and of 3A.3 → 3A.4. They all touch
   `ui.ts` and `index.html`: merge-conflict risk only.
+- 3A.10 (warm start) needs only 3A.3: beside 3A.4–3A.8, before 3A.9.
 - 3B.3 and 3B.4 can run beside 3B.1 → 3B.2.

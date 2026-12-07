@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-06 (3A.3 done; 3A.4 next)_
+_Last updated: 2026-12-06 (3A.3 done; 3A.10 added; 3A.4 next)_
 
 ## Snapshot
 
-3 of 26 tasks done: 3A.1, 3A.2, 3A.3.
+3 of 27 tasks done: 3A.1, 3A.2, 3A.3. (27 since 3A.10 was added, below.)
 - 3A.3 is done: a configuration's peak traffic is airport data (KJFK's 31s: 15 and 25 arrivals,
   41 departures an hour); a level is ¼, ½, ¾ or all of it, and the game plays at moderate until
   3A.4. A level means the same traffic in the game as in the soak. The soak's traffic is
@@ -14,7 +14,7 @@ _Last updated: 2026-12-06 (3A.3 done; 3A.4 next)_
 
 ## Completed
 
-- [x] 3A.3 — Traffic levels in airport data — done 2026-12-06 (me, inline on main; uncommitted)
+- [x] 3A.3 — Traffic levels in airport data — done 2026-12-06 (me, inline on main, 0a2ab2e)
   — verified:
   - **The code:**
     - `RunwayConfiguration.peakTraffic` (`src/airport/types.ts`), read by the loader (a new
@@ -187,6 +187,13 @@ _Last updated: 2026-12-06 (3A.3 done; 3A.4 next)_
     come as turnarounds, about an hour after their arrivals land, so a session's first hour has
     fewer departures than later.
 
+- **Plan revision, 2026-12-06: 3A.10 added** (Q: "add 3A.10"). Warm start, gates seeded
+  mid-turnaround, so a session's departures run at its level's rate from the start (at moderate,
+  KJFK's streams alone are about 4.5 an hour until turnarounds come, 45 min to 2 h in). Before
+  playtest A: 3A.9 now depends on it. Front-loading the streams instead was rejected (they'd take
+  the gates the first hour's arrivals need, and step down at the switch).
+
 ## Next Up
 
-- **3A.4 — Setup screen** (PLAN.md, Phase 3A). Depends on 3A.3, done.
+- **3A.4 — Setup screen** (PLAN.md, Phase 3A). Depends on 3A.3, done. 3A.10 (warm start) can go
+  any time before playtest A (3A.9).
