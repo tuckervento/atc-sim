@@ -15,9 +15,11 @@ import { addAircraft, createSim, drainEvents, stateHash, step, TICK_HZ, type Sim
 import { createBot } from '../../sim/test/bot.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
 import { runSession, type Handoff } from './run.ts';
-import { PEAK } from './traffic.ts';
+import { peakRates } from './traffic.ts';
 
 const KJFK = loadAirport(kjfkBase, kjfkOverrides);
+/** The 31s' peak, from KJFK's data (3A.3). */
+const PEAK = peakRates(KJFK);
 
 /** The bounds from handoff to what it scores for, minutes (Q, 2026-11-18: 30 to the gate, as the harness's clear-to-gate bound). */
 const TO_TAKEOFF_MIN = 30;

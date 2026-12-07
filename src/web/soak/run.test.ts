@@ -12,9 +12,11 @@ import { addAircraft, applyCommand, createSim, removeAircraft, step, TICK_HZ, ty
 import { parseTerse } from '../../sim/terse.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
 import { gridlockToZap, runSession } from './run.ts';
-import { PEAK } from './traffic.ts';
+import { peakRates } from './traffic.ts';
 
 const airport = loadAirport(kjfkBase, kjfkOverrides);
+/** The 31s' peak, from KJFK's data (3A.3). */
+const PEAK = peakRates(airport);
 
 describe('the soak runner (1.14)', () => {
   it('plays 5 minutes of KJFK at the peak, seed 1: no failure, traffic moving, the session running', () => {

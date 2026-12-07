@@ -7,10 +7,12 @@ import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { ty
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { createSim } from '../../sim/sim.ts';
-import { meanGateS, PEAK, scaledRates, soakTraffic } from './traffic.ts';
+import { meanGateS, peakRates, scaledRates, soakTraffic } from './traffic.ts';
 
 const airport = loadAirport(kjfkBase, kjfkOverrides);
 const sim0 = createSim(indexAirport(airport), { seed: 1 });
+/** The 31s' peak, from KJFK's data (3A.3; it was the constant PEAK). */
+const PEAK = peakRates(airport);
 
 describe('the soak traffic at KJFK (1.14)', () => {
   it('runs at the peak: 15 arrivals an hour to 31L, 25 to 31R, 41 departures an hour over the terminals, every arrival towed', () => {

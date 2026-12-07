@@ -2,7 +2,7 @@
 // reliable at): `npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10`.
 //
 // Each run is src/web/soak/run.ts's `runSession`, as `npm run test:soak` runs it: KJFK with the
-// bot's flows (KJFK_FLOWS), at the soak's PEAK (src/web/soak/traffic.ts) times the load, for
+// bot's flows (KJFK_FLOWS), at the 31s' peak from KJFK's data (src/web/soak/traffic.ts, peakRates) times the load, for
 // `--minutes` of sim time (default the soak's 180), stopping at its first failure. One child
 // process per run (this file with `--one`), `--jobs` at a time. Prints a line per run as it ends,
 // then a table; `--out <file>` also writes every run as a JSON line.
@@ -28,7 +28,7 @@ import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
 import type { Zap } from '../src/sim/test/harness.ts';
 import { runSession } from '../src/web/soak/run.ts';
-import { PEAK, scaledRates } from '../src/web/soak/traffic.ts';
+import { peakRates, scaledRates } from '../src/web/soak/traffic.ts';
 
 const SELF = fileURLToPath(import.meta.url);
 const DATA_DIR = new URL('../data/airports/', import.meta.url);
@@ -77,7 +77,7 @@ function sortOf(failure: string | null, cause: SessionEndCause | null): string {
 function runOne(load: number, seed: number, minutes: number, zap: boolean): Run {
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
   const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
-  const r = runSession({ airport, seed, minutes, rates: scaledRates(PEAK, load), flows: KJFK_FLOWS, zapStuck: zap });
+  const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), load), flows: KJFK_FLOWS, zapStuck: zap });
   const cause = r.session.state === 'ended' ? r.session.cause : null;
   const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
   const steady = r.minutes <= FILL_MIN ? null : (takeoffTicks.filter((t) => t >= FILL_MIN * 600).length / (r.minutes - FILL_MIN)) * 60;

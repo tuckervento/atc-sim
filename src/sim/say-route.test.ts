@@ -200,7 +200,8 @@ describe('sayRoute at KJFK', () => {
     console.info(`sayRoute on ${walked} random paths: said ${said}`);
     expect(said).toBeGreaterThan(0);
     expect(failures).toEqual([]);
-  });
+    // About 2 s alone, past 5 s with the whole suite running in parallel.
+  }, 60_000);
 });
 
 const TEST = indexAirport(loadAirport(testAirport));

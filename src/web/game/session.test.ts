@@ -47,7 +47,7 @@ describe('a session', () => {
 
   it('runs no traffic at an airport without live traffic (KLGA), and says so', () => {
     const session = createSession(loadAirport(klgaBase, klgaOverrides), { seed: 1 });
-    expect(startupLines(session).map((l) => l.text)).toEqual(['No live traffic at KLGA: the map only. Traffic runs at KJFK and TEST.']);
+    expect(startupLines(session).map((l) => l.text)).toEqual(['No live traffic at KLGA: the map only. Its data gives configuration 22-13 no peak traffic.']);
     run(session, 120);
     expect(drawnAircraft(session)).toEqual([]);
   });

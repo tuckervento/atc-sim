@@ -4,7 +4,7 @@
 
 import { edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
-import { applyCommand, canDepartFrom, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
+import { applyCommand, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation } from '../../voice/answer.ts';
 import type { Reply } from '../../voice/radio.ts';
@@ -15,7 +15,8 @@ import { destinationOf } from './destination.ts';
 import { formatSimTime, initialLog, logEvents, type LogContext, type LogLine, type LogState } from './event-log.ts';
 import { interpolateAircraft } from './interpolate.ts';
 import { sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
-import { TRAFFIC_RATES, trafficFor, type SkippedTerminal, type Traffic } from './traffic.ts';
+import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
+import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 
 /** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
 export const MAX_TICKS_PER_FRAME = 8;
@@ -33,6 +34,8 @@ export interface SessionOptions {
    * within FIRST_CALL_LIMIT_S sim seconds.
    */
   startAtFirstCall?: boolean;
+  /** The traffic level, a fraction of the configuration's peak in the data (3A.3). Default DEFAULT_LEVEL (moderate, Q). */
+  level?: TrafficLevel;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -59,7 +62,7 @@ export interface Session {
   readonly airport: Airport;
   readonly sim: Sim;
   readonly seed: number;
-  /** Whether the airport has live traffic (TRAFFIC_RATES), and the terminals left out of it. */
+  /** Whether the airport has live traffic (its configuration's peakTraffic), and the terminals left out of it. */
   readonly traffic: { live: boolean; skipped: SkippedTerminal[] };
   readonly counters: Counters;
   readonly radio: SessionRadio | null;
@@ -83,13 +86,15 @@ export interface Session {
 
 export function createSession(airport: Airport, options: SessionOptions): Session {
   const index = indexAirport(airport);
-  const rates = TRAFFIC_RATES[airport.id];
+  const peak = peakTrafficOf(airport);
   const terminals = new Map<string, string | null>();
   // The traffic flies only what can leave its terminal (the sim's canDepartFrom). The answer is about
   // the airport, so a sim with no traffic answers it, before the session's own sim exists.
   const empty = createSim(index, { seed: options.seed });
-  const traffic: Traffic = rates
-    ? trafficFor(airport, options.seed, rates, (terminal, type) => canDepartFrom(empty, terminal, type))
+  // A level means the same traffic as in the soak (Q, 3A.3): turnarounds count toward its
+  // departures, and arrivals go to terminals by gate share (traffic.ts, levelTraffic).
+  const traffic: Traffic = peak
+    ? levelTraffic(airport, options.seed, levelRates(peak, options.level ?? DEFAULT_LEVEL), empty, TURNAROUND_DEPART_SHARE)
     : {
         arrivals: [],
         departures: [],
@@ -127,7 +132,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     airport,
     sim,
     seed: options.seed,
-    traffic: { live: rates !== undefined, skipped: traffic.skipped },
+    traffic: { live: peak !== null, skipped: traffic.skipped },
     counters: options.counters ?? NO_COUNTERS,
     radio: options.radio ?? null,
     controls: { speed: 1, paused: false },
@@ -193,8 +198,8 @@ export function advance(session: Session, realDtS: number): LogLine[] {
 export function startupLines(session: Session): LogLine[] {
   const line = (text: string): LogLine => ({ tick: 0, time: formatSimTime(0), kind: 'info', callsign: null, text });
   if (!session.traffic.live) {
-    const live = Object.keys(TRAFFIC_RATES).sort().join(' and ');
-    return [line(`No live traffic at ${session.airport.id}: the map only. Traffic runs at ${live}.`)];
+    const config = session.airport.defaultConfiguration ?? session.airport.configurations[0]?.id ?? 'none';
+    return [line(`No live traffic at ${session.airport.id}: the map only. Its data gives configuration ${config} no peak traffic.`)];
   }
   return session.traffic.skipped.map((s) => line(`No traffic at ${s.terminal}: ${s.reason}`));
 }

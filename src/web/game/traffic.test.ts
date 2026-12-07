@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import klgaBase from '../../../data/airports/KLGA.json' with { type: 'json' };
+import klgaOverrides from '../../../data/airports/KLGA.overrides.json' with { type: 'json' };
+import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
-import { FLEETS, TRAFFIC_RATES, trafficFor } from './traffic.ts';
+import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
+import { createSim, type ArrivalStream, type DepartureStream } from '../../sim/sim.ts';
+import { soakTraffic } from '../soak/traffic.ts';
+import { FLEETS, levelRates, levelTraffic, peakTrafficOf, TRAFFIC_LEVELS, trafficFor } from './traffic.ts';
 
 const TEST = loadAirport(testAirport);
 const KJFK = loadAirport(kjfkBase, kjfkOverrides);
@@ -84,10 +90,6 @@ describe('trafficFor', () => {
     expect(new Set(starts).size).toBe(starts.length);
   });
 
-  it('has rates for the airports with live traffic, TEST and KJFK, and none for the others', () => {
-    expect(Object.keys(TRAFFIC_RATES).sort()).toEqual(['KJFK', 'TEST']);
-  });
-
   it('is deterministic from the seed: the same seed gives the same flights, another seed others', () => {
     const flights = (seed: number) => {
       const { arrivals, departures } = trafficFor(KJFK, seed, RATES, ANY);
@@ -97,5 +99,48 @@ describe('trafficFor', () => {
     const [one, two] = [flights(1), flights(2)];
     expect(one.filter((f, i) => f.callsign !== two[i]?.callsign).length).toBeGreaterThan(130);
     expect(one.filter((f, i) => f.type !== two[i]?.type).length).toBeGreaterThan(20);
+  });
+});
+
+describe('traffic levels (3A.3): a fraction of the configuration\'s peak, from the airport data', () => {
+  const sim0 = createSim(indexAirport(KJFK), { seed: 1 });
+  const sum = (xs: readonly { perHour: number }[]) => xs.reduce((n, s) => n + s.perHour, 0);
+
+  it('light, moderate, busy and peak are ¼, ½, ¾ and all of it (Q, 2026-12-06)', () => {
+    expect(TRAFFIC_LEVELS).toEqual({ light: 0.25, moderate: 0.5, busy: 0.75, peak: 1 });
+    expect(levelRates({ arrivalsPerHour: { '31L': 15, '31R': 25 }, departuresPerHour: 41 }, 'moderate')).toEqual({ arrivalsPerHour: { '31L': 7.5, '31R': 12.5 }, departuresPerHour: 20.5 });
+  });
+
+  it("reads the default configuration's peak from the data: KJFK's 31s and TEST's west have one, KLGA none", () => {
+    expect(peakTrafficOf(KJFK)).toEqual({ arrivalsPerHour: { '31L': 15, '31R': 25 }, departuresPerHour: 41 });
+    expect(peakTrafficOf(TEST)).toEqual({ arrivalsPerHour: { '27': 8, '36': 8 }, departuresPerHour: 24 });
+    expect(peakTrafficOf(loadAirport(klgaBase, klgaOverrides))).toBeNull();
+  });
+
+  it('at peak with 80% turnarounds: arrivals 15 and 25 an hour, and departure streams make up the rest of 41 (9 an hour), by gate share as the soak does', () => {
+    const peak = peakTrafficOf(KJFK);
+    if (!peak) throw new Error('no peak');
+    const t = levelTraffic(KJFK, 1, peak, sim0, TURNAROUND_DEPART_SHARE);
+    expect(t.arrivals.map((s) => [s.runwayEnd, s.perHour])).toEqual([['31L', 15], ['31R', 25]]);
+    expect(sum(t.departures)).toBeCloseTo(41 - 0.8 * 40, 9);
+    expect(t.terminals.map((x) => x.share)).toEqual(soakTraffic(KJFK, 1, peak, sim0).terminals.map((x) => x.share));
+  });
+
+  it('at moderate: half the arrivals, and 4.5 departures an hour from the streams (20.5 less 80% of 20)', () => {
+    const peak = peakTrafficOf(KJFK);
+    if (!peak) throw new Error('no peak');
+    const t = levelTraffic(KJFK, 1, levelRates(peak, 'moderate'), sim0, TURNAROUND_DEPART_SHARE);
+    expect(t.arrivals.map((s) => s.perHour)).toEqual([7.5, 12.5]);
+    expect(sum(t.departures)).toBeCloseTo(4.5, 9);
+  });
+
+  it('with no turnarounds (the soak) the streams carry all the departures, and the flights are the soak\'s', () => {
+    const peak = peakTrafficOf(KJFK);
+    if (!peak) throw new Error('no peak');
+    const t = levelTraffic(KJFK, 1, peak, sim0, 0);
+    const soak = soakTraffic(KJFK, 1, peak, sim0);
+    expect(sum(t.departures)).toBeCloseTo(41, 9);
+    const flights = (x: { arrivals: readonly ArrivalStream[]; departures: readonly DepartureStream[] }) => [...x.arrivals, ...x.departures].flatMap((s) => Array.from({ length: 50 }, (_, n) => s.flight(n)));
+    expect(flights(t)).toEqual(flights(soak));
   });
 });

@@ -94,6 +94,7 @@ export type IssueCode =
   | 'configuration-arrival-end-without-exits'
   | 'configuration-departure-end-without-line'
   | 'configuration-incomplete'
+  | 'configuration-peak-traffic-invalid'
   | 'tower-frequency-invalid'
   | 'outline-invalid';
 
@@ -879,6 +880,22 @@ class Validator {
         }
         if (use.roles.includes('departures') && end && !this.a.departureLines.some((l) => l.runwayEnd === use.end)) {
           this.warn('configuration-departure-end-without-line', `${uOwner} takes departures but no departure line is defined for ${use.end}`, [c.id]);
+        }
+      }
+      if (c.peakTraffic) {
+        const landing = c.runways.filter((u) => u.roles.includes('arrivals')).map((u) => u.end);
+        const given = Object.keys(c.peakTraffic.arrivalsPerHour);
+        const extra = given.filter((e) => !landing.includes(e));
+        const missing = landing.filter((e) => !given.includes(e));
+        const zero = Object.entries(c.peakTraffic.arrivalsPerHour).filter(([, n]) => !(n > 0)).map(([e]) => e);
+        const problems = [
+          ...(extra.length > 0 ? [`arrival rates for ${quoteList(extra)}, which don't land in it`] : []),
+          ...(missing.length > 0 ? [`no arrival rate for ${quoteList(missing)}`] : []),
+          ...(zero.length > 0 ? [`arrival rates of 0 for ${quoteList(zero)}`] : []),
+          ...(c.peakTraffic.departuresPerHour > 0 ? [] : ['a departure rate of 0']),
+        ];
+        if (problems.length > 0) {
+          this.error('configuration-peak-traffic-invalid', `${owner} peakTraffic: ${problems.join('; ')}`, [c.id]);
         }
       }
       const roles = new Set(c.runways.flatMap((u) => u.roles));

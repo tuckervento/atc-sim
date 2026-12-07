@@ -8,7 +8,7 @@ import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { soakTraffic, PEAK } from '../web/soak/traffic.ts';
+import { peakRates, soakTraffic } from '../web/soak/traffic.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { createBot } from './test/bot.ts';
@@ -17,6 +17,8 @@ import { KJFK_FLOWS } from './test/kjfk-flows.ts';
 
 const AIRPORT = loadAirport(kjfkBase, kjfkOverrides);
 const KJFK = indexAirport(AIRPORT);
+/** The 31s' peak, from KJFK's data (3A.3). */
+const PEAK = peakRates(AIRPORT);
 
 function say(sim: Sim, text: string): void {
   const parsed = parseTerse(text);

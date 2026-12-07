@@ -3,12 +3,6 @@
 import { loadAirport } from '../../airport/load.ts';
 import type { Airport } from '../../airport/types.ts';
 
-/**
- * The airports the app offers. To add one, put its files in data/airports/ and its id here;
- * nothing else changes.
- */
-export const AIRPORT_IDS: readonly string[] = ['TEST', 'KJFK', 'KLGA'];
-
 /** A lazy loader per JSON file, keyed by path, as `import.meta.glob` returns them. */
 export type AirportFiles = Record<string, () => Promise<unknown>>;
 
@@ -17,6 +11,20 @@ const DATA_DIR = '../../../data/airports/';
 // Vite resolves this at build time into one lazily fetched chunk per file, so only the chosen
 // airport is downloaded. Vitest supports it too.
 const FILES: AirportFiles = import.meta.glob('../../../data/airports/*.json', { import: 'default' });
+
+/**
+ * The airports in `files`: each `<id>.json` (not `<id>.overrides.json`), sorted. The data folder
+ * is the list (3A.3: an airport is a data file); to add one, add its files there.
+ */
+export function airportIdsOf(files: AirportFiles): string[] {
+  return Object.keys(files)
+    .filter((path) => path.startsWith(DATA_DIR) && path.endsWith('.json') && !path.endsWith('.overrides.json'))
+    .map((path) => path.slice(DATA_DIR.length, -'.json'.length))
+    .sort();
+}
+
+/** The airports the app offers: the files in data/airports. */
+export const AIRPORT_IDS: readonly string[] = airportIdsOf(FILES);
 
 /**
  * Loads `data/airports/<id>.json` plus `<id>.overrides.json` if there is one, merged by

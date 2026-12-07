@@ -4,23 +4,26 @@
 // of a stream is always the same flight.
 //
 // Generic over the airport data: runway ends from the default configuration, terminals and their
-// airlines from the data. Only the rates are per airport (TRAFFIC_RATES).
+// airlines from the data. The rates come from the configuration's peak in the data, at a level
+// (`levelTraffic`, below; 3A.3).
 //
 // - Airline: one of the terminal's airlines that FLEETS knows and that flies a type that can
 //   depart from it, at random (seeded). An arrival's terminal: one with traffic, at random.
 // - Type: one of that airline's FLEETS types that can depart from the terminal, at random.
 // - Callsign: the airline's ICAO code and a flight number 100–9999. Numbers are a seeded
-//   permutation of the flights of all streams together, so no two flights share one (for the
-//   first 9,900 flights of a session: about 280 hours at today's rates).
+//   permutation of the flights of all streams together, so no two flights share one (until the
+//   streams' and the turnarounds' numbers meet, below).
 // - A turned-around flight (an arrival the ramp parked, departing again; ramp.ts,
 //   "Turnarounds"): its inbound's airline and a number from the other end of the same
 //   permutation, counting down. So it shares a number with no stream's flight and no other
 //   turnaround until the two counts meet. A stream's flight n takes index n × streams + stream,
-//   so at KJFK (7 streams, the busiest at 6 an hour) the streams use up about 42 indices an hour
-//   and turnarounds about 10: they meet after about 190 hours.
+//   so at KJFK's peak (7 streams, the busiest 31R at 25 an hour) the streams use up about 175
+//   indices an hour and turnarounds about 32: they meet after about 48 hours.
 
-import type { Airport, Terminal } from '../../airport/types.ts';
-import type { AircraftTypeCode, ArrivalStream, DepartureStream } from '../../sim/sim.ts';
+import type { Airport, PeakTraffic, Terminal, TerminalId } from '../../airport/types.ts';
+import { isAircraftType } from '../../sim/aircraft-types.ts';
+import { departurePlanFor, TURNAROUND_NARROWBODY_S, TURNAROUND_WIDEBODY_S, WIDEBODY_SPAN_M } from '../../sim/ramp.ts';
+import { AIRCRAFT_TYPES, canDepartFrom, type AircraftTypeCode, type ArrivalStream, type DepartureStream, type Sim } from '../../sim/sim.ts';
 
 export interface TrafficRates {
   /** Arrivals an hour to each runway end that lands in the configuration. */
@@ -88,16 +91,6 @@ export const FLEETS: Readonly<Record<string, readonly AircraftTypeCode[]>> = {
   QTR: ['B77W', 'A359'],
   CPA: ['B77W', 'A359'],
   FIN: ['A333', 'A359'],
-};
-
-/**
- * The airports with live traffic, and its rates: modest for now, for typed commands (PLAN 1.13).
- * KJFK: 12 arrivals an hour on 31L and 31R together, and 3 departures an hour from each terminal
- * with traffic. An airport not listed shows the map with no traffic.
- */
-export const TRAFFIC_RATES: Readonly<Record<string, TrafficRates>> = {
-  KJFK: { arrivalsPerHourPerRunway: 6, departuresPerHourPerTerminal: 3 },
-  TEST: { arrivalsPerHourPerRunway: 4, departuresPerHourPerTerminal: 6 },
 };
 
 /** Flight numbers run FIRST_FLIGHT_NUMBER … FIRST_FLIGHT_NUMBER + NUMBERS - 1. */
@@ -216,4 +209,142 @@ function hash(a: number, b: number, c: number, d: number): number {
     h ^= h >>> 16;
   }
   return h >>> 0;
+}
+
+// ---- Traffic levels (Phase 3, 3A.3) ---------------------------------------------------------
+//
+// A configuration's peak is airport data (`peakTraffic`); a level is a fraction of it (Q,
+// 2026-12-06). A level means the same traffic in the game as in the soak:
+// - Departures an hour include turnarounds: of a level's departures, `turnaroundShare` × its
+//   arrivals come from parked arrivals departing again (ramp.ts, TURNAROUND_DEPART_SHARE in the
+//   game; 0 in the soak, which tows every arrival), and the departure streams make up the rest,
+//   the same from each terminal with traffic.
+// - Each arrival's terminal is weighted by what its gates can hold (Q's F1, 1.14): its usable
+//   gates over its mean time at the gate, so every terminal fills to the same share. Picked
+//   uniformly, T1 and T7 would need 141% and 107% of their gates at the peak. An arrival's airline
+//   and type are the ones a flight from that terminal would have; its number is its own stream's,
+//   so callsigns stay unique. (Moved from the soak's traffic, unchanged.)
+
+/** A level's fraction of the peak (Q, 2026-12-06). */
+export const TRAFFIC_LEVELS = { light: 0.25, moderate: 0.5, busy: 0.75, peak: 1 } as const;
+export type TrafficLevel = keyof typeof TRAFFIC_LEVELS;
+/** The game's level until the setup screen (3A.4) chooses one (Q). */
+export const DEFAULT_LEVEL: TrafficLevel = 'moderate';
+
+/** The configuration's peak traffic (its default one when none is given), or null: the airport has no live traffic. */
+export function peakTrafficOf(airport: Airport, configId: string | undefined = airport.defaultConfiguration ?? airport.configurations[0]?.id): PeakTraffic | null {
+  return airport.configurations.find((c) => c.id === configId)?.peakTraffic ?? null;
+}
+
+/** `rates` times `fraction`, every stream alike. */
+export function scaleRates(rates: PeakTraffic, fraction: number): PeakTraffic {
+  const arrivalsPerHour = Object.fromEntries(Object.entries(rates.arrivalsPerHour).map(([end, n]) => [end, n * fraction]));
+  return { arrivalsPerHour, departuresPerHour: rates.departuresPerHour * fraction };
+}
+
+/** The rates of `level`: its fraction of `peak`. */
+export function levelRates(peak: PeakTraffic, level: TrafficLevel): PeakTraffic {
+  return scaleRates(peak, TRAFFIC_LEVELS[level]);
+}
+
+export interface TerminalLoad {
+  terminal: TerminalId;
+  /** Its types, by share of its flights. */
+  mix: ReadonlyMap<AircraftTypeCode, number>;
+  /** Its gates that some type of its mix can use, and how many each type can. */
+  usableGates: number;
+  gatesByType: ReadonlyMap<AircraftTypeCode, number>;
+  /** Mean time at a gate over its mix, seconds. */
+  meanGateS: number;
+  /** Its share of the arrivals. */
+  share: number;
+}
+
+export interface LevelTraffic {
+  arrivals: ArrivalStream[];
+  departures: DepartureStream[];
+  skipped: SkippedTerminal[];
+  turnaroundCallsign: Traffic['turnaroundCallsign'];
+  terminals: TerminalLoad[];
+}
+
+/** How many of each terminal's flights are sampled for its type mix. */
+const MIX_SAMPLE = 2000;
+
+/** A type's mean time at the gate (the ramp's default turnaround), seconds. */
+export function meanGateS(type: AircraftTypeCode): number {
+  const [lo, hi] = AIRCRAFT_TYPES[type].wingspanM >= WIDEBODY_SPAN_M ? TURNAROUND_WIDEBODY_S : TURNAROUND_NARROWBODY_S;
+  return (lo + hi) / 2;
+}
+
+/**
+ * `airport`'s traffic for `seed` at `rates` (a level's, `levelRates`): arrival streams at their
+ * runway ends' rates, to terminals by gate share; departure streams carrying what turnarounds
+ * (`turnaroundShare` of arrivals) don't. `sim0`: a sim of the airport, for which gates each type can use.
+ */
+export function levelTraffic(airport: Airport, seed: number, rates: PeakTraffic, sim0: Sim, turnaroundShare: number): LevelTraffic {
+  const base = trafficFor(airport, seed, { arrivalsPerHourPerRunway: 0, departuresPerHourPerTerminal: 0 }, (terminal, type) => canDepartFrom(sim0, terminal, type));
+  const arrivalsPerHour = base.arrivals.reduce((sum, a) => sum + (rates.arrivalsPerHour[a.runwayEnd] ?? 0), 0);
+  const fromStreams = Math.max(0, rates.departuresPerHour - turnaroundShare * arrivalsPerHour);
+  const departures = base.departures.map((d) => ({ ...d, perHour: fromStreams / base.departures.length }));
+  const terminals = base.departures.map((d) => load(airport, sim0, d));
+  const total = terminals.reduce((sum, t) => sum + t.usableGates / t.meanGateS, 0);
+  for (const t of terminals) t.share = t.usableGates / t.meanGateS / total;
+  const arrivals = base.arrivals.map((a, i): ArrivalStream => {
+    const perHour = rates.arrivalsPerHour[a.runwayEnd];
+    if (perHour === undefined) throw new Error(`traffic: no arrival rate for ${a.runwayEnd}`);
+    return {
+      ...a,
+      perHour,
+      flight: (n) => {
+        const own = a.flight(n);
+        if (!own.airline) throw new Error(`traffic: arrival ${own.callsign} has no airline`);
+        const like = departures[pickShare(terminals, unit(seed, i, n))]?.flight(n);
+        if (!like?.airline) throw new Error(`traffic: no flight to model arrival ${own.callsign} on`);
+        return { callsign: `${like.airline}${own.callsign.slice(own.airline.length)}`, type: like.type, terminal: like.terminal, airline: like.airline };
+      },
+    };
+  });
+  return { arrivals, departures, skipped: base.skipped, turnaroundCallsign: base.turnaroundCallsign, terminals };
+}
+
+function load(airport: Airport, sim0: Sim, stream: DepartureStream): TerminalLoad {
+  const counts = new Map<AircraftTypeCode, number>();
+  let terminal: TerminalId | null = null;
+  for (let n = 0; n < MIX_SAMPLE; n++) {
+    const f = stream.flight(n);
+    terminal = f.terminal;
+    if (!isAircraftType(f.type)) throw new Error(`traffic: ${f.callsign} has an unknown type ${f.type}`);
+    counts.set(f.type, (counts.get(f.type) ?? 0) + 1);
+  }
+  if (terminal === null) throw new Error('traffic: an empty departure stream');
+  const mix = new Map<AircraftTypeCode, number>([...counts].map(([type, c]) => [type, c / MIX_SAMPLE]));
+  const gates = airport.gates.filter((g) => g.terminal === terminal);
+  const fits = (gate: string, type: AircraftTypeCode) => !('unable' in departurePlanFor(sim0, gate, type));
+  const gatesByType = new Map<AircraftTypeCode, number>([...mix.keys()].map((type) => [type, gates.filter((g) => fits(g.id, type)).length]));
+  const usableGates = gates.filter((g) => [...mix.keys()].some((type) => fits(g.id, type))).length;
+  const meanGate = [...mix].reduce((sum, [type, p]) => sum + p * meanGateS(type), 0);
+  return { terminal, mix, usableGates, gatesByType, meanGateS: meanGate, share: 0 };
+}
+
+/** The index of the terminal `u` (in [0, 1)) falls to, by share. */
+function pickShare(terminals: readonly TerminalLoad[], u: number): number {
+  let acc = 0;
+  for (let i = 0; i < terminals.length; i++) {
+    acc += terminals[i]?.share ?? 0;
+    if (u < acc) return i;
+  }
+  return terminals.length - 1;
+}
+
+/** A number in [0, 1) from three integers: a 32-bit mix (murmur3's finalizer), deterministic. */
+function unit(a: number, b: number, c: number): number {
+  let h = 0x2545f491;
+  for (const v of [a, b, c]) {
+    h = Math.imul(h ^ (v | 0), 0x85ebca6b);
+    h ^= h >>> 13;
+    h = Math.imul(h, 0xc2b2ae35);
+    h ^= h >>> 16;
+  }
+  return (h >>> 0) / 2 ** 32;
 }

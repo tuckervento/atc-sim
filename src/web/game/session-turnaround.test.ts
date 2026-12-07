@@ -6,7 +6,7 @@ import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
 import { createSession } from './session.ts';
-import { TRAFFIC_RATES, trafficFor } from './traffic.ts';
+import { trafficFor } from './traffic.ts';
 
 const KJFK = loadAirport(kjfkBase, kjfkOverrides);
 
@@ -18,7 +18,8 @@ describe("a session's turnarounds", () => {
     // An inbound the session spawned: its terminal is remembered at spawn.
     const inbound = session.sim.ramp.streams[0]?.flight(0);
     if (!inbound) throw new Error('no departure stream');
-    const traffic = trafficFor(KJFK, 1, TRAFFIC_RATES['KJFK'] ?? { arrivalsPerHourPerRunway: 0, departuresPerHourPerTerminal: 0 }, () => true);
+    // Turnaround numbers depend on the seed and the streams, not the rates.
+    const traffic = trafficFor(KJFK, 1, { arrivalsPerHourPerRunway: 0, departuresPerHourPerTerminal: 0 }, () => true);
     const named = turnaround.callsign(0, { callsign: inbound.callsign, type: 'A320', airline: inbound.airline ?? null, gate: 'g1009800796' });
     expect(named).toBe(traffic.turnaroundCallsign(0, { callsign: inbound.callsign, airline: inbound.airline ?? null }));
     expect(session.terminals.get(named)).toBe(inbound.terminal);

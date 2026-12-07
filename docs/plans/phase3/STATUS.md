@@ -1,20 +1,65 @@
 # STATUS
 
-_Last updated: 2026-12-06 (3A.2 done; 3A.3 next)_
+_Last updated: 2026-12-06 (3A.3 done; 3A.4 next)_
 
 ## Snapshot
 
-2 of 26 tasks done: 3A.1, 3A.2.
-- 3A.2 is done: with an aircraft selected, clicks along taxiways draw its route; Option-click
-  marks a hold-short or a crossing; Enter or right-click sends it as the clearance that follows
-  it exactly, through the console's path. H, C, M hold, continue and monitor. Checked in the
-  browser at KJFK (SAS812 to 31L, sent and handed off without typing).
-- `npm test` 971 of 971; typecheck exit 0.
-- Next: 3A.3, traffic levels in airport data.
+3 of 26 tasks done: 3A.1, 3A.2, 3A.3.
+- 3A.3 is done: a configuration's peak traffic is airport data (KJFK's 31s: 15 and 25 arrivals,
+  41 departures an hour); a level is ¼, ½, ¾ or all of it, and the game plays at moderate until
+  3A.4. A level means the same traffic in the game as in the soak. The soak's traffic is
+  unchanged (state hashes identical); the Phase 1 manual test is re-derived for the new traffic.
+- `npm test` 975 of 975; typecheck exit 0; the soak 10 of 10.
+- Next: 3A.4, the setup screen.
 
 ## Completed
 
-- [x] 3A.2 — Draw routes with the mouse — done 2026-12-06 (me, inline on main; uncommitted) —
+- [x] 3A.3 — Traffic levels in airport data — done 2026-12-06 (me, inline on main; uncommitted)
+  — verified:
+  - **The code:**
+    - `RunwayConfiguration.peakTraffic` (`src/airport/types.ts`), read by the loader (a new
+      `numRecord` field reader in `load.ts`) and checked by the validator
+      (`configuration-peak-traffic-invalid`: a rate for each arrival end and no other, all > 0).
+    - Data: KJFK's 31s `{31L: 15, 31R: 25}`, 41 departures (the soak's old `PEAK`; cited in
+      `docs/airports/KJFK-notes.md`); TEST's west `{27: 8, 36: 8}`, 24. KLGA none (map only).
+    - `src/web/game/traffic.ts`: `TRAFFIC_LEVELS` (¼ ½ ¾ 1), `DEFAULT_LEVEL` moderate,
+      `peakTrafficOf`, `levelRates`, and `levelTraffic`: the soak's traffic code moved here
+      unchanged, with departure streams at `max(0, departures − turnaroundShare × arrivals)`.
+      `TRAFFIC_RATES` is gone. The session plays `levelTraffic` at its level with
+      `TURNAROUND_DEPART_SHARE`; the soak is `levelTraffic` with 0.
+    - `src/web/soak/traffic.ts`: `PEAK` gone; `peakRates(airport)` reads the data. Its callers
+      (`soak.ts`, `tools/soak-sweep.ts`, and four tests) use it.
+    - `src/web/map/airports.ts`: `AIRPORT_IDS` is the base files in `data/airports/`
+      (`airportIdsOf`), sorted: KJFK, KLGA, TEST.
+    - Deleted `src/web/map/demo.ts` and its test (only its test imported it).
+  - **The soak's traffic is unchanged:** `stateHash` of `runSession` at KJFK, 10 min, before the
+    change and after: peak seed 1 `fcf83607`, peak seed 2 `03fd6b03`, 0.75 seed 3 (zapping)
+    `4af583cd`, all identical. And a test: `levelTraffic` with no turnarounds gives exactly
+    `soakTraffic`'s flights.
+  - **Tests** (each red first): validation 1; levels 5 (`traffic.test.ts`: the fractions; the
+    peak from data, KLGA none; peak with 80% turnarounds: arrivals 15/25, streams 9 an hour,
+    shares equal the soak's; moderate: 7.5/12.5, streams 4.5; no turnarounds equals the soak);
+    `airportIdsOf` 2.
+  - **Existing tests changed** (in the approved plan, or with Q's OK when they failed):
+    - `validate.test.ts`, the unknown-end case: its patch also sets a peak for 31L, so only the
+      unknown end is wrong (Q: "make the fixture change").
+    - `traffic.test.ts`: the `TRAFFIC_RATES` keys test removed (the data test covers it).
+    - `session-turnaround.test.ts`: `trafficFor` with zero rates (turnaround numbers don't depend
+      on rates). `session.test.ts`: KLGA's line is now "…Its data gives configuration 22-13 no
+      peak traffic."
+    - **The Phase 1 manual test** (`manual-test.test.ts` and `docs/phase1-manual-test.md`;
+      Q: "re-derive the manual test"): seed 5's departure is unchanged (WJA3571); its arrival
+      on 31R at D is now JBU7953 for T5 (was ANA7953 for T7; same number, same landing at
+      4:53). New route `taxi ramp T5 via W L:B R:DA L:A R:F`, still crossing 31R at W, in at F:
+      by A4, ramp's way to its gate is behind JBU6330 (a T5 departure the script leaves
+      waiting), and it never parked. Steps reordered by when their cues come; times 5:31 … 11:11.
+    - `say-route.test.ts`'s random-walk test: a `60_000` timeout (6.5 s under the full suite;
+      Q: "fix the timeout").
+  - **Checks:** typecheck exit 0; **`npm test` 975 of 975** (run alone); **`npm run test:soak`
+    10 of 10**, exit 0, 656 s; `grep -rn KJFK src/web --include=*.ts` outside tests and the soak:
+    two comments only.
+
+- [x] 3A.2 — Draw routes with the mouse — done 2026-12-06 (me, inline on main, 4d314d3) —
   verified:
   - **The code:**
     - `src/sim/sim.ts` `routeStartOf(sim, callsign)`: apply.ts's own `routeStartOf`, exported (no
@@ -83,6 +128,7 @@ _Last updated: 2026-12-06 (3A.2 done; 3A.3 next)_
 
 ## In Progress
 
+
 ## Blocked
 
 ## Deviations & Decisions
@@ -125,6 +171,22 @@ _Last updated: 2026-12-06 (3A.2 done; 3A.3 next)_
     hold-short at the node *before* the first node on that taxiway (route.ts:1210–1218). A typed
     `hs J` does the same; it predates Phase 3. A candidate task for Q.
 
+- **3A.3** (2026-12-06):
+  - **Q's picks** (this cycle's plan): levels light ¼, moderate ½, busy ¾, peak 1 of the data's
+    peak; the game at moderate until 3A.4; and a level means the same traffic in the game as in
+    the soak: the level's departures include the game's turnarounds (80% of arrivals), the
+    streams make up the rest, and arrivals go to terminals by gate share (1.14's F1). Before, the
+    game ran about 12 arrivals and 25 departures an hour at KJFK, terminals picked uniformly.
+  - **`trafficFor` kept as it was; the soak's code moved beside it as `levelTraffic`.** PLAN and
+    the approved plan said `trafficFor` itself would change. Keeping it as the base flight
+    generator left its tests untouched and made the soak identical by construction.
+  - **The airport list is the data folder** (the glob the app already loads airports by), not an
+    index file as PLAN said: the folder already is one. The list's order is now alphabetical
+    (KJFK, KLGA, TEST; was TEST, KJFK, KLGA): the legend's airport links follow it.
+  - **For playtest A:** at moderate, departure streams are about 4.5 an hour at KJFK; the rest
+    come as turnarounds, about an hour after their arrivals land, so a session's first hour has
+    fewer departures than later.
+
 ## Next Up
 
-- **3A.3 — Traffic levels in airport data** (PLAN.md, Phase 3A). Depends on nothing.
+- **3A.4 — Setup screen** (PLAN.md, Phase 3A). Depends on 3A.3, done.

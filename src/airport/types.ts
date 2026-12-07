@@ -380,6 +380,18 @@ export interface RunwayConfiguration {
   name: string;
   /** At most one entry per runway: a runway is used in one direction at a time. */
   runways: RunwayUse[];
+  /**
+   * The traffic this configuration carries at its peak (Phase 3, 3A.3): a session's traffic level
+   * is a fraction of it (light ¼, moderate ½, busy ¾, peak 1; Q). Omitted = no live traffic.
+   */
+  peakTraffic?: PeakTraffic;
+}
+
+export interface PeakTraffic {
+  /** Arrivals an hour to each runway end that lands in the configuration: one entry for each, no other. */
+  arrivalsPerHour: Record<RunwayEndDesignator, number>;
+  /** Departures an hour in all, turnarounds included. */
+  departuresPerHour: number;
 }
 
 export interface RunwayUse {

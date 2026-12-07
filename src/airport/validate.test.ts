@@ -146,7 +146,8 @@ describe('checks (one change to TEST each)', () => {
   it('rejects a configuration landing on an end with no exits, or on an unknown end', () => {
     const noExits = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'] }, { end: '36', roles: ['arrivals'], arrivalExits: [] }] }] } });
     expect(codes(noExits.errors)).toEqual(['configuration-arrival-end-without-exits']);
-    const unknown = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '31L', roles: ['arrivals', 'departures'] }] }] } });
+    // Its peak traffic follows the runways (3A.3), so only the unknown end is wrong.
+    const unknown = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '31L', roles: ['arrivals', 'departures'] }], peakTraffic: { arrivalsPerHour: { '31L': 8 }, departuresPerHour: 24 } }] } });
     expect(codes(unknown.errors)).toEqual(['unknown-reference']);
   });
 
@@ -156,6 +157,17 @@ describe('checks (one change to TEST each)', () => {
     expect(one.errors[0]?.message).toContain('sets arrivalPriority but doesn\'t take both arrivals and departures');
     const both = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'], arrivalPriority: true }, { end: '36', roles: ['arrivals'] }] }] } });
     expect(codes(both.errors)).toEqual([]);
+  });
+
+  it("checks a configuration's peak traffic (3A.3): a rate for each arrival end and no other, and every rate above 0", () => {
+    const peak = (arrivalsPerHour: Record<string, number>, departuresPerHour = 24) => check({ configurations: { patch: [{ id: 'west', peakTraffic: { arrivalsPerHour, departuresPerHour } }] } });
+    expect(codes(peak({ '27': 8, '36': 8 }).errors)).toEqual([]);
+    const other = peak({ '27': 8, '36': 8, '9': 4 });
+    expect(codes(other.errors)).toEqual(['configuration-peak-traffic-invalid']);
+    expect(other.errors[0]?.message).toContain('9');
+    expect(codes(peak({ '27': 8 }).errors)).toEqual(['configuration-peak-traffic-invalid']);
+    expect(codes(peak({ '27': 8, '36': 0 }).errors)).toEqual(['configuration-peak-traffic-invalid']);
+    expect(codes(peak({ '27': 8, '36': 8 }, 0).errors)).toEqual(['configuration-peak-traffic-invalid']);
   });
 
   it('rejects a default configuration that does not exist', () => {

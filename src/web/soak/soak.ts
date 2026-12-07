@@ -15,7 +15,7 @@ import { loadAirport } from '../../airport/load.ts';
 import { getUnauthorizedCrossings } from '../../sim/sim.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
 import { runSession, type RunResult } from './run.ts';
-import { PEAK, scaledRates } from './traffic.ts';
+import { peakRates, scaledRates } from './traffic.ts';
 
 export const SOAK_MINUTES = 180;
 /** The fraction of the peak 1.14 gates at (Q, 2026-11-21). */
@@ -79,7 +79,7 @@ export function simFaults(r: Pick<RunResult, 'failure' | 'minutes'> & { report: 
 /** Runs and checks one seed. */
 export function soak(seed: number): void {
   const airport = loadAirport(kjfkBase, kjfkOverrides);
-  const r = runSession({ airport, seed, minutes: SOAK_MINUTES, rates: scaledRates(PEAK, SOAK_LOAD), flows: KJFK_FLOWS, zapStuck: true });
+  const r = runSession({ airport, seed, minutes: SOAK_MINUTES, rates: scaledRates(peakRates(airport), SOAK_LOAD), flows: KJFK_FLOWS, zapStuck: true });
   console.info(soakLine(r));
   expect(simFaults(r), `seed ${seed}: sim faults`).toEqual([]);
 }

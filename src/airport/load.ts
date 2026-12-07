@@ -452,8 +452,12 @@ function decodeDepartureLineExit(f: Fields): DepartureLineExit {
 }
 
 function decodeConfiguration(f: Fields): RunwayConfiguration {
-  f.checkKeys(['id', 'name', 'runways']);
-  return { id: f.str('id'), name: f.str('name'), runways: f.list('runways', decodeRunwayUse) };
+  f.checkKeys(['id', 'name', 'runways', 'peakTraffic']);
+  const config: RunwayConfiguration = { id: f.str('id'), name: f.str('name'), runways: f.list('runways', decodeRunwayUse) };
+  const peak = f.optObject('peakTraffic', ['arrivalsPerHour', 'departuresPerHour']);
+  // Ranges are the validator's (a rate of 0 is an error there, with the configuration named).
+  if (peak) config.peakTraffic = { arrivalsPerHour: peak.numRecord('arrivalsPerHour', { min: 0 }), departuresPerHour: peak.num('departuresPerHour', { min: 0 }) };
+  return config;
 }
 
 function decodeRunwayUse(f: Fields): RunwayUse {
@@ -681,6 +685,21 @@ class Fields {
       return undefined;
     }
     return this.checkObj(key, v, allowed);
+  }
+
+  /** An object of numbers (each in `range`) under any keys: e.g. a rate per runway end. */
+  numRecord(key: string, range: NumRange = {}): Record<string, number> {
+    const v = this.raw[key];
+    if (v === undefined) {
+      this.missing(key, 'object of numbers');
+      return {};
+    }
+    if (!isObject(v)) {
+      this.issue(key, `expected an object, got ${describe(v)}`);
+      return {};
+    }
+    const fields = new Fields(v, `${this.path}.${key}`, this.issues);
+    return Object.fromEntries(Object.keys(v).map((k) => [k, fields.num(k, range)]));
   }
 
   optObject(key: string, allowed: readonly string[]): Fields | undefined {

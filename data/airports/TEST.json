@@ -268,6 +268,7 @@
     {
       "id": "west",
       "name": "West flow: land 27 and 36, depart 27",
+      "peakTraffic": { "arrivalsPerHour": { "27": 8, "36": 8 }, "departuresPerHour": 24 },
       "runways": [
         { "end": "27", "roles": ["arrivals", "departures"], "arrivalExits": ["x27C", "x27DN", "x27DS"] },
         { "end": "36", "roles": ["arrivals"], "arrivalExits": ["x36F"] }

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './airports.ts';
+import { AIRPORT_IDS, airportIdsOf, loadMapAirport, parseAirportParam } from './airports.ts';
+
+describe('airportIdsOf (3A.3): the airports are the files in data/airports, not a list in code', () => {
+  it('takes each base file, not the overrides, sorted', () => {
+    const none = () => Promise.resolve({});
+    const files = { '../../../data/airports/TEST.json': none, '../../../data/airports/KJFK.overrides.json': none, '../../../data/airports/KJFK.json': none, '../../../data/airports/KLGA.json': none };
+    expect(airportIdsOf(files)).toEqual(['KJFK', 'KLGA', 'TEST']);
+  });
+
+  it('finds exactly KJFK, KLGA and TEST in the repo today', () => {
+    expect(AIRPORT_IDS).toEqual(['KJFK', 'KLGA', 'TEST']);
+  });
+});
 
 describe('loadMapAirport', () => {
   it('loads every listed airport from data/airports', async () => {

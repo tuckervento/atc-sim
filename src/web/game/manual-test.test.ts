@@ -16,23 +16,23 @@ import { advance, createSession, requestCrossing, submit, type Session } from '.
 /** The doc's URL: `?airport=KJFK&seed=5`. */
 const SEED = 5;
 const DEP = 'WJA3571';
-const ARR = 'ANA7953';
+const ARR = 'JBU7953';
 
 /**
  * The doc's steps, in the order their cue appears in the log: the line Q waits for, and what Q
  * then does (a typed command, or 'T': click the aircraft on the map and press T).
  */
 const STEPS: { cue: RegExp; action: string }[] = [
-  { cue: /^ANA7953 clear of 31R at D$/, action: 'ANA7953 taxi ramp T7 via W' },
+  { cue: /^JBU7953 clear of 31R at D$/, action: 'JBU7953 taxi ramp T5 via W L:B R:DA L:A R:F' },
   { cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
-  { cue: /^ANA7953 holding short of 31R at W$/, action: 'T' },
-  { cue: /^TWR: ANA7953 cross 31R at W approved$/, action: 'ANA7953 cross 31R' },
+  { cue: /^JBU7953 holding short of 31R at W$/, action: 'T' },
+  { cue: /^TWR: JBU7953 cross 31R at W approved$/, action: 'JBU7953 cross 31R' },
   { cue: /^WJA3571 holding short of 4L at G$/, action: 'T' },
   { cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
-  { cue: /^ANA7953 at the T7 ramp entrance W$/, action: 'ANA7953 monitor ramp' },
-  { cue: /^ANA7953 arrived at T7 gate \S+$/, action: '' },
   { cue: /^WJA3571 holding short of 31L at Z$/, action: 'WJA3571 monitor tower' },
+  { cue: /^JBU7953 at the T5 ramp entrance F$/, action: 'JBU7953 monitor ramp' },
   { cue: /^WJA3571 took off 31L$/, action: '' },
+  { cue: /^JBU7953 arrived at T5 gate \S+$/, action: '' },
 ];
 
 /** Plays the doc at 4× in 0.2 s frames (8 ticks each), as the app would. The log, and when each step's cue came. */
@@ -68,23 +68,23 @@ function play(): { session: Session; log: LogLine[]; cues: string[] } {
 }
 
 describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () => {
-  it('KJFK seed 5: WJA3571 from T4 to takeoff on 31L and ANA7953 from 31R to its T7 gate, each crossing a runway with tower’s approval; the counters show 1 and 1', () => {
+  it('KJFK seed 5: WJA3571 from T4 to takeoff on 31L and JBU7953 from 31R to its T5 gate, each crossing a runway with tower’s approval; the counters show 1 and 1', () => {
     const { session, log, cues } = play();
     // Every step's cue came, in the doc's order, at about the doc's times.
     expect(cues.map((c) => c.replace(/^\S+ /, ''))).toEqual([
-      'ANA7953 clear of 31R at D',
+      'JBU7953 clear of 31R at D',
       'WJA3571 taxiing on G',
-      'ANA7953 holding short of 31R at W',
-      'TWR: ANA7953 cross 31R at W approved',
+      'JBU7953 holding short of 31R at W',
+      'TWR: JBU7953 cross 31R at W approved',
       'WJA3571 holding short of 4L at G',
       'TWR: WJA3571 cross 4L at G approved',
-      'ANA7953 at the T7 ramp entrance W',
-      expect.stringMatching(/^ANA7953 arrived at T7 gate /),
       'WJA3571 holding short of 31L at Z',
+      'JBU7953 at the T5 ramp entrance F',
       'WJA3571 took off 31L',
+      expect.stringMatching(/^JBU7953 arrived at T5 gate /),
     ]);
     // The doc's times, as "m:ss": each within a minute of what the doc says.
-    const doc = ['5:34', '6:17', '6:41', '6:44', '6:54', '6:57', '7:38', '8:34', '9:36', '10:58'];
+    const doc = ['5:31', '6:17', '6:40', '6:43', '6:54', '6:57', '9:36', '9:58', '10:58', '11:11'];
     const seconds = (t: string) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
     cues.forEach((c, i) => expect(Math.abs(seconds(c.split(' ')[0] ?? '') - seconds(doc[i] ?? '')), c).toBeLessThanOrEqual(60));
 
