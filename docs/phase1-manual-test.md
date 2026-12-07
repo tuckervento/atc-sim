@@ -3,7 +3,7 @@
 PLAN 1.13's acceptance: Q completes this in Chrome, **using only typed commands and the crossing key** (T then; R since 3A.8),
 and the counters show **1 departure and 1 arrival**. Q's result goes in STATUS.
 
-- **Takes:** the session opens at 4:12 on the sim clock (see "Before you start") and the test ends at about 11:15, so about 7 minutes of sim time; about 2–3 real minutes at 4×, plus pauses.
+- **Takes:** the session opens at 3:38 on the sim clock (see "Before you start") and the test ends at about 12:15, so about 8½ minutes of sim time; about 2–3 real minutes at 4×, plus pauses.
 - **Its scripted twin:** `src/web/game/manual-test.test.ts` does exactly the steps below, on the
   same seed, through the same session calls the app makes (Enter in the console, R on a selected
   aircraft), reacting only to the log lines below. `npm test` runs it. If you change this doc,
@@ -14,15 +14,18 @@ and the counters show **1 departure and 1 arrival**. Q's result goes in STATUS.
 | Aircraft | | Route |
 |---|---|---|
 | **WJA3571**, WestJet 737-800, departure | T4 gate → pushback → checks in on **G** | `taxi 31L via G`, crossing **4L** at G, to the **31L** hold at Z, then tower |
-| **JBU7953**, JetBlue A321, arrival | lands **31R**, exits right onto **D** | `taxi ramp T5 via W L:B R:DA L:A R:F`, crossing **31R** at W back to the T5 side, in at entrance **F**, then ramp to its gate |
+| **JBU7953**, JetBlue A321, arrival | lands **31R**, exits onto **W**, heading away from the terminals | `taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F`: back round by C6 and C, crossing **31R** at W to the T5 side, in at entrance **F**, then ramp to its gate |
 
-**The other traffic: leave it alone.** The airport is busy. In the scripted run (moderate traffic,
-the game's default since Phase 3's 3A.3), six others called in by the time JBU7953 parked (SAS812,
-JBU6330, ANA9089, JBU5194, JAL1948, EIN7466). Other departures check in and other arrivals call clear of the runway; they wait
-where they called, out of these two aircraft's way, and their lines in the log can be ignored.
-Directing them too is fine, but it's not part of the test. (One matters: JBU6330, a T5
-departure, waits on T5's ramp lane by entrance D. That's why JBU7953 goes in at F: by the nearer
-entrance A4, ramp's way to its gate is behind JBU6330, and it would wait there.)
+**The other traffic: leave it alone.** The airport is busy, and since Phase 3's 3A.10 it starts
+busy: about 26 aircraft are already parked at gates at 0:00, partway through their turnarounds, so
+departures come from the start, and `… turned around …` and `… towed … to a hangar` lines appear.
+In the scripted run (moderate traffic, the game's default), six others called in by the time
+JBU7953 parked (JBU6330, SAS812, ANA9089, JBU5194, JAL1948, EIN7466). Other departures check in and
+other arrivals call clear of the runway; they wait where they called, out of these two aircraft's
+way, and their lines in the log can be ignored. Directing them too is fine, but it's not part of
+the test. (JBU6330, a T5 departure, checks in on D and waits there. JBU7953 goes in at F, as in the
+scripted run; 3A.3 found that by entrance A4 ramp's way to its gate was behind JBU6330. Not
+re-checked in 3A.10.)
 
 Both runway crossings need tower's approval first (the R key), then your `cross` instruction.
 4L/22R isn't in use on the 31s, so tower approves that one at once; 31R is landing traffic, so
@@ -34,11 +37,10 @@ tower may hold you (see "If tower holds the crossing").
 2. Open this in Chrome: **`http://localhost:5173/?airport=KJFK&seed=5`**. The seed must be 5: it
    picks the traffic.
 3. The session opens at the first call to ground, not at 0:00 (since P.8). At seed 5 that is
-   `SAS812 taxiing on NA`, a departure checking in, at **4:12** on the clock, and it's the last
-   line in the log. The side panel shows `KJFK · seed 5`, the clock at `4:12`, and the counters
-   at 0. (The rate shows `—` until the clock has run a moment.)
+   `JBU6330 taxiing on D`, a departure checking in, at **3:38** on the clock, and it's the last
+   line in the log. The status bar shows the clock at `3:38` and the counts at 0.
 4. Click **4×**. Use 4× while waiting; the steps below say when something needs you. (The 0:00
-   to 4:12 before the opening call is skipped: the sim has already run it.)
+   to 3:38 before the opening call is skipped: the sim has already run it.)
 
 **Keys and the console:**
 - The console is the text box at the bottom right. Type a command, press **Enter**. A typing
@@ -61,17 +63,17 @@ within a few seconds, and later if you pause. Each step starts with a line in th
 
 | # | ~Time | You see in the log | You do | Then you see |
 |---|---|---|---|---|
-| 1 | 4:12–5:30 | `SAS812 taxiing on NA` is already in the log (the session's opening call; ignore it). Nothing for these two yet. On the map: WJA3571 is already taxiing along the ramp lanes (it appeared at T4 gate B31 at 0:34, pushed back from 1:32 to 3:11 and has been taxiing since 3:41). JBU7953 appeared on final for 31R at 2:36 and lands at 4:53. | Click **4×**, and wait. | |
-| 2 | 5:31 | `JBU7953 clear of 31R at D` | Type `JBU7953 taxi ramp T5 via W L:B R:DA L:A R:F` | Your line echoed (`› JBU7953 taxi …`). JBU7953 taxis along D. |
-| 3 | 6:17 | `WJA3571 taxiing on G` | Type `WJA3571 taxi 31L via G` | WJA3571 taxis out along G. |
-| 4 | 6:40 | `JBU7953 holding short of 31R at W` | Click JBU7953 on the map (Esc first if the cursor is in the console), press **R** | `› JBU7953 request-crossing`, then about 3 s later `TWR: JBU7953 cross 31R at W approved` |
-| 5 | 6:43 | `TWR: JBU7953 cross 31R at W approved` | **Press P to pause**, type `JBU7953 cross 31R`, Enter, then **Esc, P** to resume. Do it within a minute of sim time (15 s of real time at 4×), or tower withdraws the approval. | JBU7953 crosses 31R at W. |
-| 6 | 6:54 | `WJA3571 holding short of 4L at G` | Click WJA3571, press **R** | `TWR: WJA3571 cross 4L at G approved` |
-| 7 | 6:57 | `TWR: WJA3571 cross 4L at G approved` | P, type `WJA3571 cross 4L`, Enter, then Esc, P | WJA3571 crosses 4L and taxis on toward 31L. |
-| 8 | 9:36 | `WJA3571 holding short of 31L at Z` | Type `WJA3571 monitor tower` | Tower lines it up on 31L and clears it. |
-| 9 | 9:58 | `JBU7953 at the T5 ramp entrance F` | Type `JBU7953 monitor ramp` | Ramp takes it a moment later and taxis it in. |
-| 10 | 10:58 | `WJA3571 took off 31L` | Nothing. | **Departures: 1.** |
-| 11 | 11:11 | `JBU7953 arrived at T5 gate 508` (the gate may differ) | Nothing. | **Arrivals: 1.** |
+| 1 | 3:38 | `JBU6330 taxiing on D` is already in the log (the session's opening call; ignore it). On the map: WJA3571 appeared at T4 gate A12 at 0:34, pushed back from 1:15 and is taxiing out along the ramp lanes. JBU7953 appeared on final for 31R at 2:36 and lands at 4:54. | Click **4×**, and wait. | |
+| 2 | 3:43 | `WJA3571 taxiing on G` | Type `WJA3571 taxi 31L via G` | Your line echoed (`› WJA3571 taxi …`). WJA3571 taxis out along G. |
+| 3 | 4:20 | `WJA3571 holding short of 4L at G` | Click WJA3571 on the map (Esc first if the cursor is in the console), press **R** | `› WJA3571 request-crossing`, then about 3 s later `TWR: WJA3571 cross 4L at G approved` |
+| 4 | 4:23 | `TWR: WJA3571 cross 4L at G approved` | **Press P to pause**, type `WJA3571 cross 4L`, Enter, then **Esc, P** to resume. Do it within a minute of sim time (15 s of real time at 4×), or tower withdraws the approval. | WJA3571 crosses 4L and taxis on toward 31L. |
+| 5 | 5:38 | `JBU7953 clear of 31R` | Type `JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F` | JBU7953 turns back by C6. |
+| 6 | 7:12 | `WJA3571 holding short of 31L at Z` | Type `WJA3571 monitor tower` | Tower lines it up on 31L and clears it. |
+| 7 | 7:34 | `JBU7953 holding short of 31R at W` | Click JBU7953, press **R** | `TWR: JBU7953 cross 31R at W approved` |
+| 8 | 7:38 | `TWR: JBU7953 cross 31R at W approved` | P, type `JBU7953 cross 31R`, Enter, then Esc, P | JBU7953 crosses 31R at W. |
+| 9 | 8:34 | `WJA3571 took off 31L` | Nothing. | **Departures: 1.** |
+| 10 | 10:42 | `JBU7953 at the T5 ramp entrance F` | Type `JBU7953 monitor ramp` | Ramp takes it a moment later and taxis it in. |
+| 11 | 12:14 | `JBU7953 arrived at T5 gate 504` (the gate may differ) | Nothing. | **Arrivals: 1.** |
 
 **Done:** the counters show Departures 1, Arrivals 1, Total 2. Note the clock, and anything that
 surprised you.
@@ -81,7 +83,7 @@ surprised you.
 - **If tower holds the crossing:** instead of "approved" you see `TWR: JBU7953 hold short of 31R,
   traffic on final; will call back` (or another reason). Don't cross. Wait at 4×: when it's clear,
   tower calls back, `TWR callback: JBU7953 cross 31R at W approved`. Then pause and type
-  `JBU7953 cross 31R` as in step 5.
+  `JBU7953 cross 31R` as in step 8.
 - **If tower cancels the approval** (`TWR: … crossing 31R cancelled: …`): it wasn't used in time,
   or landing traffic came. Don't cross; select the aircraft and press R again.
 - **If the pilot says unable:** the line is `JBU7953 unable (taxi): <why>`. Nothing changed: check
@@ -101,6 +103,10 @@ surprised you.
 
 ## For the record
 
+- Seed 5, scripted run (re-derived 2026-12-07 for Phase 3's 3A.10: warm start, best-fit gates, the
+  merge fix): departure scored at 8:34, arrival at 12:14; no unauthorized crossings; the session
+  still running. The same two flights; WJA3571 now checks in first (3:43, was 6:17), and JBU7953
+  leaves 31R onto W rather than D, so its route starts back round by C6 and C.
 - Seed 5, scripted run (re-derived 2026-12-06 for Phase 3's 3A.3, moderate traffic): departure
   scored at 10:58, arrival at 11:11; no unauthorized crossings; the session still running.
 - The arrival changed in 3A.3: arrivals now go to terminals by their gates, so seed 5's arrival on
@@ -109,7 +115,7 @@ surprised you.
 - Before 3A.3, in Chrome (2026-11-16, the agent, at 4× with slower reactions): the same steps with
   ANA7953 to T7 via W, each later by the agent's delays (ANA7953 at its gate 11:44, WJA3571 off
   15:02); the counters at 1, 1 and 2. End state: `docs/screenshots/kjfk-manual-test.png`.
-- The arrival's route crosses the runway it landed on: tower sends it off 31R onto D, on the far
-  side from the terminals, so it crosses back at W. (1.13, before 3A.3: in 12 seeds tried, no
+- The arrival's route crosses the runway it landed on: tower sends it off 31R on the far side
+  from the terminals (onto D before 3A.10, onto W since), so it crosses back at W. (1.13, before 3A.3: in 12 seeds tried, no
   arrival's direct route to its terminal crossed 31L or 4L/22R; every departure's route to 31L
   crosses 4L/22R.)

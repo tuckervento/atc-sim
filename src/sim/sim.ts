@@ -43,7 +43,7 @@ import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
 import { dropTow, towDecide, towMove } from './tow.ts';
-import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, type RampOptions } from './ramp.ts';
+import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, startWarmTurnaround, WARM_FULL_MISSES, warmStartAt, type RampOptions, type WarmStart } from './ramp.ts';
 import { checkRules, initialRulesState } from './rules.ts';
 import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts';
 import { dropMovement, initialReservations, updateReservations } from './reservations.ts';
@@ -67,7 +67,7 @@ export { canDepartFrom, entrancesFor, gatesFor, type EntranceView } from './ramp
 export { waitingOf, type Waiting, type WaitReason } from './waiting.ts';
 export { occupiedSegments, trackAhead } from './paths.ts';
 export type { DepartureHold } from './world.ts';
-export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions } from './ramp.ts';
+export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions, WarmStart, WarmStartFlight, WarmStartTerminal } from './ramp.ts';
 export type { ArrivalFlight, ArrivalStream, TowerOptions } from './tower.ts';
 export type { Advisories, AircraftStatus, Controller, CrossingClearance, Gridlock, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
 
@@ -97,7 +97,39 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     reservations: initialReservations(),
     tows: [],
   };
-  return { index, world, events: [], runwayAreas: areas, tower, ramp };
+  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp };
+  if (options.warmStart) warmStart(sim, options.warmStart);
+  return sim;
+}
+
+/**
+ * Parks the warm start's aircraft (ramp.ts, "Warm start"), at tick 0, each partway through its
+ * turnaround: per terminal, its candidates in order, each with no gate free passed over, until
+ * `count` are parked, or WARM_FULL_MISSES in a row find none (the terminal is full: a
+ * `warm-start-short` event says how many it parked).
+ */
+function warmStart(sim: Sim, warm: WarmStart): void {
+  let k = 0;
+  for (const { terminal, count, candidate } of warm.terminals) {
+    let parked = 0;
+    let misses = 0;
+    for (let m = 0; parked < count; m++) {
+      const flight = { ...candidate(m), terminal };
+      const at = warmStartAt(sim, flight);
+      if (at === null) {
+        misses += 1;
+        if (misses < WARM_FULL_MISSES) continue;
+        emit(sim, { type: 'warm-start-short', tick: sim.world.tick, callsign: null, terminal, wanted: count, parked });
+        break;
+      }
+      misses = 0;
+      const callsign = warm.callsign(k, flight);
+      k += 1;
+      addAircraft(sim, { callsign, type: flight.type, airline: flight.airline, role: 'arrival', at: { kind: 'gate', gate: at.gate } });
+      startWarmTurnaround(sim, callsign, at.turnaround);
+      parked += 1;
+    }
+  }
 }
 
 /** Where a new aircraft appears. */

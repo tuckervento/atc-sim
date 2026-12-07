@@ -112,7 +112,7 @@
 // the footprint turns a little between samples, which the margin is meant to cover: not
 // measured).
 
-import type { EdgeId, NodeId, Point } from '../airport/types.ts';
+import type { Airport, EdgeId, NodeId, Point } from '../airport/types.ts';
 import { footprintOf, polygonsOverlap, type FootprintShape } from './footprint.ts';
 import { buildTrack, type Track } from './track.ts';
 import { SPACING_M } from './traffic.ts';
@@ -239,7 +239,12 @@ interface Cache {
   pairs: Map<string, PairTable>;
 }
 
-const caches = new WeakMap<Sim, Cache>();
+/**
+ * By airport: a record's shapes and a pair's conflicts depend only on the airport's geometry and
+ * the record's key, so every sim of the airport shares them (3A.10: a warm-started session
+ * otherwise built them all again, cold, ~1 s a KJFK session).
+ */
+const caches = new WeakMap<Airport, Cache>();
 const keys = new WeakMap<MovementRecord, number>();
 
 /** Everything a record's segments depend on (its body, whether it stays, and its legs), as a number. */
@@ -260,10 +265,10 @@ function keyOf(sim: Sim, rec: MovementRecord): number {
 }
 
 function cacheOf(sim: Sim): Cache {
-  let cache = caches.get(sim);
+  let cache = caches.get(sim.index.airport);
   if (!cache) {
     cache = { ids: new Map(), tracks: new Map(), segments: new Map(), pairs: new Map() };
-    caches.set(sim, cache);
+    caches.set(sim.index.airport, cache);
   }
   return cache;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { addAircraft, drainEvents } from '../../sim/sim.ts';
+import { addAircraft, drainEvents, removeAircraft } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { terseStaticPrompt, staticPrompt } from '../../voice/prompt.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
@@ -261,6 +261,8 @@ describe('the player speaks', () => {
 
   it("logs a transmission with no reply (not on ground's frequency) as soon as it's applied, with the sim's answer and no readback", async () => {
     const v = setup();
+    // The test scripts T1's gates: the aircraft warm start parked there (3A.10) go first.
+    for (const r of v.session.sim.world.ramp.aircraft.filter((x) => x.phase === 'parked')) removeAircraft(v.session.sim, r.callsign);
     addAircraft(v.session.sim, { callsign: 'BAW2', type: 'A320', at: { kind: 'gate', gate: 'T1-1' } });
     drainEvents(v.session.sim);
     v.transmit(0, 1000);

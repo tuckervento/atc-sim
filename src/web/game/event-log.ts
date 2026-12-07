@@ -133,6 +133,9 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     case 'gridlock':
       if (!context.gridlockLine) throw new Error('the log has no gridlockLine to say what jammed');
       return { kind: 'info', text: context.gridlockLine(event.gridlock) };
+    case 'warm-start-short':
+      // Warm start (3A.10) couldn't park its steady-state number there: the terminal's gates were full.
+      return { kind: 'info', text: `${event.terminal} opens with its gates full: ${event.parked} aircraft parked of the ${event.wanted} its traffic would hold` };
     case 'turnaround':
       // The departure is the aircraft on the map now.
       return { kind: 'info', callsign: event.newCallsign, text: `${event.callsign} turned around at ${context.gateLabel(event.gate)}: departs as ${event.newCallsign}` };

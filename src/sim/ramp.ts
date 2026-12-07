@@ -146,11 +146,11 @@
 // - DEPARTURE_JITTER 0.15: a departure stream's spacing varies ±15%, as tower's arrival streams.
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../airport/graph.ts';
-import type { Edge, EdgeId, Gate, GateId, NodeId, Point, RampHandoff, RampHandoffId, TerminalId } from '../airport/types.ts';
+import type { Airport, Edge, EdgeId, Gate, GateId, NodeId, Point, RampHandoff, RampHandoffId, TerminalId } from '../airport/types.ts';
 import { AIRCRAFT_TYPES, isAircraftType, type AircraftTypeCode } from './aircraft-types.ts';
 import { DECEL_MPS2, KNOT_MPS, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S } from './movement.ts';
 import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type MovementSpec, type ParkedSpec } from './reservations.ts';
-import { createRng, nextFloat, nextInRange } from './rng.ts';
+import { createRng, nextFloat, nextInRange, type Rng } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { emit, type Aircraft, type RampAircraft, type RampState, type Sim } from './world.ts';
@@ -214,7 +214,36 @@ export interface RampOptions {
   departures?: DepartureStream[];
   /** Parked arrivals turn around or are towed (the header's "Turnarounds"). Default: on, with the defaults there. false: they stay parked for good. */
   turnaround?: TurnaroundOptions | false;
+  /** Aircraft parked at gates at tick 0, partway through their turnarounds (the header's "Warm start"). Default none. Needs turnarounds on. */
+  warmStart?: WarmStart;
 }
+
+/**
+ * Warm start (the header's "Warm start"): per terminal, how many to park and the flights to park,
+ * in order; one with no gate free is passed over for the next. `callsign` names the `k`th parked
+ * (0, 1, … over every terminal), once it has a gate.
+ */
+export interface WarmStart {
+  terminals: WarmStartTerminal[];
+  callsign: (k: number, flight: WarmStartFlight) => string;
+}
+
+export interface WarmStartTerminal {
+  terminal: TerminalId;
+  count: number;
+  /** The `m`th flight to try (0, 1, …), with no end: deterministic, the same m the same flight. */
+  candidate: (m: number) => { type: string; airline: string | null };
+}
+
+/** A warm-start flight to park: a candidate at its terminal. */
+export interface WarmStartFlight {
+  type: string;
+  airline: string | null;
+  terminal: TerminalId;
+}
+
+/** A terminal is taken as full when this many warm-start candidates in a row find no gate free there. */
+export const WARM_FULL_MISSES = 50;
 
 /** How parked arrivals turn around (the header's "Turnarounds"). Each field defaults as there. */
 export interface TurnaroundOptions {
@@ -303,7 +332,36 @@ export function rampSetup(index: AirportIndex, options: RampOptions): RampSetup 
   }
   const handoffNodes = new Set(index.airport.rampHandoffs.map((h) => h.node));
   const turnaround = turnaroundOf(options.turnaround);
-  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans: new Map(), arrivalWays: new Map(), streams, departureTracks: new Map(), waysIn: new WeakMap(), canDepart: new Map(), waysOutBlocked: new Map(), turnaround };
+  const { plans, arrivalWays, departureTracks, canDepart, waysOutBlocked } = geometryOf(index.airport);
+  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans, arrivalWays, streams, departureTracks, waysIn: new WeakMap(), canDepart, waysOutBlocked, turnaround };
+}
+
+/**
+ * The ramp's caches of pure geometry, by airport: pushback plans, their tracks, ways in, which
+ * types can depart from a terminal, which ways out a parked aircraft blocks, and gate sizes. Each
+ * depends only on the airport (its stands and lanes, found from it alone) and AIRCRAFT_TYPES,
+ * never on the options or the state, so every sim of the airport shares them (3A.10: a
+ * warm-started session otherwise worked them all out again, cold). Nothing may change what it
+ * gets from them (departureTracks' tracks are copied before use).
+ */
+interface RampGeometry {
+  plans: Map<string, DeparturePlan[] | { unable: string }>;
+  arrivalWays: Map<string, Way | null>;
+  departureTracks: Map<string, { plan: DeparturePlan; push: Track; out: Track }>;
+  canDepart: Map<string, boolean>;
+  waysOutBlocked: Map<string, boolean>;
+  gateSizes: Map<GateId, number>;
+}
+
+const GEOMETRY = new WeakMap<Airport, RampGeometry>();
+
+function geometryOf(airport: Airport): RampGeometry {
+  let geometry = GEOMETRY.get(airport);
+  if (!geometry) {
+    geometry = { plans: new Map(), arrivalWays: new Map(), departureTracks: new Map(), canDepart: new Map(), waysOutBlocked: new Map(), gateSizes: new Map() };
+    GEOMETRY.set(airport, geometry);
+  }
+  return geometry;
 }
 
 /** The turnaround settings, defaults filled in, or null for off. Throws for a span or share that makes no sense. */
@@ -369,15 +427,53 @@ export function rampSpawns(sim: Sim): (DepartureFlight & { gate: GateId })[] {
   return [];
 }
 
-/** Among `free`, those `airline` uses (the gate's airlines, else `terminalAirlines`), if any; one at random (seeded). */
-function pickGate(sim: Sim, free: Gate[], terminalAirlines: string[], airline: string | null): GateId | null {
+/**
+ * Among `free` that `passes`, those `airline` uses (the gate's airlines, else
+ * `terminalAirlines`), if any; of those, the smallest (gateSize: best fit, Q, 3A.10, so a
+ * narrowbody doesn't take a gate a widebody needs); one of those at random (seeded).
+ *
+ * `passes` is a costly test, asked lazily: only of the gates in the smallest size tier still in
+ * question, tier by tier, until one passes (3A.10: warm start's own-way-out test took ~1 s a
+ * session asked of every gate). The pick is the same as filtering `free` by it first.
+ */
+function pickGate(sim: Sim, free: Gate[], terminalAirlines: string[], airline: string | null, passes: (g: Gate) => boolean = () => true): GateId | null {
   const theirs = airline === null ? [] : free.filter((g) => (g.airlines ?? terminalAirlines).includes(airline));
-  const pool = theirs.length > 0 ? theirs : free;
+  const pool = smallestPassing(sim, theirs, passes) ?? smallestPassing(sim, free, passes) ?? [];
   if (pool.length <= 1) return pool[0]?.id ?? null;
   const pick = pool[Math.floor(nextFloat(sim.world.rng) * pool.length)];
   if (!pick) throw new Error('gate pick out of range');
   return pick.id;
 }
+
+/** The gates of the smallest size (gateSize) among `gates` with one that `passes`, in their order, each passing; null if none passes. */
+function smallestPassing(sim: Sim, gates: Gate[], passes: (g: Gate) => boolean): Gate[] | null {
+  const sizes = [...new Set(gates.map((g) => gateSize(sim, g.id)))].sort((a, b) => a - b);
+  for (const size of sizes) {
+    const tier = gates.filter((g) => gateSize(sim, g.id) === size && passes(g));
+    if (tier.length > 0) return tier;
+  }
+  return null;
+}
+
+/**
+ * A gate's size, for best fit: the wingspan of the widest type (of AIRCRAFT_TYPES) it can take,
+ * its stand fitting and a pushback planned (departurePlansFor), meters; 0 for none. Airports grade
+ * stands by the code letter of the largest aircraft they take; this is that, by the sim's own
+ * test. Cached by airport (RampGeometry): the geometry never changes.
+ */
+function gateSize(sim: Sim, gateId: GateId): number {
+  const sizes = geometryOf(sim.index.airport).gateSizes;
+  const known = sizes.get(gateId);
+  if (known !== undefined) return known;
+  let size = 0;
+  for (const type of Object.keys(AIRCRAFT_TYPES)) {
+    if (!isAircraftType(type) || 'unable' in departurePlansFor(sim, gateId, type)) continue;
+    size = Math.max(size, AIRCRAFT_TYPES[type].wingspanM);
+  }
+  sizes.set(gateId, size);
+  return size;
+}
+
 
 function standOf(index: AirportIndex, gate: Gate): Stand | { unusable: string } {
   const handoffs = new Set(index.airport.rampHandoffs.map((h) => h.node));
@@ -1232,6 +1328,61 @@ function drawTurnaround(sim: Sim, ac: Aircraft): RampAircraft['turnaround'] {
   const atGateS = nextInRange(rng, lo, hi);
   const then = nextFloat(rng) < t.departShare ? 'depart' : 'tow';
   return { tick: sim.world.tick + Math.round(atGateS * TICK_HZ), then };
+}
+
+/**
+ * A warm-start aircraft's turnaround (the header's "Warm start"): what's left of its time at the
+ * gate, as in steady operation, and what it does then. Caught partway, an aircraft's whole time at
+ * the gate is length-biased (a long stay is more likely to be under way at a given moment): drawn
+ * with density ∝ T on [min, max]. Its time left is then uniform over that: r = v·T.
+ */
+export function warmTurnaroundDraw(rng: Rng, span: readonly [min: number, max: number], departShare: number): { remainingS: number; then: 'depart' | 'tow' } {
+  const [lo, hi] = span;
+  const totalS = Math.sqrt(lo * lo + nextFloat(rng) * (hi * hi - lo * lo));
+  const remainingS = nextFloat(rng) * totalS;
+  const then = nextFloat(rng) < departShare ? 'depart' : 'tow';
+  return { remainingS, then };
+}
+
+/**
+ * Where a warm-start flight parks, and its turnaround (the header's "Warm start"), for sim.ts to
+ * add it there (addAircraft, as an arrival) and then start the turnaround (startWarmTurnaround).
+ * Its turnaround is drawn first, from the turnarounds' generator, so the gate is chosen knowing
+ * whether it will push back. The gate: free, at its terminal, one the type can leave, its parked
+ * footprint clear, leaving every aircraft that will push back a way out (keepsWaysOut), and, if
+ * this one will, a way out of its own now (choosePlan); by pickGate (its airline's, best fit).
+ * The ramp's own tests for an arrival's gate (acceptableGates) but the way in: it's already
+ * there. null: no gate free for it. Throws if turnarounds are off, or for an unknown type or
+ * terminal.
+ */
+export function warmStartAt(sim: Sim, flight: WarmStartFlight): { gate: GateId; turnaround: { tick: number; then: 'depart' | 'tow' } } | null {
+  const t = sim.ramp.turnaround;
+  if (t === null) throw new Error(`warm start needs turnarounds (RampOptions.turnaround isn't false)`);
+  if (!isAircraftType(flight.type)) throw new Error(`warm start: unknown aircraft type "${flight.type}"`);
+  const type = flight.type;
+  const terminal = sim.index.airport.terminals.find((x) => x.id === flight.terminal);
+  if (!terminal) throw new Error(`warm start: no terminal ${flight.terminal}`);
+  const span = AIRCRAFT_TYPES[type].wingspanM >= WIDEBODY_SPAN_M ? t.widebodyS : t.narrowbodyS;
+  const { remainingS, then } = warmTurnaroundDraw(sim.world.ramp.turnarounds.rng, span, t.departShare);
+  const free = sim.index.airport.gates.filter(
+    (g) =>
+      g.terminal === terminal.id &&
+      gateOccupant(sim, g.id) === null &&
+      !('unable' in departurePlansFor(sim, g.id, type)) &&
+      parkedConflict(sim, parkedAt(sim, 'warm start', g.id, type)) === null &&
+      keepsWaysOut(sim, g.id, type),
+  );
+  // Its own way out, if it will push back: asked lazily (pickGate), it's the costly test.
+  const gate = pickGate(sim, free, terminal.airlines, flight.airline, (g) => then === 'tow' || choosePlan(sim, g.id, type) !== null);
+  if (gate === null) return null;
+  return { gate, turnaround: { tick: sim.world.tick + Math.round(remainingS * TICK_HZ), then } };
+}
+
+/** Starts a warm-start aircraft's turnaround (warmStartAt), just added parked at its gate. */
+export function startWarmTurnaround(sim: Sim, callsign: string, turnaround: { tick: number; then: 'depart' | 'tow' }): void {
+  const r = sim.world.ramp.aircraft.find((x) => x.callsign === callsign);
+  if (!r || r.phase !== 'parked') throw new Error(`${callsign}: not parked at a gate, so no warm-start turnaround`);
+  r.turnaround = turnaround;
 }
 
 /** A turnaround due now, for sim.ts to carry out (it adds and removes aircraft). */

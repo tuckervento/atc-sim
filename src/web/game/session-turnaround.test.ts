@@ -18,10 +18,14 @@ describe("a session's turnarounds", () => {
     // An inbound the session spawned: its terminal is remembered at spawn.
     const inbound = session.sim.ramp.streams[0]?.flight(0);
     if (!inbound) throw new Error('no departure stream');
-    // Turnaround numbers depend on the seed and the streams, not the rates.
+    // Turnaround numbers depend on the seed and the streams, not the rates. The aircraft warm
+    // start parked (3A.10) took the first numbers of the countdown, so the turnarounds count on
+    // after them.
     const traffic = trafficFor(KJFK, 1, { arrivalsPerHourPerRunway: 0, departuresPerHourPerTerminal: 0 }, () => true);
+    const parked = session.sim.world.ramp.aircraft.length;
+    expect(parked).toBeGreaterThan(0);
     const named = turnaround.callsign(0, { callsign: inbound.callsign, type: 'A320', airline: inbound.airline ?? null, gate: 'g1009800796' });
-    expect(named).toBe(traffic.turnaroundCallsign(0, { callsign: inbound.callsign, airline: inbound.airline ?? null }));
+    expect(named).toBe(traffic.turnaroundCallsign(parked, { callsign: inbound.callsign, airline: inbound.airline ?? null }));
     expect(session.terminals.get(named)).toBe(inbound.terminal);
   });
 });

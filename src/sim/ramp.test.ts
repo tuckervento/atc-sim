@@ -562,10 +562,11 @@ describe("gates an arrival can be given (gatesFor, the ramp's own test)", () => 
   });
 
   it("leaves out a gate whose way in an arrival taxiing in to its gate will shut once it parks: a B77W stopped at NC isn't given one, then have it taken back (1.14, soak seed 9, CPA6089 behind CPA5278 at g1011515853) (KJFK)", () => {
-    // Seed 2 gives the first B77W g1011515853 (checked below). Real sim throughout: both taxi from
-    // the foot of NC's stub on 'taxi ramp via NC, monitor ramp'; the second waits at NC while the
-    // first is still taxiing in.
-    const sim = createSim(KJFK, { seed: 2 });
+    // Seed 1 gives the first B77W g1011515853 (checked below): one of five T8 gates tied for best
+    // fit (3A.10), picked at random; seed 2 did under 1.14's random pick. Real sim throughout: both
+    // taxi from the foot of NC's stub on 'taxi ramp via NC, monitor ramp'; the second waits at NC
+    // while the first is still taxiing in.
+    const sim = createSim(KJFK, { seed: 1 });
     const toNC = (callsign: string): void => {
       addAircraft(sim, { callsign, type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n457816316', arrivedVia: null } });
       transmit(sim, `${callsign} taxi ramp via NC, monitor ramp`);

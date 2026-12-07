@@ -1,25 +1,111 @@
 # STATUS
 
-_Last updated: 2026-12-07 (3A.8 done; 3A.10 next)_
+_Last updated: 2026-12-07 (3A.10 done; 3A.9, playtest A, next)_
 
 ## Snapshot
 
-8 of 27 tasks done: 3A.1–3A.8 (3A.8 reworked: tugs work taxiways only).
-- 3A.8 is done: tugs. **A gridlock no longer ends the session, anywhere** (Q): it's logged once
-  per jam (`rules.gridlocks`, a `gridlock` event, an event-log line saying to press T), and the
-  report counts it. **T calls a tug** for the selected aircraft (terse `DAL4 tow`, a key action
-  like the crossing request); **R now requests a crossing** (Q). After 2 min the tug pulls the
-  aircraft back along the way it came until its nose is clear of the nearest junction behind it,
-  then leaves; it waits for instructions. Others give way to the tow's swept ground, as to a
-  pushback. Tows are a report row. **Tugs work taxiways only** (Q): an aircraft whose way back
-  is a ramp lane is refused, as tows onto ramp lanes met ramp's own movements in a probe.
-- `npm test` 1041 of 1041; typecheck exit 0; **`npm run test:soak` 10 of 10**.
-- Uncommitted (3A.7 is e43fbe2).
-- Next: 3A.10, warm start (the last task before playtest A, 3A.9).
+9 of 27 tasks done: 3A.1–3A.8 and 3A.10. **3A.10 is done**, grown by Q's picks during the task:
+- **Warm start:** a game session opens with its gates holding the level's steady-state traffic,
+  partway through turnarounds.
+- **Best-fit gate choice** everywhere.
+- **A merge fix in see-and-avoid:** a yielder stops clear of a turner's sweep; best-fit had
+  exposed the fault.
+- Shared geometry caches (speed only).
+
+**Checks:**
+- `npm test` 1068 of 1068; typecheck exit 0.
+- **`npm run test:soak` 10 of 10.** Zaps 17 against 3A.8's 12, not diagnosed; Q: take it into
+  playtest A.
+
+3A.8 is committed as 59cf36f; 3A.10 is committed (Q). Next: 3A.9, playtest A.
 
 ## Completed
 
-- [x] 3A.8 — Tugs — done 2026-12-07 (me, inline on main; uncommitted) — verified:
+- [x] 3A.10 — Warm start, best-fit gate choice, and the merge fix — done 2026-12-07 (me, inline
+  on main; committed). Q's picks in Deviations "3A.10". Verified:
+  - **Warm start** (`ramp.ts` `WarmStart`, `warmStartAt`, `warmTurnaroundDraw`,
+    `startWarmTurnaround`, `WARM_FULL_MISSES`; `sim.ts` `warmStart`; `world.ts`
+    `warm-start-short`; `traffic.ts` `warmStartTerminals`, `WARM_MAX_FILL`; `session.ts`;
+    `event-log.ts`; `lines.ts`):
+    - **What it does:**
+      - Per terminal, `min(round(λ·share·meanGateS/3600), ⌊usable gates × 0.5⌋)` are parked at
+        tick 0.
+      - Candidates come from the terminal's flights, length-biased by meanGateS. One with no gate
+        free is passed over; 50 misses in a row = full, and a log line says so.
+      - Each one's time left is drawn as in steady operation (T length-biased, then r = v·T).
+      - Their callsigns come first in the turnarounds' countdown.
+    - **Tests:**
+      - **`src/sim/warm-start.test.ts` 6:** the draw (20k: mean within 1% of E[T²]/2E[T]; the
+        unbiased mutant fails); parked at tick 0, each turns around or is towed when due; a
+        B77W at TEST's T1 passed over; full terminal says so; turnarounds off throws; empty =
+        no option.
+      - **`src/web/game/warm-start.test.ts` 8:**
+        - TEST parks 1 at every level.
+        - KJFK moderate seeds 1–3: 26 parked against 24.7 expected (±15%); distinct gates, each
+          one its type can leave.
+        - **Check-ins in the first 60 min: 24 / 19 / 20** (target 20.5 ± 25%; **5 with warm start
+          off**, the mutant).
+        - Every level × seeds 1–5 opens (light 12, moderate 26, busy 36, peak 50 parked; the
+          throw-on-miss mutant fails at T8).
+      - `event-log.test.ts` 1.
+  - **Best-fit** (`ramp.ts` `pickGate`, `gateSize`, `smallestPassing`): the airline's gates first,
+    then the smallest by the widest type a gate takes; ties at random; a costly test asked lazily.
+    `src/sim/ramp-gate-choice.test.ts`, 10 seeds (red first: 9 of 10 failed).
+  - **Shared geometry caches** (`ramp.ts` `RampGeometry`; `reservations.ts` cache by airport):
+    - 13 stateHashes identical before and after.
+    - Times alone (HEAD → before → now):
+      - session seeds 1–10: 3.9 → 27.4 → 4.9 s;
+      - second session: 0.4 → 2.7 → 0.2 s;
+      - tower-capacity: 22.9 → 26.0 → 21.0 s;
+      - ramp-safety T4: 50.9 → 57.0 → 40.2 s.
+  - **The merge fix** (`traffic.ts` `throughSweeps`, `straightOn`, `yieldPoint`, `inBox`;
+    `investigations/best-fit-gridlock.md`):
+    - **The fault:** best-fit raised KJFK peak gridlocks (30 min, no zapping) from 0 of 10 seeds
+      to 3 of 10. Each time a widebody turning through B/J or J/Z swept its tail or wing into the
+      aircraft yielding to it (confirmed with the sim's footprints).
+    - **The fix:** the yielder stops clear of the turner's sweep onto every way out (what a pilot
+      sees), and a waiter already inside it goes first (never against tower's movers).
+    - **Tests** `src/web/soak/merge-jams.test.ts` (seed 10 J/Z, seed 1 B/J; red first). Each half
+      of the fix, removed, fails exactly its own case.
+    - **Seeds 1–10 sweep: 0 of 10.** Check-ins 198 (HEAD 200).
+  - **Existing tests edited (each with Q's OK):**
+    - `strips.test.ts` and `transmit.test.ts` remove warm-parked aircraft before placing at T1-1;
+    - `session-turnaround.test.ts` expects the offset callsign;
+    - `ramp.test.ts` CPA5278: seed 2 → 1 (best-fit's tie-break);
+    - **the Phase 1 manual test re-derived** (`docs/phase1-manual-test.md` and its twin): the same
+      flights; opens 3:38 at `JBU6330 taxiing on D`; WJA3571 off 31L 8:34; JBU7953 lands onto W,
+      `taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F`, at T5 gate 504 at 12:14.
+  - **Checks:**
+    - typecheck exit 0; **`npm test` 1068 of 1068** (118 files, 107 s).
+    - **`npm run test:soak` 10 of 10**, exit 0, 676 s. Every seed ran 180 min; gridlocks 0,
+      collisions 0, jammed 0. Zaps by seed:
+
+      | Seed | Zaps | Now | 3A.8 |
+      |---|---|---|---|
+      | 1 | 0 | | 0 |
+      | 2 | 2 | WJA9864 unmoved; AFR1102 gridlock with JBU1588 | 1 |
+      | 3 | 2 | AFR5231 clear-of-runway to gate; AUA3284 unmoved | 1 |
+      | 4 | 2 | AIC649 unmoved; IBE3084 clear-of-runway to gate | 1 |
+      | 5 | 2 | EVA3083 unmoved; FIN3730 clear-of-runway to gate | 4 |
+      | 6 | 3 | THY4395 clear-of-runway; QTR6176, QTR1633 unmoved | 1 |
+      | 7 | 3 | BAW6442, JAL5952 unmoved; QTR1409 clear-of-runway | 1 |
+      | 8 | 0 | | 0 |
+      | 9 | 1 | ANA405 gridlock with LOT6413 | 3 |
+      | 10 | 0 | | 0 |
+
+      **17 against 12.** Not diagnosed: best-fit changed every seed's traffic. Q: into playtest
+      A.
+  - **In the browser** (dev, no voice server, nothing paid), KJFK seed 5:
+    - opened 3:38 at `JBU6330 taxiing on D`, after `2:49 JBU5032 turned around …`;
+    - the terminals already full of parked aircraft;
+    - three departures checked in by 3:43;
+    - `WJA3571 taxi 31L via G` accepted (the console form);
+    - console: only the voice-server error.
+  - **In the browser, TEST seed 1:** no full-terminal line.
+  - **Not tried in the browser:** the rest of the manual test (its twin passes); busy or peak by
+    hand.
+
+- [x] 3A.8 — Tugs — done 2026-12-07 (me, inline on main, 59cf36f) — verified:
   - **The code:**
     - **Gridlock logged, not ending** (`world.ts`, `rules.ts`): `SessionEndCause` is collision
       only. A jam that lasts `GRIDLOCK_S` is recorded once (`rules.gridlocks`, `Gridlock`; a jam
@@ -576,7 +662,38 @@ _Last updated: 2026-12-07 (3A.8 done; 3A.10 next)_
   - **Observed, not changed:** TEST's taxiway C between 9/27 and B is closed, so B/C isn't a
     junction for a tow (a scratch probe's "refusals" there were right).
 
+- **3A.10** (2026-12-07, in progress):
+  - **Q's picks:** 3A.8 committed first; **the game always warm-starts** (no switch), and the
+    Phase 1 manual test is re-derived warm; **option 1**: a warm flight with no gate free is passed
+    over for the next of its terminal's; **best-fit gate choice, everywhere, in 3A.10** (not a
+    later task: "we need to sort this before going even further"), sized by the widest type a gate
+    takes; **leave room for arrivals**: warm start fills at most half a terminal's usable gates.
+  - **The acceptance "the soak's state hashes are unchanged" no longer holds** (best-fit changes
+    the soak's traffic): replaced by soak 10 of 10 and a per-seed comparison with 3A.8's record.
+  - **The warm mix is length-biased** (widebodies more of what's parked than of what flies, about
+    70% at KJFK), and a terminal's parked mix tilts to narrowbodies once its widebody gates fill.
+  - **A full terminal is said, not silent:** `warm-start-short` and its log line. Where the plan
+    said throw.
+  - **Builder values for playtest A:** `WARM_MAX_FILL` 0.5, `WARM_FULL_MISSES` 50.
+  - **The merge fault, fixed in 3A.10** (Q, 2026-12-07: "Fix it in 3A.10"; **PLAN's non-goal
+    "changing junction yield anywhere other than 3D.1" is lifted for this fix only**). The
+    scoring-path gridlocks: a follower holds off a junction by its own half-span + `SPACING_M`,
+    so a widebody turning through a sharp junction sweeps into it and stops in the junction, and
+    the two lock. HEAD 0 of 10 seeds, best-fit 3 of 10 (KJFK peak, 30 min, no zapping). Evidence:
+    `investigations/best-fit-gridlock.md`.
+  - **Give-way to Phase 4** (Q): who goes first at a merge stays the pilots' courtesy; Q's note
+    that ground should issue give-way is in BACKLOG.md (Sim).
+  - **Leave room for arrivals** (Q): warm start fills at most half a terminal's usable gates
+    (`WARM_MAX_FILL` 0.5, mine), so TEST opens with 1 of T1's 3.
+  - **Speed:** the ramp's and the reservations' geometry caches are shared by every sim of an
+    airport (Q OK'd after measurement); a test's many sims and the soak are faster for it.
+  - **Soak zaps rose 12 → 17** (above), not diagnosed; **Q: take it into playtest A** (3A.9).
+  - **Ideas Q raised, not done:** simplifying ramp restrictions (the ways-out rules refused 4 of 6
+    free B77W gates at T8) for playability with realism.
+
 ## Next Up
 
-- **3A.10 — Warm start: gates seeded mid-turnaround** (PLAN.md, Phase 3A). Depends on 3A.3
-  (done). It's the last task before playtest A (3A.9), which depends on 3A.1–3A.8 and 3A.10.
+- **3A.9 — Playtest A** (PLAN.md, Phase 3A): Q plays KJFK from the setup screen to the end report,
+  20+ minutes at busy, mouse, typing and voice. Depends on 3A.1–3A.8 and 3A.10, all done.
+  **Carry in:** the soak's zaps rose 12 → 17 with 3A.10 (Q: look at it in playtest A);
+  `WARM_MAX_FILL` 0.5 and `WARM_FULL_MISSES` 50 for Q to judge.

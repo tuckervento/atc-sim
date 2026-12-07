@@ -61,6 +61,12 @@ describe('logEvents: what happened', () => {
     ]);
   });
 
+  it("warm start's full terminal (3A.10): how many it parked of how many, info", () => {
+    expect(lines({ tick: 0, type: 'warm-start-short', callsign: null, terminal: 'T1', wanted: 6, parked: 3 })).toEqual([
+      { tick: 0, time: '0:00', kind: 'info', callsign: null, text: 'T1 opens with its gates full: 3 aircraft parked of the 6 its traffic would hold' },
+    ]);
+  });
+
   it('a gridlock (3A.8): the line the context gives, info, about no one aircraft; a log without one throws', () => {
     const gridlock = { tick: 7240, aircraft: [], sinceTick: 6640, origin: 'player' as const };
     const withLine: LogContext = { ...CONTEXT, gridlockLine: (g) => `GRIDLOCK since ${g.sinceTick}` };

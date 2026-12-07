@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { addAircraft, crossingRequests, getAircraft, TICK_S, waitingOf } from '../../sim/sim.ts';
+import { addAircraft, crossingRequests, getAircraft, removeAircraft, TICK_S, waitingOf } from '../../sim/sim.ts';
 import { advance, createSession, submit, type Session } from './session.ts';
 import { stripsOf, type Strip } from './strips.ts';
 
@@ -41,6 +41,8 @@ describe('flight strips (3A.6): one per aircraft on ground frequency, Departures
     // AAL1 before UAL9 in the sim, so only its call puts it after UAL9.
     addAircraft(s.sim, { callsign: 'AAL1', type: 'A320', terminal: 'T2', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } });
     addAircraft(s.sim, { callsign: 'UAL9', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    // The test scripts T1's gates: the aircraft warm start parked there (3A.10) go first.
+    for (const r of s.sim.world.ramp.aircraft.filter((x) => x.phase === 'parked')) removeAircraft(s.sim, r.callsign);
     addAircraft(s.sim, { callsign: 'JBU5', type: 'A320', at: { kind: 'gate', gate: 'T1-1' } });
     const mine = ['DAL4', 'AAL1', 'UAL9', 'JBU5'];
     expect(callsigns(s, mine)).toEqual({ departures: ['DAL4'], arrivals: ['UAL9'] });

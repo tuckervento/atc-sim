@@ -4,7 +4,7 @@
 
 import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
-import { applyCommand, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent } from '../../sim/sim.ts';
+import { applyCommand, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
 import type { Command } from '../../sim/commands.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation } from '../../voice/answer.ts';
@@ -18,7 +18,7 @@ import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
-import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
+import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
 
@@ -114,17 +114,37 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
   const empty = createSim(index, { seed: options.seed });
   // A level means the same traffic as in the soak (Q, 3A.3): turnarounds count toward its
   // departures, and arrivals go to terminals by gate share (traffic.ts, levelTraffic).
-  const traffic: Traffic = peak
-    ? levelTraffic(airport, options.seed, levelRates(peak, options.level ?? DEFAULT_LEVEL), empty, TURNAROUND_DEPART_SHARE)
-    : {
-        arrivals: [],
-        departures: [],
-        skipped: [],
-        // No traffic, so no arrival to turn around.
-        turnaroundCallsign: (_, inbound) => {
-          throw new Error(`${inbound.callsign}: a turnaround at ${airport.id}, which has no traffic`);
-        },
-      };
+  const rates = peak ? levelRates(peak, options.level ?? DEFAULT_LEVEL) : null;
+  const level = rates ? levelTraffic(airport, options.seed, rates, empty, TURNAROUND_DEPART_SHARE) : null;
+  // Warm start (3A.10, Q): the gates already hold the level's steady-state traffic, partway
+  // through their turnarounds, so departures run at the level's rate from the start
+  // (traffic.ts, warmStartTerminals). The parked ones take the first numbers of the turnarounds'
+  // countdown, and the turnarounds count on after them.
+  let warmParked = 0;
+  const warmStart: WarmStart | undefined =
+    level && rates
+      ? {
+          terminals: warmStartTerminals(level, rates, options.seed),
+          callsign: (k, flight) => {
+            const callsign = level.turnaroundCallsign(k, { callsign: `warm start ${k}`, airline: flight.airline });
+            terminals.set(callsign, flight.terminal);
+            warmParked = k + 1;
+            return callsign;
+          },
+        }
+      : undefined;
+  const traffic: Traffic =
+    level
+      ? { ...level, turnaroundCallsign: (n, inbound) => level.turnaroundCallsign(n + warmParked, inbound) }
+      : {
+          arrivals: [],
+          departures: [],
+          skipped: [],
+          // No traffic, so no arrival to turn around.
+          turnaroundCallsign: (_, inbound) => {
+            throw new Error(`${inbound.callsign}: a turnaround at ${airport.id}, which has no traffic`);
+          },
+        };
   // Remember each flight's terminal as the sim asks for it.
   const remembered = <F extends { callsign: string; terminal?: string | null }>(flight: (n: number) => F) => (n: number) => {
     const f = flight(n);
@@ -135,6 +155,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     seed: options.seed,
     arrivals: traffic.arrivals.map((s) => ({ ...s, flight: remembered(s.flight) })),
     departures: traffic.departures.map((s) => ({ ...s, flight: remembered(s.flight) })),
+    ...(warmStart ? { warmStart } : {}),
     // A parked arrival that departs again (ramp.ts, "Turnarounds") gets its new flight number
     // from the traffic, and keeps its terminal.
     turnaround: {

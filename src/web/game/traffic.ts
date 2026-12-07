@@ -24,7 +24,7 @@ import { configurationIdOf } from '../../airport/graph.ts';
 import type { Airport, PeakTraffic, Terminal, TerminalId } from '../../airport/types.ts';
 import { isAircraftType } from '../../sim/aircraft-types.ts';
 import { departurePlanFor, TURNAROUND_NARROWBODY_S, TURNAROUND_WIDEBODY_S, WIDEBODY_SPAN_M } from '../../sim/ramp.ts';
-import { AIRCRAFT_TYPES, canDepartFrom, type AircraftTypeCode, type ArrivalStream, type DepartureStream, type Sim } from '../../sim/sim.ts';
+import { AIRCRAFT_TYPES, canDepartFrom, type AircraftTypeCode, type ArrivalStream, type DepartureStream, type Sim, type WarmStartTerminal } from '../../sim/sim.ts';
 
 export interface TrafficRates {
   /** Arrivals an hour to each runway end that lands in the configuration. */
@@ -349,3 +349,51 @@ function unit(a: number, b: number, c: number): number {
   }
   return (h >>> 0) / 2 ** 32;
 }
+
+// ---- Warm start (Phase 3, 3A.10) ------------------------------------------------------------
+//
+// A session opens as if its level's traffic had already been running (Q, 2026-12-06): each
+// terminal's gates hold about its steady-state number of aircraft, by Little's law its arrivals an
+// hour × its mean time at a gate (`TerminalLoad`), rounded. The sim parks them, passing over a
+// flight with no gate free for the next, and stops short at a full terminal, saying so (ramp.ts,
+// "Warm start"); it draws each one's time left. At most WARM_MAX_FILL of a terminal's usable gates are
+// filled, leaving the rest for arrivals (Q). A terminal's candidates are flights from its
+// departure stream (the same mix as its arrivals), each accepted with probability
+// meanGateS(type) / the longest: caught at a given moment, a long stay is the likelier, so the
+// widebodies are more of what's parked than of what flies. The session names the parked ones
+// from the turnarounds' countdown, ahead of the turnarounds (session.ts).
+
+/** Each terminal's warm start: how many to park, and its candidates (the sim's WarmStartTerminal). */
+export function warmStartTerminals(traffic: LevelTraffic, rates: PeakTraffic, seed: number): WarmStartTerminal[] {
+  const arrivalsPerHour = traffic.arrivals.reduce((sum, a) => sum + (rates.arrivalsPerHour[a.runwayEnd] ?? 0), 0);
+  return traffic.terminals.map((load, i): WarmStartTerminal => {
+    const stream = traffic.departures[i];
+    if (!stream) throw new Error(`traffic: no departure stream for ${load.terminal}`);
+    const longest = Math.max(...[...load.mix.keys()].map(meanGateS));
+    // The accepted flights so far, and the stream index the next try is at.
+    const accepted: { type: AircraftTypeCode; airline: string }[] = [];
+    let next = 0;
+    const candidate = (m: number) => {
+      while (accepted.length <= m) {
+        if (next >= (m + 1) * WARM_TRIES) throw new Error(`traffic: warm start at ${load.terminal} accepted ${accepted.length} flights in ${next} tries`);
+        const like = stream.flight(next);
+        const u = unit(seed, -1 - i, next);
+        next += 1;
+        if (!like.airline || !isAircraftType(like.type)) throw new Error(`traffic: ${like.callsign} has no airline or an unknown type`);
+        if (u < meanGateS(like.type) / longest) accepted.push({ type: like.type, airline: like.airline });
+      }
+      const flight = accepted[m];
+      if (!flight) throw new Error(`traffic: warm start candidate ${m} missing`);
+      return flight;
+    };
+    // Steady state, capped so arrivals find gates (Q, 3A.10): an airport whose traffic is more
+    // than its gates hold (TEST) would otherwise open with its terminals full.
+    const steady = Math.round((arrivalsPerHour * load.share * load.meanGateS) / 3600);
+    return { terminal: load.terminal, count: Math.min(steady, Math.floor(load.usableGates * WARM_MAX_FILL)), candidate };
+  });
+}
+
+/** Warm start fills at most this share of a terminal's usable gates, leaving the rest for arrivals (Q, 3A.10; the value is mine, for playtest A). */
+export const WARM_MAX_FILL = 0.5;
+/** Tries per accepted candidate before the sampling gives up: acceptance is at least the shortest stay over the longest (35–60 against 75–120 min: about 0.49). */
+const WARM_TRIES = 50;

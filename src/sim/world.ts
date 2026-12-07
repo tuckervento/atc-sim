@@ -669,6 +669,8 @@ export type SimEvent =
   | (AircraftEvent & { type: 'tow-started'; junction: string })
   /** Towed clear of `junction`; the tug has left, and it waits for instructions. */
   | (AircraftEvent & { type: 'tow-finished'; junction: string })
+  /** Warm start (ramp.ts) parked fewer than `wanted` at `terminal`: its gates were full at `parked`. At tick 0. */
+  | { tick: number; type: 'warm-start-short'; callsign: null; terminal: TerminalId; wanted: number; parked: number }
   /** A jam has lasted GRIDLOCK_S (rules.ts): logged once, and the session runs on (3A.8). */
   | { tick: number; type: 'gridlock'; callsign: null; gridlock: Gridlock }
   /** A transmission or request named a callsign that isn't in the sim. */

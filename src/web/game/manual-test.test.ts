@@ -24,15 +24,15 @@ const ARR = 'JBU7953';
  * then does (a typed command, or 'R': click the aircraft on the map and press R).
  */
 const STEPS: { cue: RegExp; action: string }[] = [
-  { cue: /^JBU7953 clear of 31R at D$/, action: 'JBU7953 taxi ramp T5 via W L:B R:DA L:A R:F' },
   { cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
-  { cue: /^JBU7953 holding short of 31R at W$/, action: 'R' },
-  { cue: /^TWR: JBU7953 cross 31R at W approved$/, action: 'JBU7953 cross 31R' },
   { cue: /^WJA3571 holding short of 4L at G$/, action: 'R' },
   { cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
+  { cue: /^JBU7953 clear of 31R$/, action: 'JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F' },
   { cue: /^WJA3571 holding short of 31L at Z$/, action: 'WJA3571 monitor tower' },
-  { cue: /^JBU7953 at the T5 ramp entrance F$/, action: 'JBU7953 monitor ramp' },
+  { cue: /^JBU7953 holding short of 31R at W$/, action: 'R' },
+  { cue: /^TWR: JBU7953 cross 31R at W approved$/, action: 'JBU7953 cross 31R' },
   { cue: /^WJA3571 took off 31L$/, action: '' },
+  { cue: /^JBU7953 at the T5 ramp entrance F$/, action: 'JBU7953 monitor ramp' },
   { cue: /^JBU7953 arrived at T5 gate \S+$/, action: '' },
 ];
 
@@ -73,19 +73,19 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
     const { session, log, cues } = play();
     // Every step's cue came, in the doc's order, at about the doc's times.
     expect(cues.map((c) => c.replace(/^\S+ /, ''))).toEqual([
-      'JBU7953 clear of 31R at D',
       'WJA3571 taxiing on G',
-      'JBU7953 holding short of 31R at W',
-      'TWR: JBU7953 cross 31R at W approved',
       'WJA3571 holding short of 4L at G',
       'TWR: WJA3571 cross 4L at G approved',
+      'JBU7953 clear of 31R',
       'WJA3571 holding short of 31L at Z',
-      'JBU7953 at the T5 ramp entrance F',
+      'JBU7953 holding short of 31R at W',
+      'TWR: JBU7953 cross 31R at W approved',
       'WJA3571 took off 31L',
+      'JBU7953 at the T5 ramp entrance F',
       expect.stringMatching(/^JBU7953 arrived at T5 gate /),
     ]);
     // The doc's times, as "m:ss": each within a minute of what the doc says.
-    const doc = ['5:31', '6:17', '6:40', '6:43', '6:54', '6:57', '9:36', '9:58', '10:58', '11:11'];
+    const doc = ['3:43', '4:20', '4:23', '5:38', '7:12', '7:34', '7:38', '8:34', '10:42', '12:14'];
     const seconds = (t: string) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
     cues.forEach((c, i) => expect(Math.abs(seconds(c.split(' ')[0] ?? '') - seconds(doc[i] ?? '')), c).toBeLessThanOrEqual(60));
 

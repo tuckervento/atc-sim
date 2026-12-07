@@ -362,6 +362,8 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'unauthorized-crossing':
     case 'session-ended':
     case 'gridlock':
+    // Warm start's full terminal (3A.10): the event log says it.
+    case 'warm-start-short':
     // The player's tug: no radio call (PRD §8.7); the event log shows it.
     case 'tow-called':
     case 'tow-refused':
