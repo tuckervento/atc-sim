@@ -55,3 +55,20 @@ describe('hitTest', () => {
     expect(hitTest([ac('DAL4', [0, 0], 0)], far, [400, 324], [])).toBeNull();
   });
 });
+
+describe('hitTest with accept (playtest: a click near a ramp entrance while drawing)', () => {
+  it('skips what accept refuses, so the click falls through to what is under it, or to nothing', () => {
+    // UAL9 (drawn last, on top) overlaps DAL4's footprint at (400, 305); its block sits at (460, 300).
+    const two = [ac('DAL4', [0, 0], 0), ac('UAL9', [0, -10], 0)];
+    const blocks = [
+      { x: 460, y: 270, widthPx: 50, heightPx: 28 },
+      { x: 460, y: 300, widthPx: 50, heightPx: 28 },
+    ];
+    const notUal = (callsign: string) => callsign !== 'UAL9';
+    expect(hitTest(two, VIEW, [400, 305], [], notUal)).toBe('DAL4');
+    expect(hitTest(two, VIEW, [470, 310], blocks, notUal)).toBeNull();
+    const footprintsOnly = (_: string, on: 'footprint' | 'block') => on === 'footprint';
+    expect(hitTest(two, VIEW, [470, 265], blocks, footprintsOnly)).toBeNull();
+    expect(hitTest(two, VIEW, [400, 320], blocks, footprintsOnly)).toBe('UAL9');
+  });
+});

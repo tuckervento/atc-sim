@@ -145,6 +145,10 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   root.replaceChildren(status.element, mapBox, legend(airport, () => map.fit()), panel.element, radioLog.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
     onPick: (callsign, clicked) => pick(callsign, clicked),
+    // While a route is drawn, only an aircraft on ground's frequency, by its body, takes a click:
+    // the playtest's clicks at a ramp entrance hit the ramp's aircraft waiting there, or their
+    // data blocks, which took the selection and dropped the route.
+    pickable: (callsign, on) => draft === null || (on === 'footprint' && session.sim.world.aircraft.some((a) => a.callsign === callsign && a.controller === 'ground')),
     onSecondary: () => {
       if (draft === null) return false;
       sendDraft();

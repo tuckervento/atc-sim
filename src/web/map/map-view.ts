@@ -45,6 +45,8 @@ export interface MapOptions {
    * `alt` if Shift / Option was held; `world`, the point clicked (3A.2) and `view`, to size snaps.
    */
   onPick?: (callsign: string | null, click: { shift: boolean; alt: boolean; world: Point; view: Viewport }) => void;
+  /** Whether a click on this aircraft's footprint or data block picks it, asked at the click; omitted, every one does (hit.ts `accept`). */
+  pickable?: (callsign: string, on: 'footprint' | 'block') => boolean;
   /**
    * A right-click on the map (3A.2: it sends a route being drawn). True if it was used, which
    * keeps the browser's menu away; false leaves the menu as it is.
@@ -139,7 +141,7 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
       const rect = canvas.getBoundingClientRect();
       const blocks = aircraftBlocks(ctx, aircraft, view).map((b) => b.box);
       const screen: [number, number] = [ev.clientX - rect.left, ev.clientY - rect.top];
-      options.onPick(hitTest(aircraft, view, screen, blocks), { shift: ev.shiftKey, alt: ev.altKey, world: screenToWorld(view, screen), view });
+      options.onPick(hitTest(aircraft, view, screen, blocks, options.pickable), { shift: ev.shiftKey, alt: ev.altKey, world: screenToWorld(view, screen), view });
     }
   };
   canvas.addEventListener('contextmenu', (ev) => {

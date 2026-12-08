@@ -12,16 +12,23 @@ export const HIT_PAD_PX = 4;
 
 /**
  * The aircraft at `point`: the last drawn (on top) whose footprint is under it, else the last
- * whose data block is (`blocks[i]` is `aircraft[i]`'s). null: none.
+ * whose data block is (`blocks[i]` is `aircraft[i]`'s). null: none. A hit `accept` refuses is
+ * passed over, as if that aircraft weren't there (while a route is drawn, main.ts takes only some).
  */
-export function hitTest(aircraft: readonly MapAircraft[], view: Viewport, point: ScreenPoint, blocks: readonly ScreenBox[]): string | null {
+export function hitTest(
+  aircraft: readonly MapAircraft[],
+  view: Viewport,
+  point: ScreenPoint,
+  blocks: readonly ScreenBox[],
+  accept: (callsign: string, on: 'footprint' | 'block') => boolean = () => true,
+): string | null {
   for (let i = aircraft.length - 1; i >= 0; i--) {
     const ac = aircraft[i];
-    if (ac && onFootprint(ac, view, point)) return ac.callsign;
+    if (ac && onFootprint(ac, view, point) && accept(ac.callsign, 'footprint')) return ac.callsign;
   }
   for (let i = aircraft.length - 1; i >= 0; i--) {
     const [ac, box] = [aircraft[i], blocks[i]];
-    if (ac && box && Math.abs(point[0] - box.x) * 2 <= box.widthPx && Math.abs(point[1] - box.y) * 2 <= box.heightPx) return ac.callsign;
+    if (ac && box && Math.abs(point[0] - box.x) * 2 <= box.widthPx && Math.abs(point[1] - box.y) * 2 <= box.heightPx && accept(ac.callsign, 'block')) return ac.callsign;
   }
   return null;
 }

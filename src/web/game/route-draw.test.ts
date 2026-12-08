@@ -35,6 +35,25 @@ describe('nearestNode', () => {
     expect(nearestNode(TEST, [x, y], 5)).toBeNull();
     expect(nearestNode(TEST, at('r1C'), 5)).toBe('r1C');
   });
+
+  it('snaps to a ramp entrance over a node a few metres from it, even a click nearer that node (playtest: KJFK KF)', () => {
+    const kjfk = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+    const kf = kjfk.airport.rampHandoffs.find((h) => h.name === 'KF');
+    const entrance = kf && kjfk.nodes.get(kf.node);
+    const beside = kjfk.nodes.get('n9317063253');
+    if (!kf || !entrance || !beside) throw new Error('KJFK: no entrance KF or its neighbour');
+    expect(Math.hypot(beside.x - entrance.x, beside.y - entrance.y)).toBeLessThan(8);
+    // Just past the neighbour, away from the entrance: the neighbour is nearer, the entrance meant.
+    const click: [number, number] = [beside.x + (beside.x - entrance.x) * 0.5, beside.y + (beside.y - entrance.y) * 0.5];
+    expect(nearestNode(kjfk, click, 60)).toBe(kf.node);
+  });
+
+  it('keeps the nearest node where no destination is close beside it (KJFK M: its neighbour is ~56 m away)', () => {
+    const kjfk = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+    const beside = kjfk.nodes.get('n45348597');
+    if (!beside) throw new Error('KJFK: no node n45348597');
+    expect(nearestNode(kjfk, [beside.x, beside.y], 60)).toBe('n45348597');
+  });
 });
 
 /** 3A.1's test path: a T1 departure out of ramp entrance 7, along A to 27's line (A9 to a9H). */

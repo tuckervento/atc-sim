@@ -11,19 +11,45 @@ import { sayRoute, type DrawnPath, type RouteMarks } from '../../sim/say-route.t
 import { toTerse } from '../../voice/answer.ts';
 
 /**
+ * A destination this close to the nearest node is the one meant, m. KJFK has a taxiway node 4–11 m
+ * from most ramp entrances, a pixel apart on the map, and a route must end on the entrance itself
+ * (say-route.ts): the playtest found ending there a coin flip. KLGA's nearest is 13 m (18).
+ */
+const DESTINATION_PULL_M = 15;
+
+/**
  * The node nearest `world` that an open taxiway meets, within `maxM` metres; null if none. Ramp
  * lanes are the simulated ramp's and runways are tower's, so a node only they meet isn't one to
- * draw a ground route to.
+ * draw a ground route to. A route destination (`isDestination`) within DESTINATION_PULL_M of that
+ * node is taken instead.
  */
 export function nearestNode(index: AirportIndex, world: Point, maxM: number): NodeId | null {
-  let best: { id: NodeId; d: number } | null = null;
+  const snappable = (id: NodeId) => edgesAt(index, id).some((e) => e.kind === 'taxiway' && e.closed === undefined);
+  let best: { id: NodeId; x: number; y: number; d: number } | null = null;
   for (const node of index.nodes.values()) {
     const d = Math.hypot(node.x - world[0], node.y - world[1]);
-    if (d > maxM || (best && d >= best.d)) continue;
-    if (!edgesAt(index, node.id).some((e) => e.kind === 'taxiway' && e.closed === undefined)) continue;
-    best = { id: node.id, d };
+    if (d > maxM || (best && d >= best.d) || !snappable(node.id)) continue;
+    best = { id: node.id, x: node.x, y: node.y, d };
   }
-  return best?.id ?? null;
+  if (best === null || isDestination(index, best.id)) return best?.id ?? null;
+  let pulled: { id: NodeId; d: number } | null = null;
+  for (const node of index.nodes.values()) {
+    const d = Math.hypot(node.x - best.x, node.y - best.y);
+    if (d > DESTINATION_PULL_M || (pulled && d >= pulled.d) || !isDestination(index, node.id) || !snappable(node.id)) continue;
+    pulled = { id: node.id, d };
+  }
+  return pulled?.id ?? best.id;
+}
+
+/** A node a drawn route can end at, as say-route.ts `destinationOf` reads it: a departure line's front hold, a ramp entrance, a holding-area or hangar spot. */
+function isDestination(index: AirportIndex, node: NodeId): boolean {
+  const airport = index.airport;
+  return (
+    airport.departureLines.some((line) => airport.holdShorts.find((h) => h.id === line.holdShort)?.node === node) ||
+    airport.rampHandoffs.some((h) => h.node === node) ||
+    airport.holdingAreas.some((a) => a.spots.includes(node)) ||
+    airport.hangars.some((h) => h.spots.includes(node))
+  );
 }
 
 /** A route being drawn for one aircraft: a path on the taxi graph from where it was, and its marks. */
