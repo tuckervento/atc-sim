@@ -78,3 +78,12 @@ describe('parseSetupParams (3A.4): the setup screen\'s choices from the URL', ()
     expect(parse(q)).toEqual({ ok: true, setup, skip: true });
   });
 });
+
+describe('setupSearch', () => {
+  it("keeps the URL's other parameters (dev switches), after the setup's own, so Start doesn't drop them (3D.1)", () => {
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high' } as const;
+    const q = setupSearch('TEST', setup, '?airport=TEST&radiofx=off&seed=3&interp=json');
+    expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&radiofx=off&interp=json');
+    expect(parseRadioFxParam(q)).toEqual({ ok: true, radioFx: 'off' });
+  });
+});

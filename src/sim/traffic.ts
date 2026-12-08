@@ -76,6 +76,16 @@
 //     mover's way on through the junction, not only if its nose is within the mover's half-span.
 //     It may have stopped there before the mover came (at its own reach, behind a queue), and it
 //     can't back out of the way. Not against tower's own movements: their exit guards stand.
+//   - Crossers obey (PLAN 3D.1; PRD §4.5, Q: "pilots obey crossing clearances without
+//     second-guessing", what lets a collision happen): an aircraft doesn't yield to tower's
+//     movers at a node with a runway edge. It goes through such a node only cleared across
+//     (without, it stops at the hold line, so the node isn't among its approaches) or already on
+//     the runway. Only this rule changes there: the rules for bodies (occupied node, in line,
+//     footprints) still stop it for an aircraft that's there, and taxiing traffic yields to
+//     tower's movers everywhere else (exit taxiways, line-up). Yielding there (before 3D.1) was
+//     narrow anyway: tower's movers are yielded to only within the lookahead (300 m, 4–7 s at
+//     rollout speed) and only on the ground (an airborne arrival is no one's traffic). Q
+//     dropped it, and 3D.1's dev switch with it (2026-12-08).
 // - The box kept clear (C3 seed 2): a stop for traffic never leaves the aircraft's wings over a
 //   junction it hasn't reached. A stop within its half-span plus SPACING_M short of one is
 //   pulled back to there (never behind its nose). Not for a movement the reservations hold
@@ -377,7 +387,10 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
       const own = approaches.find((x) => x.callsign === ac.callsign);
       // Not going through it (held short of it, or its stop is there): nothing to yield for.
       if (own === undefined) continue;
+      // Crossers obey (the header): at a runway's node, which it goes through only cleared across.
+      const obeys = edgesAt(index, node).some((e) => e.kind === 'runway');
       for (const other of approaches) {
+        if (obeys && other.tower) continue;
         if (other.callsign === ac.callsign || (other.waiting && !inBox(index, node, other, own))) continue;
         if (other.distanceM > lookaheadM || other.via === edges[j - 1] || other.via === edges[j]) continue;
         if (occupancy.reservedMoving.has(ac.callsign) && occupancy.reservedMoving.has(other.callsign)) continue;

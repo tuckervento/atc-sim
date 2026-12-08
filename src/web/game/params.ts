@@ -91,10 +91,15 @@ export function parseSetupParams(search: string, airport: Airport): SetupParamsR
   return { ok: true, setup: { seed: seed.seed, level: level as TrafficLevel, config, errors: errors as ErrorRate }, skip: (params.get('seed') ?? '') !== '' };
 }
 
-/** The URL query for `setup` at `airportId`: what Start writes, so a reload replays the session. */
-export function setupSearch(airportId: string, setup: Setup): string {
+/**
+ * The URL query for `setup` at `airportId`: what Start writes, so a reload replays the session.
+ * `previous`'s other parameters (the dev switches: interp, radiofx) follow, in their
+ * order, so Start doesn't drop them (3D.1).
+ */
+export function setupSearch(airportId: string, setup: Setup, previous = ''): string {
   const q = new URLSearchParams({ airport: airportId, seed: String(setup.seed), level: setup.level });
   if (setup.config !== undefined) q.set('config', setup.config);
   q.set('errors', setup.errors);
+  for (const [key, value] of new URLSearchParams(previous)) if (!q.has(key)) q.append(key, value);
   return `?${q.toString()}`;
 }

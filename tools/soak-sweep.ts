@@ -57,7 +57,7 @@ interface Run {
   /** Takeoffs an hour after the first FILL_MIN; null if the run was no longer than that. */
   steadyTakeoffsPerHour: number | null;
   maxCrossingWaitS: Record<string, number>;
-  bot: { opposingHolds: number; reroutes: number; holdingUses: number };
+  bot: { opposingHolds: number; reroutes: number; holdingUses: number; cancelledCrossings: number };
   wallS: number;
 }
 
@@ -99,7 +99,7 @@ function runOne(load: number, seed: number, minutes: number, zap: boolean): Run 
     goArounds: r.goArounds,
     steadyTakeoffsPerHour: steady,
     maxCrossingWaitS: Object.fromEntries(Object.entries(r.crossingWaitsS).map(([d, xs]) => [d, Math.max(...xs)])),
-    bot: { opposingHolds: r.bot.opposingHolds, reroutes: r.bot.reroutes, holdingUses: r.bot.holdingUses },
+    bot: { opposingHolds: r.bot.opposingHolds, reroutes: r.bot.reroutes, holdingUses: r.bot.holdingUses, cancelledCrossings: r.bot.cancelledCrossings },
     wallS: r.wallS,
   };
 }
@@ -108,7 +108,7 @@ function line(r: Run): string {
   const took = `took off 31L ${r.tookOffBy['31L'] ?? 0} / 31R ${r.tookOffBy['31R'] ?? 0}`;
   const steady = r.steadyTakeoffsPerHour === null ? '' : ` (${r.steadyTakeoffsPerHour.toFixed(1)}/h after ${FILL_MIN} min)`;
   const zaps = r.zapped ? `; zaps ${r.zaps.length}` : '';
-  const head = `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}; [${r.sort}] ${r.failure ?? 'no failure'}${zaps}; wall ${r.wallS.toFixed(0)} s`;
+  const head = `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}, crossings cancelled ${r.bot.cancelledCrossings}; [${r.sort}] ${r.failure ?? 'no failure'}${zaps}; wall ${r.wallS.toFixed(0)} s`;
   return [head, ...r.zaps.map(zapLine)].join('\n');
 }
 

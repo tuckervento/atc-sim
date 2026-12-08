@@ -76,7 +76,7 @@ describe('a mixed runway’s capacity (Q, 2026-11-15)', () => {
         expect(got.landings, `${name} seed ${seed}`).toBeGreaterThanOrEqual(14);
         expect(got.takeoffs, `${name} seed ${seed}`).toBeGreaterThanOrEqual(28);
       }
-    }, 60_000);
+    }, 120_000); // about 32 s alone; over 60 under the full parallel suite (3D.1, Q OK'd)
   }
 });
 
@@ -152,5 +152,5 @@ describe('the 31s at the FAA peak (1.14a)', () => {
       expect(got.landings, `seed ${seed}`).toBeGreaterThanOrEqual(39);
       expect((got.takeoffs['31L'] ?? 0) + (got.takeoffs['31R'] ?? 0), `seed ${seed}`).toBeGreaterThanOrEqual(41);
     }
-  }, 60_000);
+  }, 120_000); // as above: room for the parallel suite (3D.1, Q OK'd)
 });

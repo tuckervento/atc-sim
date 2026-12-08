@@ -1,33 +1,90 @@
 # STATUS
 
-_Last updated: 2026-12-07 (3B.1 done, ahead of 3A.9; 3A.9, playtest A, next)_
+_Last updated: 2026-12-08 (3D.1 done, obey only, ahead of 3A.9; 3A.9, playtest A, next)_
 
 ## Snapshot
 
-10 of 27 tasks done: 3A.1–3A.8, 3A.10 and **3B.1**, which was taken ahead of 3A.9 while Q was
-away from the keyboard (Q). 3B.1:
-- every departure carries a destination;
-- a share of departures, by level, get a release time at check-in, set from their expected
-  taxi-out;
-- the pilot says it at check-in, and the strip shows `REL 14:52`;
-- a session has a time of day (14:00 at the start; Q's pick), shown in the status bar beside the
-  elapsed time.
+11 of 27 tasks done: 3A.1–3A.8, 3A.10, 3B.1 and **3D.1**. Both 3B.1 and 3D.1 were taken ahead of
+3A.9 while Q was away from the keyboard (Q).
 
-Releases are only recorded so far: tower enforces them in 3B.2.
+**3D.1:** crossers obey. An aircraft cleared across a runway no longer yields to tower's movers
+at the runway's crossing node. Built as a dev switch, then made the only behavior with the switch
+dropped (Q, 2026-12-08, after the impact was laid out).
+- **The change is narrow** (probes, in Completed). Crossers yielded to tower's movers only on the
+  ground and within 300 m, which is 4–7 s at rollout speed. So it matters only for a crosser on a
+  stale clearance already moving onto a runway as an arrival rolls close.
+- **The soak can't show it:** the bot crosses only on a current approval. The soak, the obey run
+  and the equivalence hashes are all identical to before.
 
-**Checks:** `npm test` 1076 of 1076; typecheck exit 0; **`npm run test:soak` 10 of 10**, every zap
-the same as 3A.10's. The sim does exactly what it did before: hashes unchanged with the new
-fields left out.
+**Checks:**
+- `npm test` 1082 of 1082; typecheck exit 0.
+- `npm run test:soak` 10 of 10, each seed's line the same as 3B.1's.
+- The equivalence hashes are unchanged.
 
-**Correction:** 3A.10's soak zaps were **15**, not 17. Its own per-seed table adds up to 15; the
-total was added up wrong. So the rise to carry into playtest A is **12 → 15**.
+**Correction (in 3B.1):** 3A.10's soak zaps were 15, not 17, so the rise to carry into playtest A
+is **12 → 15**.
 
-3A.10 is committed (be1ffd8); 3B.1 isn't yet. Next: 3A.9, playtest A, then 3B.2.
+3A.10 (be1ffd8), 3B.1 (ea1f2e4) and a playtest fix for drawn routes (a7c9983) are committed; 3D.1
+isn't yet. Next: 3A.9, playtest A, then
+3B.2.
 
 ## Completed
 
+- [x] 3D.1 — Crossers obey without second-guessing — done 2026-12-08 (me, inline on main, ahead
+  of 3A.9; not committed). Built as PLAN's dev switch, then made the only behavior (Q). Decisions
+  in Deviations "3D.1". Verified:
+  - **Sim:** in `trafficStop`'s converging loop, a taxiing aircraft skips a tower mover
+    (`other.tower`) at a node with a runway edge. traffic.ts header: "Crossers obey". No option,
+    no state.
+  - **Web:** `setupSearch` keeps the URL's other parameters, so `radiofx` and `interp` survive
+    Start. Before this they were dropped. Kept from the switch, which needed it.
+  - **Soak:** `soak-sweep`'s line now also shows the bot's cancelled crossings: those are the
+    stale clearances that can now end in a collision.
+  - **New tests, each seen red** (by mutation):
+    - **`src/sim/crossers.test.ts` 2** (KJFK 31R at W, ARR1 off at V through W's crossing):
+      - a crosser moving onto the runway (5 m/s, 50 m short) as ARR1 rolls 250 m short plans
+        no stop for ARR1, and its nose gets within ARR1's half-span before ARR1 reaches the
+        crossing. Red with the skip disabled; under the switch, its yield twin (the old
+        behavior) passed.
+      - **only runway crossings change:** tower.test.ts's B/V case (C3 seed 1) passes. Red with
+        the runway condition removed.
+    - **`params.test.ts` +1:** `setupSearch` keeps radiofx and interp after the setup's own.
+  - **Existing tests edited (Q's OK):** `tower-capacity.test.ts`, both acceptance tests'
+    timeouts 60 → 120 s.
+    - The KJFK 31L one timed out in two full-suite runs ("Test timed out in 60000ms").
+    - Alone it took 32.11 s, against 32.33 s at HEAD ea1f2e4 in a temporary worktree (since
+      removed, Q's OK). So it's contention in the parallel suite, not a slowdown.
+  - **Before dropping the switch:** with the default flipped to obey, `npm test` failed only the
+    switch's own 3 tests (1082 of 1085). No other test depends on crossers yielding.
+  - **Probes on the way** (each reported to Q, with the test changed after):
+    - **Tower's 80/20/60 coincidence:** a held approval can't be cancelled for "landing
+      traffic". Approved only with every arrival over 80 s out (`CROSSING_WINDOW_S`), with the
+      arrival committing 20 s out (`DECISION_S`) and an unused approval lapsing at 60 s
+      (`APPROVAL_TIMEOUT_S`), the timeout comes first.
+    - **An airborne arrival is no one's traffic** (`occupancyOf` skips it). A crosser told
+      `continue` as ARR1 committed was across before ARR1 touched down.
+    - **Converging sees tower's movers only within `LOOKAHEAD_M` (300 m).** ARR1, 1,306 m out at
+      touchdown, wasn't yielded to; ICE1 crossed about 10 s ahead of it.
+    - **W's crossing is 121 m along ICE1's track, its hold line about 84 m short of it.** A
+      yielding crosser stopped inside the runway area (about 60 m short of the crossing). From
+      the hold line, ICE1 needs about 6 s to reach the area and about 11 s to reach an arrival's
+      path.
+  - **Checks (obey only):**
+    - typecheck exit 0; **`npm test` 1082 of 1082** (122 files, 102 s). That's 1076 + 3D.1's 3,
+      + 3 from a7c9983.
+    - **Equivalence:** the 13 hashes (`equiv-hash.ts`, unstripped) identical to the switch's
+      default-yield run, itself identical to HEAD ea1f2e4.
+    - **`npm run test:soak` 10 of 10**, exit 0; every seed's line identical to 3B.1's (wall time
+      aside).
+    - **The switch's obey run, before:** (`soak-sweep --loads 0.75 --seeds 1-10 --crossers obey`)
+      10 of 10 ran 180 min with no failure, every count matching yield seed for seed (zaps 0 2 2
+      2 2 3 3 0 1 0), **crossings cancelled 0 on every seed**.
+    - **Browser:** checked under the switch (the URL kept its parameters through Start; the
+      marker showed only with it). Not rechecked after the switch went; main.ts lost only the
+      switch's lines, and typecheck passes.
+
 - [x] 3B.1 — Departures carry destinations and release times — done 2026-12-07 (me, inline on
-  main, ahead of 3A.9; not committed). Decisions in Deviations "3B.1". Verified:
+  main, ahead of 3A.9; committed as ea1f2e4). Decisions in Deviations "3B.1". Verified:
   - **Sim** (off unless `RampOptions.releases` is given, so sim tests and the soak have none):
     - `src/sim/release.ts`: `RELEASE_WINDOW_S` 300 (±5 min) and `drawRelease`. A release is
       check-in + expected taxi-out + a late offset uniform in `lateS`, rounded up to a whole
@@ -797,6 +854,31 @@ total was added up wrong. So the rise to carry into playtest A is **12 → 15**.
     - the check-in wordings (the PRD tags them [Unverified]).
   - **Correction to 3A.10's record:** its soak zaps were 15, not 17, by its own per-seed table.
 
+- **3D.1** (2026-12-08):
+  - **Taken ahead of 3A.9** (Q's pick). It depends on nothing.
+  - **One rule:** a taxiing aircraft skips tower's movers in the converging rule at a node with
+    a runway edge.
+    - No separate "on a crossing clearance" check is needed: an aircraft goes through a runway's
+      node only cleared across it, or already on it.
+    - The rules for bodies (occupied node, in line, footprints) stand: a crosser doesn't drive
+      into an aircraft that's there. An arrival rolling out still brakes for a crosser on its
+      runway, and may not stop in time: that's the stake.
+  - **No switch, against PLAN's "dev switch"** (Q, 2026-12-08). Built as `?crossers=obey|yield`,
+    default yield, so Q could play both. Q asked what it changes, and the answer was "very
+    little":
+    - yield protected only against ground movers within 300 m, not an arrival on short final
+      or one farther down the runway;
+    - when it did, it stopped the crosser inside the runway area.
+
+    So Q picked obey (PRD §4.5) without a switch. The sim option, the URL parameter, the status
+    bar's ` · CROSSERS OBEY` and `soak-sweep --crossers` went with it.
+  - **The bot clause was already met:** bot.ts holds a crosser whose approval tower cancels, and
+    asks again. The soak has no cancellations, so it never comes into play.
+  - **The test was set up directly, not played through** (Q, after three probes): the
+    approved-then-cancelled path can't produce the case.
+  - **Start keeps the URL's other parameters** (`setupSearch`): the switch needed it; kept
+    because it fixes `radiofx` and `interp`, which Start used to drop.
+
 ## Next Up
 
 - **3A.9 — Playtest A** (PLAN.md, Phase 3A): Q plays KJFK from the setup screen to the end report,
@@ -804,5 +886,6 @@ total was added up wrong. So the rise to carry into playtest A is **12 → 15**.
   **Carry in:** the soak's zaps rose 12 → 15 with 3A.10 (corrected from 17; Q: look at it in
   playtest A); with 3B.1, a release on some check-ins and `REL` on their strips (nothing enforces
   it until 3B.2);
-  `WARM_MAX_FILL` 0.5 and `WARM_FULL_MISSES` 50 for Q to judge.
+  `WARM_MAX_FILL` 0.5 and `WARM_FULL_MISSES` 50 for Q to judge; with 3D.1, crossers obey: a
+  crossing on a stale clearance can now end in a collision.
 - **Then 3B.2 — Tower launches only inside the window** (depends on 3B.1, done).

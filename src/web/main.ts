@@ -68,7 +68,8 @@ async function start(): Promise<void> {
   let setup: Setup = params.setup;
   if (!params.skip) {
     setup = await showSetup(root, airport, setup);
-    window.history.replaceState(null, '', setupSearch(airport.id, setup));
+    // The URL's other parameters (dev switches) stay, so a reload replays the same session.
+    window.history.replaceState(null, '', setupSearch(airport.id, setup, window.location.search));
   }
   // Every reader of the airport's configuration (session, map, tower, voice) follows the choice.
   if (setup.config !== undefined) airport = withConfiguration(airport, setup.config);
