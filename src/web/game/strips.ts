@@ -10,6 +10,7 @@ import { crossingRequests, entrancesFor, listAircraft, waitingOf, type AircraftV
 import { terse } from './card.ts';
 import { destinationOf } from './destination.ts';
 import type { Session } from './session.ts';
+import { timeOfDay } from './time-of-day.ts';
 
 export interface Strip {
   callsign: string;
@@ -24,7 +25,7 @@ export interface Strip {
   crossing: string | null;
   /** An arrival's gate: free at its terminal now, none free, or waiting at the entrance for one. null for a departure. */
   gate: string | null;
-  /** Release and delay flags: 3B fills them. */
+  /** Release and delay flags: "REL 14:52", a departure's release time in the time of day (3B.1). More in 3B. */
   flags: string[];
 }
 
@@ -66,7 +67,7 @@ function stripOf(session: Session, v: AircraftView, requests: CrossingRequestVie
     handoff: heard?.handoff ? HANDOFF_TAG[heard.handoff.facility] : null,
     crossing: crossingText(v, requests),
     gate: v.role === 'arrival' ? gateText(session, v) : null,
-    flags: [],
+    flags: v.release === null ? [] : [`REL ${timeOfDay(session.startOfDayMin, v.release.tick)}`],
   };
 }
 

@@ -306,7 +306,7 @@ function radioLogItem(e: RadioLogEntry): HTMLElement {
 }
 
 /**
- * The status bar across the top (3A.6; PRD §5 layout C): the clock (with "PAUSED"), the runway
+ * The status bar across the top (3A.6; PRD §5 layout C): the time of day (with "PAUSED") and the time elapsed (3B.1), the runway
  * configuration, tower's pending crossing requests and the counts. ATIS (3C.1) and notices (3B.5)
  * come later.
  */
@@ -317,16 +317,19 @@ export interface StatusBarView {
 
 export function buildStatusBar(): StatusBarView {
   const element = el('header', 'status');
-  const clock = el('span', 'clock', '0:00');
+  const clock = el('span', 'clock');
+  const elapsed = el('span', 'elapsed');
+  elapsed.title = 'Time elapsed';
   const config = el('span', 'config');
   const tower = el('span', 'tower');
   const counts = el('span', 'counts');
-  element.append(clock, config, tower, counts);
+  element.append(clock, elapsed, config, tower, counts);
   return {
     element,
     set(bar, paused) {
       clock.textContent = paused ? `${bar.clock} · PAUSED` : bar.clock;
       clock.classList.toggle('paused', paused);
+      elapsed.textContent = bar.elapsed;
       config.textContent = bar.config;
       tower.textContent = bar.tower;
       counts.textContent = bar.counts;

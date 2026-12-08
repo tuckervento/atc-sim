@@ -150,6 +150,7 @@ import type { Airport, Edge, EdgeId, Gate, GateId, NodeId, Point, RampHandoff, R
 import { AIRCRAFT_TYPES, isAircraftType, type AircraftTypeCode } from './aircraft-types.ts';
 import { DECEL_MPS2, KNOT_MPS, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S } from './movement.ts';
 import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type MovementSpec, type ParkedSpec } from './reservations.ts';
+import { drawRelease, expectedTaxiOutS, type ReleaseOptions } from './release.ts';
 import { createRng, nextFloat, nextInRange, type Rng } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
@@ -168,6 +169,8 @@ export const WIDEBODY_SPAN_M = 36;
 export const TURNAROUND_DEPART_SHARE = 0.8;
 /** Mixed into the session's seed for the turnarounds' own generator. Any fixed value: it only has to differ from 0. */
 const TURNAROUND_SEED_MIX = 0x7a3a0d17;
+/** Mixed into the session's seed for release times' generator (release.ts). */
+const RELEASE_SEED_MIX = 0x4e1ea5e5;
 /** Pushback: the tug's top speed backward, and its acceleration and braking. */
 export const PUSH_SPEED_MPS = 1.5;
 export const PUSH_ACCEL_MPS2 = 0.3;
@@ -199,6 +202,8 @@ export interface DepartureFlight {
   /** It's spawned at a free gate of this terminal. */
   terminal: TerminalId;
   airline?: string | null;
+  /** Its destination, a city code ("ATL"). Default null. */
+  destination?: string | null;
 }
 
 /** Departures the ramp spawns at gates of their terminal, at a set rate (interim, until Phase 3's traffic). */
@@ -216,6 +221,8 @@ export interface RampOptions {
   turnaround?: TurnaroundOptions | false;
   /** Aircraft parked at gates at tick 0, partway through their turnarounds (the header's "Warm start"). Default none. Needs turnarounds on. */
   warmStart?: WarmStart;
+  /** Release times for a share of departures, drawn at check-in (release.ts). Default none. */
+  releases?: ReleaseOptions;
 }
 
 /**
@@ -261,6 +268,8 @@ export interface TurnaroundOptions {
    * number, it throws.
    */
   callsign?: (n: number, inbound: TurnaroundInbound) => string;
+  /** The new flight's destination, for the `n`th to turn into a departure, as `callsign`. Default null. */
+  destination?: (n: number, inbound: TurnaroundInbound) => string | null;
 }
 
 /** The arrival that's turning around, for TurnaroundOptions.callsign. */
@@ -276,6 +285,7 @@ interface Turnaround {
   widebodyS: readonly [number, number];
   departShare: number;
   callsign: (n: number, inbound: TurnaroundInbound) => string;
+  destination: (n: number, inbound: TurnaroundInbound) => string | null;
 }
 
 /**
@@ -313,6 +323,8 @@ export interface RampSetup {
   readonly waysOutBlocked: Map<string, boolean>;
   /** How parked arrivals turn around. null: they don't (RampOptions.turnaround false). */
   readonly turnaround: Turnaround | null;
+  /** Release times. null: none (RampOptions.releases absent). */
+  readonly releases: ReleaseOptions | null;
 }
 
 export function rampSetup(index: AirportIndex, options: RampOptions): RampSetup {
@@ -332,8 +344,18 @@ export function rampSetup(index: AirportIndex, options: RampOptions): RampSetup 
   }
   const handoffNodes = new Set(index.airport.rampHandoffs.map((h) => h.node));
   const turnaround = turnaroundOf(options.turnaround);
+  const releases = releasesOf(options.releases);
   const { plans, arrivalWays, departureTracks, canDepart, waysOutBlocked } = geometryOf(index.airport);
-  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans, arrivalWays, streams, departureTracks, waysIn: new WeakMap(), canDepart, waysOutBlocked, turnaround };
+  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans, arrivalWays, streams, departureTracks, waysIn: new WeakMap(), canDepart, waysOutBlocked, turnaround, releases };
+}
+
+/** The release options, checked, or null for none. Throws for a share or late offsets that make no sense. */
+function releasesOf(options: ReleaseOptions | undefined): ReleaseOptions | null {
+  if (options === undefined) return null;
+  const { share, lateS } = options;
+  if (!(share >= 0 && share <= 1)) throw new Error(`releases share: expected 0–1, got ${share}`);
+  if (!(lateS[0] >= 0 && lateS[1] >= lateS[0])) throw new Error(`releases lateS: expected 0 ≤ min ≤ max seconds, got [${lateS[0]}, ${lateS[1]}]`);
+  return options;
 }
 
 /**
@@ -372,6 +394,7 @@ function turnaroundOf(options: TurnaroundOptions | false | undefined): Turnaroun
     widebodyS: options?.widebodyS ?? TURNAROUND_WIDEBODY_S,
     departShare: options?.departShare ?? TURNAROUND_DEPART_SHARE,
     callsign: options?.callsign ?? nextFlightNumber,
+    destination: options?.destination ?? (() => null),
   };
   for (const [name, [lo, hi]] of [['narrowbodyS', t.narrowbodyS], ['widebodyS', t.widebodyS]] as const) {
     if (!(lo >= 0 && hi >= lo)) throw new Error(`turnaround ${name}: expected 0 ≤ min ≤ max seconds, got [${lo}, ${hi}]`);
@@ -393,6 +416,7 @@ export function initialRampState(setup: RampSetup, seed: number): RampState {
     streams: setup.streams.map((s) => ({ nextTick: Math.round((s.firstAtS ?? 0) * TICK_HZ), count: 0 })),
     aircraft: [],
     turnarounds: { rng: createRng((seed ^ TURNAROUND_SEED_MIX) | 0), turned: 0 },
+    releaseRng: createRng((seed ^ RELEASE_SEED_MIX) | 0),
     waiting: [],
   };
 }
@@ -1388,7 +1412,7 @@ export function startWarmTurnaround(sim: Sim, callsign: string, turnaround: { ti
 /** A turnaround due now, for sim.ts to carry out (it adds and removes aircraft). */
 export type TurnaroundDue =
   | { kind: 'tow'; callsign: string; gate: GateId }
-  | { kind: 'depart'; callsign: string; gate: GateId; newCallsign: string; type: AircraftTypeCode; airline: string | null };
+  | { kind: 'depart'; callsign: string; gate: GateId; newCallsign: string; type: AircraftTypeCode; airline: string | null; destination: string | null };
 
 /**
  * The parked arrivals whose turnaround is due this tick, oldest record first: each to be towed
@@ -1412,9 +1436,11 @@ export function rampTurnarounds(sim: Sim): TurnaroundDue[] {
     const blocker = parkedConflict(sim, parkedAt(sim, r.callsign, r.gate, ac.type));
     if (blocker !== null) throw new Error(`${r.callsign}: parked at ${r.gate}, but parking there again is in the way of ${blocker}`);
     const turned = sim.world.ramp.turnarounds;
-    const newCallsign = t.callsign(turned.turned, { callsign: r.callsign, type: ac.type, airline: ac.airline, gate: r.gate });
+    const inbound = { callsign: r.callsign, type: ac.type, airline: ac.airline, gate: r.gate };
+    const newCallsign = t.callsign(turned.turned, inbound);
+    const destination = t.destination(turned.turned, inbound);
     turned.turned += 1;
-    due.push({ kind: 'depart', callsign: r.callsign, gate: r.gate, newCallsign, type: ac.type, airline: ac.airline });
+    due.push({ kind: 'depart', callsign: r.callsign, gate: r.gate, newCallsign, type: ac.type, airline: ac.airline, destination });
   }
   return due;
 }
@@ -1467,7 +1493,12 @@ function checkIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   Object.assign(ac, { controller: 'ground', status: 'idle', cruiseMps: r.pilotCruiseMps ?? ac.cruiseMps, blockedBy: null });
   sim.world.ramp.aircraft = sim.world.ramp.aircraft.filter((x) => x !== r);
   const atis = ac.advisories.atis?.letter ?? null;
-  emit(sim, { type: 'check-in', tick: sim.world.tick, callsign: ac.callsign, rampHandoff: handoff.id, taxilane: handoff.name, atis });
+  const releases = sim.ramp.releases;
+  if (releases !== null && ac.role === 'departure') {
+    const tick = drawRelease(sim.world.ramp.releaseRng, releases.share, sim.world.tick, expectedTaxiOutS(sim, handoff.node), releases.lateS);
+    ac.release = tick === null ? null : { tick };
+  }
+  emit(sim, { type: 'check-in', tick: sim.world.tick, callsign: ac.callsign, rampHandoff: handoff.id, taxilane: handoff.name, atis, release: ac.release });
 }
 
 function nodeOf(track: Track, i: number): NodeId {

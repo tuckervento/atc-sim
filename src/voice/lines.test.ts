@@ -24,6 +24,11 @@ function context(seed: number, style?: Style): LineContext {
       return callsignSpoken(cs, type);
     },
     style: (cs) => style ?? styleFor(cs, seed),
+    // The game's (web time-of-day.ts), kept out of the voice's tests: 14:00 at tick 0, 10 ticks a second.
+    timeOfDay: (tick) => {
+      const minute = 14 * 60 + Math.floor(tick / 600);
+      return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+    },
     rng: seededRng(seed),
   };
 }
@@ -93,8 +98,8 @@ const TAXI: Instruction = { type: 'taxi', to: { kind: 'runway', name: '31L' }, v
 
 /** One of each event that goes on the air, on KJFK, with the line's speaker and a phrase it must hold. */
 const ON_AIR: Array<[SimEvent, RadioLine['speaker'], RegExp]> = [
-  [{ tick: 1, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: 'O' }, 'pilot', /^Ground, Delta four, .*Kilo Foxtrot(, ready to taxi)?, (information|with) Oscar\.$/],
-  [{ tick: 1, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: null }, 'pilot', /^Ground, Delta four, .*Kilo Foxtrot(, ready to taxi)?\.$/],
+  [{ tick: 1, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: 'O', release: null }, 'pilot', /^Ground, Delta four, .*Kilo Foxtrot(, ready to taxi)?, (information|with) Oscar\.$/],
+  [{ tick: 1, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: null, release: null }, 'pilot', /^Ground, Delta four, .*Kilo Foxtrot(, ready to taxi)?\.$/],
   [{ tick: 1, type: 'clear-of-runway', callsign: 'BAW175', runwayEnd: '31L', exit: 'KE', exitId: 'x' }, 'pilot', /^Ground, Speedbird one seventy-five heavy, .*clear (of )?three one left at Kilo Echo\.$/],
   [{ tick: 1, type: 'clear-of-runway', callsign: 'BAW175', runwayEnd: '31R', exit: null, exitId: 'x' }, 'pilot', /clear (of )?three one right\.$/],
   [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'runway', runwayEnd: '31L', departureLine: 'x', holdShort: 'h45352539' } }, 'pilot', /^Ground, Delta four, holding short (of )?three one left at Kilo\.$/],
@@ -117,6 +122,22 @@ describe('eventLine', () => {
         expect(line?.text, `${event.type}: "${line?.text}"`).toMatch(said);
       }
     }
+  });
+
+  it('a check-in with a release time says it last, in the time of day (3B.1): "fourteen fifty-two" or "one four five two"; without one, no release', () => {
+    const base = { tick: 1, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: 'O' } as const;
+    const time = '(fourteen fifty-two|one four five two)';
+    const said = new RegExp(`^Ground, Delta four, .*Kilo Foxtrot(, ready to taxi)?, (information|with) Oscar, (release ${time}|${time} release|we've got a ${time} release|we have a release time of ${time})\\.$`);
+    const texts = new Set<string>();
+    for (let seed = 1; seed <= 16; seed++) {
+      for (const style of ['terse', 'chatty'] as const) {
+        const text = eventLine({ ...base, release: { tick: 52 * 60 * 10 } }, context(seed, style))?.text ?? '';
+        expect(text).toMatch(said);
+        texts.add(text);
+        expect(eventLine({ ...base, release: null }, context(seed, style))?.text).not.toMatch(/release/);
+      }
+    }
+    expect(texts.size).toBeGreaterThan(2);
   });
 
   it('says "still holding short" in seeded wordings: the same for a seed, several across seeds', () => {

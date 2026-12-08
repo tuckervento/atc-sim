@@ -45,6 +45,8 @@ export interface LineContext {
   /** "Delta four", "Speedbird one seventy-five heavy" (callsigns.ts). */
   spokenCallsign(callsign: string): string;
   style(callsign: string): Style;
+  /** The session's time of day at `tick`, "14:52" (3B.1): a release time as the pilot says it. */
+  timeOfDay(tick: number): string;
   rng: Rng;
 }
 
@@ -150,6 +152,11 @@ function handoffPhrase(i: Extract<Instruction, { type: 'handoff' }>, style: Styl
   if (i.mode === 'contact') options.push(`switching to ${i.facility}${freq}`);
   if (style === 'chatty') options.push(`${i.mode} ${i.facility}${freq}, so long`, `over to ${i.facility}${freq}, good day`);
   return pick(rng, options);
+}
+
+/** A check-in's release time, after the rest: ", we've got a fourteen fifty-two release". */
+function releasePhrase(time: string, style: Style, rng: Rng): string {
+  return pick(rng, style === 'chatty' ? [`, we've got a ${time} release`, `, we have a release time of ${time}`] : [`, release ${time}`, `, ${time} release`]);
 }
 
 /** `releaseTime` "1452" in the terse form, or "14:52". */
@@ -280,7 +287,9 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
         const lane = nameSpoken(event.taxilane);
         const atis = event.atis === null ? '' : pick(rng, [`, information ${letterSpoken(event.atis)}`, `, with ${letterSpoken(event.atis)}`]);
         const where = pick(rng, style === 'chatty' ? [`taxiing on ${lane}`, `out of the ramp on ${lane}, ready to taxi`, `on ${lane}, ready to taxi`] : [`taxiing on ${lane}`, `on ${lane}`]);
-        return `Ground, ${cs}, ${where}${atis}.`;
+        // A release time (3B.1; the PRD tags the wording [Unverified]). No draw without one, so those lines are as before.
+        const release = event.release === null ? '' : releasePhrase(timeSpoken(ctx.timeOfDay(event.release.tick), rng), style, rng);
+        return `Ground, ${cs}, ${where}${atis}${release}.`;
       });
     case 'clear-of-runway':
       return pilot(event.callsign, (cs, style) => {

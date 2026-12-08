@@ -166,6 +166,8 @@ export interface AircraftSpec {
   role?: Role;
   /** ICAO airline designator, e.g. "DAL", for "the company hangar". Default null. */
   airline?: string | null;
+  /** A departure's destination, a city code ("ATL"). Default null. */
+  destination?: string | null;
   /**
    * Default 'ground' ('tower' on final, 'ramp' at a gate). 'ramp' aircraft take no player
    * transmissions; one added anywhere but a gate stays where it's put (ramp.ts has no plan for
@@ -219,6 +221,8 @@ export function addAircraft(sim: Sim, spec: AircraftSpec): void {
     wingspanM,
     role: spec.role ?? (onFinal ? 'arrival' : 'departure'),
     airline: spec.airline ?? null,
+    destination: spec.destination ?? null,
+    release: null,
     controller: onFinal ? 'tower' : atGate ? 'ramp' : (spec.controller ?? 'ground'),
     // The ramp moves its own; one with no gate stays where it was put.
     motion: onFinal || atGate || spec.controller === 'ramp' ? 'controller' : 'taxi',
@@ -326,10 +330,10 @@ function advance(sim: Sim): void {
       emit(sim, { type: 'towed-to-hangar', tick: sim.world.tick, callsign: due.callsign, gate: due.gate });
       continue;
     }
-    addAircraft(sim, { callsign: due.newCallsign, type: due.type, airline: due.airline, role: 'departure', at: { kind: 'gate', gate: due.gate } });
+    addAircraft(sim, { callsign: due.newCallsign, type: due.type, airline: due.airline, destination: due.destination, role: 'departure', at: { kind: 'gate', gate: due.gate } });
     emit(sim, { type: 'turnaround', tick: sim.world.tick, callsign: due.callsign, gate: due.gate, newCallsign: due.newCallsign });
   }
-  for (const { callsign, type, airline, gate } of rampSpawns(sim)) addAircraft(sim, { callsign, type, airline: airline ?? null, at: { kind: 'gate', gate } });
+  for (const { callsign, type, airline, destination, gate } of rampSpawns(sim)) addAircraft(sim, { callsign, type, airline: airline ?? null, destination: destination ?? null, at: { kind: 'gate', gate } });
   rampDecide(sim);
   towDecide(sim);
   const occupancy = occupancyOf(sim);
@@ -424,6 +428,10 @@ export interface AircraftView {
   wingspanM: number;
   role: Role;
   airline: string | null;
+  /** A departure's destination, a city code ("ATL"). null: none given. */
+  destination: string | null;
+  /** A departure's release time (release.ts), drawn at check-in. null: none. */
+  release: { tick: number } | null;
   /** Its terminal: a departure's, or the one an arrival is bound for. null: none known. */
   terminal: TerminalId | null;
   controller: Controller;
@@ -572,6 +580,8 @@ function view(sim: Sim, ac: Aircraft): AircraftView {
     wingspanM: ac.wingspanM,
     role: ac.role,
     airline: ac.airline,
+    destination: ac.destination,
+    release: ac.release && { ...ac.release },
     terminal: ac.terminal,
     controller: ac.controller,
     airborne: ac.airborne,

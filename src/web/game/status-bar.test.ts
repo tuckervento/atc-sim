@@ -6,10 +6,11 @@ import { createSession, submit } from './session.ts';
 import { countsText, statusBar } from './status-bar.ts';
 
 describe('the status bar (3A.6): clock, configuration, pending tower requests, counts', () => {
-  it("a fresh TEST session: 0:00, west's runways and roles, no requests, placeholder counts", () => {
+  it("a fresh TEST session: 14:00 (the time of day, 3B.1) and 0:00 elapsed, west's runways and roles, no requests, placeholder counts", () => {
     const s = createSession(loadAirport(testAirport), { seed: 1 });
     expect(statusBar(s)).toEqual({
-      clock: '0:00',
+      clock: '14:00',
+      elapsed: '0:00',
       config: '27 DEP/ARR · 36 ARR',
       tower: 'TWR: —',
       counts: 'DEP — ARR — · — · —/h · peak —/h · unauth —',

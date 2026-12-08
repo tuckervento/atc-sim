@@ -18,9 +18,10 @@ import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
-import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
+import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
+import { SESSION_START_MIN } from './time-of-day.ts';
 
 /** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
 export const MAX_TICKS_PER_FRAME = 8;
@@ -71,6 +72,8 @@ export interface Session {
   readonly airport: Airport;
   readonly sim: Sim;
   readonly seed: number;
+  /** The time of day the session opened, minutes after midnight (time-of-day.ts): the status bar's clock and release times are in it (3B.1). */
+  readonly startOfDayMin: number;
   /** Pilot mistakes, as chosen at setup (3A.4); read from 3C.2. */
   readonly errors: ErrorRate;
   /** The tick the session opened: its first call (P.8), or 0. The averages run from it (3A.5). */
@@ -144,6 +147,9 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
           turnaroundCallsign: (_, inbound) => {
             throw new Error(`${inbound.callsign}: a turnaround at ${airport.id}, which has no traffic`);
           },
+          turnaroundDestination: (_, inbound) => {
+            throw new Error(`${inbound.callsign}: a turnaround at ${airport.id}, which has no traffic`);
+          },
         };
   // Remember each flight's terminal as the sim asks for it.
   const remembered = <F extends { callsign: string; terminal?: string | null }>(flight: (n: number) => F) => (n: number) => {
@@ -164,7 +170,10 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
         terminals.set(callsign, terminals.get(inbound.callsign) ?? null);
         return callsign;
       },
+      destination: (n, inbound) => traffic.turnaroundDestination(n, inbound),
     },
+    // A share of departures get release times at check-in, by level (3B.1).
+    releases: { share: RELEASE_SHARE[options.level ?? DEFAULT_LEVEL], lateS: RELEASE_LATE_S },
   });
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
@@ -174,6 +183,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     airport,
     sim,
     seed: options.seed,
+    startOfDayMin: SESSION_START_MIN,
     errors: options.errors ?? DEFAULT_ERROR_RATE,
     openedTick: 0,
     endedByPlayer: null,

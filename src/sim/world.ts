@@ -395,6 +395,8 @@ export interface RampState {
    * many arrivals have turned into departures so far (the next one's number, for its callsign).
    */
   turnarounds: { rng: Rng; turned: number };
+  /** Release times' own generator (release.ts), seeded from the session's as the turnarounds' is. */
+  releaseRng: Rng;
   /**
    * Arrivals at an entrance ramp has no gate for, told so (`ramp-waiting`): with the tick of the
    * handoff it last answered, so it answers each new one once.
@@ -473,6 +475,13 @@ export interface Aircraft {
   role: Role;
   /** ICAO airline designator ("DAL"), for "the company hangar". null: unknown. */
   airline: string | null;
+  /** A departure's destination, a city code ("ATL", as ground stops name it, 3B.5). null: none given. */
+  destination: string | null;
+  /**
+   * A departure's release time (release.ts): it must take off within RELEASE_WINDOW_S of `tick`.
+   * Drawn at check-in (RampOptions.releases); null: none.
+   */
+  release: { tick: number } | null;
   controller: Controller;
   motion: Motion;
   /**
@@ -633,10 +642,10 @@ export type SimEvent =
   /**
    * The pilot's call to ground at the ramp edge: "Ground, Delta four, taxiing on Kilo Foxtrot,
    * information Oscar" (PRD §4.2). `taxilane`: the handoff's name; `atis`: the letter the pilot
-   * has, null if none. Stopped with its nose on the handoff node, it's now ground's
-   * (controller 'ground', status 'idle').
+   * has, null if none; `release`: its release time, drawn now (release.ts), null if none. Stopped
+   * with its nose on the handoff node, it's now ground's (controller 'ground', status 'idle').
    */
-  | (AircraftEvent & { type: 'check-in'; rampHandoff: RampHandoffId; taxilane: string; atis: string | null })
+  | (AircraftEvent & { type: 'check-in'; rampHandoff: RampHandoffId; taxilane: string; atis: string | null; release: { tick: number } | null })
   /**
    * Ramp takes an arrival handed off to it at a ramp entrance (`rampHandoff`), once its way in
    * is clear, and taxis it to `gate`, assigned when it stopped there.

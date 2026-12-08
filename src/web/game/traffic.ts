@@ -40,6 +40,8 @@ export interface Traffic {
   skipped: SkippedTerminal[];
   /** The callsign of the `n`th arrival to turn around into a departure (0, 1, …): for the sim's TurnaroundOptions.callsign. */
   turnaroundCallsign: (n: number, inbound: { callsign: string; airline: string | null }) => string;
+  /** The destination of the `n`th to turn around, one of its airline's DESTINATIONS: for TurnaroundOptions.destination. */
+  turnaroundDestination: (n: number, inbound: { callsign: string; airline: string | null }) => string;
 }
 
 export interface SkippedTerminal {
@@ -94,6 +96,48 @@ export const FLEETS: Readonly<Record<string, readonly AircraftTypeCode[]>> = {
   FIN: ['A333', 'A359'],
 };
 
+/**
+ * Where each FLEETS airline flies from here (3B.1): city codes as ground stops name them (3B.5),
+ * each one citySpoken knows. Made up but plausible, like FLEETS: hubs and a few routes from my own
+ * knowledge, not checked against schedules.
+ */
+export const DESTINATIONS: Readonly<Record<string, readonly string[]>> = {
+  AFR: ['CDG'],
+  DLH: ['FRA', 'MUC'],
+  KAL: ['ICN'],
+  THY: ['IST'],
+  SWR: ['ZRH'],
+  CCA: ['PEK'],
+  EVA: ['TPE'],
+  LOT: ['WAW'],
+  TAP: ['LIS'],
+  SAS: ['CPH', 'ARN'],
+  ITY: ['FCO'],
+  AUA: ['VIE'],
+  DAL: ['ATL', 'LAX', 'SFO', 'SEA', 'MCO', 'FLL', 'LAS', 'DEN', 'PHX', 'MIA', 'BOS', 'MSP', 'DTW', 'SLC'],
+  UAE: ['DXB'],
+  KLM: ['AMS'],
+  VIR: ['LHR', 'MAN'],
+  SIA: ['SIN', 'FRA'],
+  ETD: ['AUH'],
+  AMX: ['MEX'],
+  WJA: ['YYZ'],
+  CAL: ['TPE'],
+  AIC: ['DEL'],
+  JBU: ['BOS', 'FLL', 'MCO', 'LAX', 'SFO', 'LAS', 'SJU', 'TPA', 'BUF'],
+  ANA: ['HND'],
+  EIN: ['DUB', 'SNN'],
+  ICE: ['KEF'],
+  AAL: ['DFW', 'ORD', 'CLT', 'MIA', 'LAX', 'PHX', 'DCA'],
+  BAW: ['LHR'],
+  ASA: ['SEA', 'PDX', 'SFO'],
+  IBE: ['MAD'],
+  JAL: ['HND'],
+  QTR: ['DOH'],
+  CPA: ['HKG'],
+  FIN: ['HEL'],
+};
+
 /** Flight numbers run FIRST_FLIGHT_NUMBER … FIRST_FLIGHT_NUMBER + NUMBERS - 1. */
 const FIRST_FLIGHT_NUMBER = 100;
 const NUMBERS = 9900;
@@ -128,6 +172,10 @@ export function trafficFor(airport: Airport, seed: number, rates: TrafficRates, 
     if (inbound.airline === null) throw new Error(`${inbound.callsign}: a turnaround with no airline`);
     return `${inbound.airline}${numberAt(NUMBERS - 1 - n)}`;
   };
+  const turnaroundDestination = (n: number, inbound: { callsign: string; airline: string | null }) => {
+    if (inbound.airline === null) throw new Error(`${inbound.callsign}: a turnaround with no airline`);
+    return destinationOf(inbound.airline, hash(seed, -1, n, 4));
+  };
 
   const served: Served[] = [];
   const skipped: SkippedTerminal[] = [];
@@ -139,7 +187,7 @@ export function trafficFor(airport: Airport, seed: number, rates: TrafficRates, 
   /** Flight n of `stream`, at `at`: one of its operators, and one of that operator's types. */
   const flightAt = (at: Served, stream: number, n: number) => {
     const { airline, types } = pick(at.operators, hash(seed, stream, n, 1));
-    return { callsign: callsign(stream, n, airline), type: pick(types, hash(seed, stream, n, 2)), terminal: at.terminal.id, airline };
+    return { callsign: callsign(stream, n, airline), type: pick(types, hash(seed, stream, n, 2)), terminal: at.terminal.id, airline, destination: destinationOf(airline, hash(seed, stream, n, 4)) };
   };
 
   // With no terminal to go to, there are no arrivals (`skipped` says why).
@@ -162,7 +210,14 @@ export function trafficFor(airport: Airport, seed: number, rates: TrafficRates, 
       firstAtS: start(served.length + stream),
     }),
   );
-  return { arrivals, departures, skipped, turnaroundCallsign };
+  return { arrivals, departures, skipped, turnaroundCallsign, turnaroundDestination };
+}
+
+/** One of `airline`'s DESTINATIONS, by `h`. Throws for an airline with none: FLEETS and DESTINATIONS must list the same airlines. */
+function destinationOf(airline: string, h: number): string {
+  const list = DESTINATIONS[airline];
+  if (!list || list.length === 0) throw new Error(`traffic: ${airline} has no DESTINATIONS`);
+  return pick(list, h);
 }
 
 /** The first FIRST_SPREAD_S of a session, after FIRST_AT_S: when stream k of `count` starts. */
@@ -229,6 +284,13 @@ function hash(a: number, b: number, c: number, d: number): number {
 /** A level's fraction of the peak (Q, 2026-12-06). */
 export const TRAFFIC_LEVELS = { light: 0.25, moderate: 0.5, busy: 0.75, peak: 1 } as const;
 export type TrafficLevel = keyof typeof TRAFFIC_LEVELS;
+/**
+ * The share of departures with a release time, by level (3B.1, PRD §4.4: "mechanics are
+ * [Proposal]"). Mine, for Q to judge at playtest B.
+ */
+export const RELEASE_SHARE: Readonly<Record<TrafficLevel, number>> = { light: 0.1, moderate: 0.2, busy: 0.3, peak: 0.4 };
+/** A release's late offset past the expected taxi-out, seconds (release.ts): up to 15 minutes. Mine, as RELEASE_SHARE. */
+export const RELEASE_LATE_S = [0, 15 * 60] as const;
 /** The game's level until the setup screen (3A.4) chooses one (Q). */
 export const DEFAULT_LEVEL: TrafficLevel = 'moderate';
 
@@ -266,6 +328,7 @@ export interface LevelTraffic {
   departures: DepartureStream[];
   skipped: SkippedTerminal[];
   turnaroundCallsign: Traffic['turnaroundCallsign'];
+  turnaroundDestination: Traffic['turnaroundDestination'];
   terminals: TerminalLoad[];
 }
 
@@ -306,7 +369,7 @@ export function levelTraffic(airport: Airport, seed: number, rates: PeakTraffic,
       },
     };
   });
-  return { arrivals, departures, skipped: base.skipped, turnaroundCallsign: base.turnaroundCallsign, terminals };
+  return { arrivals, departures, skipped: base.skipped, turnaroundCallsign: base.turnaroundCallsign, turnaroundDestination: base.turnaroundDestination, terminals };
 }
 
 function load(airport: Airport, sim0: Sim, stream: DepartureStream): TerminalLoad {

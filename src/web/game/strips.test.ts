@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { addAircraft, crossingRequests, getAircraft, removeAircraft, TICK_S, waitingOf } from '../../sim/sim.ts';
+import { addAircraft, crossingRequests, getAircraft, removeAircraft, TICK_HZ, TICK_S, waitingOf } from '../../sim/sim.ts';
 import { advance, createSession, submit, type Session } from './session.ts';
 import { stripsOf, type Strip } from './strips.ts';
 
@@ -49,6 +49,19 @@ describe('flight strips (3A.6): one per aircraft on ground frequency, Departures
     runUntil(s, () => getAircraft(s.sim, 'AAL1').controller === 'ground');
     expect(callsigns(s, mine)).toEqual({ departures: ['DAL4'], arrivals: ['UAL9', 'AAL1'] });
     expect(stripsOf(s).departures[0]).toEqual({ callsign: 'DAL4', type: 'A320', where: '27', route: null, handoff: null, crossing: null, gate: null, flags: [] });
+  });
+
+  it('a departure with a release time (3B.1) flags REL and the time of day; one without, none', () => {
+    const s = session();
+    addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    addAircraft(s.sim, { callsign: 'JBU5', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    const dal4 = s.sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    if (!dal4) throw new Error('no DAL4');
+    // As ramp draws it at check-in (release.ts): a whole minute, here 52 after the 14:00 start.
+    dal4.release = { tick: 52 * 60 * TICK_HZ };
+    const strip = (cs: string) => stripsOf(s).departures.find((x) => x.callsign === cs);
+    expect(strip('DAL4')?.flags).toEqual(['REL 14:52']);
+    expect(strip('JBU5')?.flags).toEqual([]);
   });
 
   it('after a taxi: the route as the game understood it, in console syntax, and where it goes', () => {

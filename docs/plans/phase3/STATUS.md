@@ -1,25 +1,102 @@
 # STATUS
 
-_Last updated: 2026-12-07 (3A.10 done; 3A.9, playtest A, next)_
+_Last updated: 2026-12-07 (3B.1 done, ahead of 3A.9; 3A.9, playtest A, next)_
 
 ## Snapshot
 
-9 of 27 tasks done: 3A.1–3A.8 and 3A.10. **3A.10 is done**, grown by Q's picks during the task:
-- **Warm start:** a game session opens with its gates holding the level's steady-state traffic,
-  partway through turnarounds.
-- **Best-fit gate choice** everywhere.
-- **A merge fix in see-and-avoid:** a yielder stops clear of a turner's sweep; best-fit had
-  exposed the fault.
-- Shared geometry caches (speed only).
+10 of 27 tasks done: 3A.1–3A.8, 3A.10 and **3B.1**, which was taken ahead of 3A.9 while Q was
+away from the keyboard (Q). 3B.1:
+- every departure carries a destination;
+- a share of departures, by level, get a release time at check-in, set from their expected
+  taxi-out;
+- the pilot says it at check-in, and the strip shows `REL 14:52`;
+- a session has a time of day (14:00 at the start; Q's pick), shown in the status bar beside the
+  elapsed time.
 
-**Checks:**
-- `npm test` 1068 of 1068; typecheck exit 0.
-- **`npm run test:soak` 10 of 10.** Zaps 17 against 3A.8's 12, not diagnosed; Q: take it into
-  playtest A.
+Releases are only recorded so far: tower enforces them in 3B.2.
 
-3A.8 is committed as 59cf36f; 3A.10 is committed (Q). Next: 3A.9, playtest A.
+**Checks:** `npm test` 1076 of 1076; typecheck exit 0; **`npm run test:soak` 10 of 10**, every zap
+the same as 3A.10's. The sim does exactly what it did before: hashes unchanged with the new
+fields left out.
+
+**Correction:** 3A.10's soak zaps were **15**, not 17. Its own per-seed table adds up to 15; the
+total was added up wrong. So the rise to carry into playtest A is **12 → 15**.
+
+3A.10 is committed (be1ffd8); 3B.1 isn't yet. Next: 3A.9, playtest A, then 3B.2.
 
 ## Completed
+
+- [x] 3B.1 — Departures carry destinations and release times — done 2026-12-07 (me, inline on
+  main, ahead of 3A.9; not committed). Decisions in Deviations "3B.1". Verified:
+  - **Sim** (off unless `RampOptions.releases` is given, so sim tests and the soak have none):
+    - `src/sim/release.ts`: `RELEASE_WINDOW_S` 300 (±5 min) and `drawRelease`. A release is
+      check-in + expected taxi-out + a late offset uniform in `lateS`, rounded up to a whole
+      minute. Both numbers are always drawn.
+    - `expectedTaxiOutS`: the shortest open taxiway way from the ramp exit to a front hold of a
+      departing line, at `TAXI_SPEED_KT`, cached by airport, configuration and node. It uses
+      `route.ts` `shortestWayM`, a thin export over the existing `shortestWay`.
+    - `ramp.ts` `checkIn` draws from `RampState.releaseRng` (seeded from the session's, as the
+      turnarounds' generator is).
+    - `Aircraft` and `AircraftView` gain `destination` and `release`; the `check-in` event
+      carries `release`.
+    - `DepartureFlight`, `AircraftSpec` and the turnaround's `TurnaroundOptions.destination`
+      pass destinations through.
+  - **Web:**
+    - `traffic.ts`:
+      - `DESTINATIONS` per airline: every FLEETS airline, every code a city `citySpoken` says.
+        Stream flights and `turnaroundDestination` pick from it.
+      - `RELEASE_SHARE` light 0.1 / moderate 0.2 / busy 0.3 / peak 0.4, and `RELEASE_LATE_S`
+        [0, 900].
+    - `session.ts` passes them on, and has `startOfDayMin`.
+    - New `time-of-day.ts`: `SESSION_START_MIN` 14:00 and `timeOfDay`.
+    - The status bar's `clock` is the time of day; a new `elapsed` field is drawn dimmed beside
+      it (`ui.ts`, `index.html`).
+    - The strips flag `REL 14:52`.
+  - **Voice:**
+    - `LineContext.timeOfDay`. The check-in line ends with the release ("…, release fourteen
+      fifty-two"; chatty "we've got a fourteen fifty-two release"), with no RNG draw without one.
+    - `spoken.ts` `CITIES` gains 29 hub cities, and there's a new `isKnownCity`.
+  - **New tests, each seen red before green (by mutation, since the code came first):**
+    - **`src/sim/release.test.ts` 3:**
+      - the draw: 20k draws; share within 1%; whole minutes; offsets in range and covering it;
+        share 0 gives none;
+      - the expected taxi-out from TEST's rb7: no longer than 3A.1's `taxi 27 via #7 A A9`, no
+        shorter than the straight line; east differs;
+      - TEST T1-2 with share 1: the check-in event and the aircraft carry the same release, in
+        range. With share 0, none, and the same check-in tick. The destination rides along.
+    - **`traffic-destinations.test.ts` 2:** DESTINATIONS covers FLEETS, and every code is a known
+      city; 500 flights per KJFK stream and 200 turnarounds use their airline's; DAL varies;
+      shares rise with the level.
+    - **`time-of-day.test.ts` 1:** 14:00, minute boundaries, padding, midnight wrap.
+    - **`strips.test.ts` +1:** `REL 14:52`, and none without a release.
+    - **`lines.test.ts` +1:** a release at 52 min is said last as "fourteen fifty-two" or "one four
+      five two" (16 seeds × both styles, more than 2 wordings); none without.
+  - **Existing tests edited (each with Q's OK):**
+    - `ramp.test.ts` (2), `lines.test.ts` (2) and `event-log.test.ts` (2): `release: null` in
+      check-in events;
+    - `lines.test.ts` `context()` gains a 14:00 `timeOfDay`;
+    - `status-bar.test.ts` (in the plan): `14:00`, plus `elapsed` `0:00`.
+  - **Equivalence** (Q's method): the 13 hashes from 3A.10's baseline (KJFK moderate seeds 1–3,
+    busy 3, peak 1 and TEST moderate 1, each at open and +10 min; runSession KJFK peak seed 1):
+    - computed with `destination`, `release` and `releaseRng` left out (the hash serializes the
+      whole world, and the new fields can't be left undefined);
+    - **identical** with the sim wired and again with releases on in game sessions;
+    - so releases and destinations are only recorded: the sim behaves as before.
+  - **Checks:**
+    - typecheck exit 0; **`npm test` 1076 of 1076** (121 files, 103 s).
+    - **`npm run test:soak` 10 of 10**, exit 0. Every seed ran 180 min; gridlocks 0, collisions 0.
+      Zaps by seed are 0 2 2 2 2 3 3 0 1 0, each the same callsign, cause and minute as 3A.10's:
+      **15** (see the correction there).
+    - A headless KJFK busy seed 5 session, 30 min: releases on 2 of 9 check-ins (JBU6330 to LAX,
+      5.5 min after check-in; SAS8116 to ARN, 7.7 min).
+  - **In the browser** (dev, no voice server, nothing paid), KJFK busy seed 5:
+    - the status bar shows `14:05` with `5:06` dimmed beside it;
+    - JBU6330's strip shows `REL 14:10`;
+    - the radio log shows `4:29 JBU6330: Ground, JetBlue sixty-three thirty, on Delta, ready to
+      taxi, we have a release time of one four one zero.`;
+    - console: only the voice server's refused WebSocket (none running).
+    - Busy seed 5 opens at 4:17 on WJA3571; moderate still opens at 3:38 on JBU6330, as 3A.10
+      recorded (checked headless).
 
 - [x] 3A.10 — Warm start, best-fit gate choice, and the merge fix — done 2026-12-07 (me, inline
   on main; committed). Q's picks in Deviations "3A.10". Verified:
@@ -93,7 +170,8 @@ _Last updated: 2026-12-07 (3A.10 done; 3A.9, playtest A, next)_
       | 9 | 1 | ANA405 gridlock with LOT6413 | 3 |
       | 10 | 0 | | 0 |
 
-      **17 against 12.** Not diagnosed: best-fit changed every seed's traffic. Q: into playtest
+      **15 against 12** (corrected in 3B.1: first written as 17, but the column adds up to 15).
+      Not diagnosed: best-fit changed every seed's traffic. Q: into playtest
       A.
   - **In the browser** (dev, no voice server, nothing paid), KJFK seed 5:
     - opened 3:38 at `JBU6330 taxiing on D`, after `2:49 JBU5032 turned around …`;
@@ -687,13 +765,44 @@ _Last updated: 2026-12-07 (3A.10 done; 3A.9, playtest A, next)_
     (`WARM_MAX_FILL` 0.5, mine), so TEST opens with 1 of T1's 3.
   - **Speed:** the ramp's and the reservations' geometry caches are shared by every sim of an
     airport (Q OK'd after measurement); a test's many sims and the soak are faster for it.
-  - **Soak zaps rose 12 → 17** (above), not diagnosed; **Q: take it into playtest A** (3A.9).
+  - **Soak zaps rose 12 → 15** (above; first written as 17, corrected in 3B.1), not diagnosed;
+    **Q: take it into playtest A** (3A.9).
   - **Ideas Q raised, not done:** simplifying ramp restrictions (the ways-out rules refused 4 of 6
     free B77W gates at T8) for playability with realism.
+
+- **3B.1** (2026-12-07):
+  - **Taken ahead of 3A.9** (Q): playtest A needs Q at the keyboard. 3B.1's dependencies (3A.3,
+    3A.6) were done.
+  - **A session time of day** (Q's pick in the plan):
+    - the status bar's clock shows it, with the elapsed time beside it;
+    - releases are said and shown in it;
+    - the event log keeps m:ss.
+    - 14:00 (`SESSION_START_MIN`, mine) for now. Because the radio is made before the session,
+      both read the constant; when setup can set it, it goes to both.
+  - **Equivalence by hash, without the new fields** (Q): the planned "hashes unchanged" couldn't
+    hold, because `stateHash` serializes the whole world and throws on undefined.
+  - **Destinations are city codes from `CITIES`** (ATL, LHR), not ICAO: ground stops (C12, 3B.5)
+    name them that way. 29 hub cities were added so every destination can be said.
+  - **No new `clockSpoken`:** `spoken.ts` `timeSpoken` already says "fourteen fifty-two", "oh
+    five" and "hundred". It picks between words and digits, as the readback of "release time
+    1452" does.
+  - **The release RNG is its own** (`RampState.releaseRng`), so drawing releases moves nothing
+    else: the hashes show it.
+  - **Expected taxi-out:** the shortest open way over taxiways (no ramp lanes) to the nearest
+    front hold of any departing line, at the nominal taxi speed, with no waits. An estimate, as an
+    EDCT is set from scheduled taxi time.
+  - **Builder values, for Q at playtest B:**
+    - `RELEASE_SHARE` 0.1 / 0.2 / 0.3 / 0.4 by level;
+    - `RELEASE_LATE_S` [0, 15 min];
+    - the check-in wordings (the PRD tags them [Unverified]).
+  - **Correction to 3A.10's record:** its soak zaps were 15, not 17, by its own per-seed table.
 
 ## Next Up
 
 - **3A.9 — Playtest A** (PLAN.md, Phase 3A): Q plays KJFK from the setup screen to the end report,
   20+ minutes at busy, mouse, typing and voice. Depends on 3A.1–3A.8 and 3A.10, all done.
-  **Carry in:** the soak's zaps rose 12 → 17 with 3A.10 (Q: look at it in playtest A);
+  **Carry in:** the soak's zaps rose 12 → 15 with 3A.10 (corrected from 17; Q: look at it in
+  playtest A); with 3B.1, a release on some check-ins and `REL` on their strips (nothing enforces
+  it until 3B.2);
   `WARM_MAX_FILL` 0.5 and `WARM_FULL_MISSES` 50 for Q to judge.
+- **Then 3B.2 — Tower launches only inside the window** (depends on 3B.1, done).

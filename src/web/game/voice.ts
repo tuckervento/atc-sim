@@ -36,6 +36,7 @@ import { pick, seededRng } from '../../voice/rng.ts';
 import { PILOT_VOICES, VoiceAssigner } from '../../voice/voice-assign.ts';
 import type { VoiceSpec } from '../../voice/voices.ts';
 import type { SessionRadio } from './session.ts';
+import { SESSION_START_MIN, timeOfDay } from './time-of-day.ts';
 
 /** How many neighbours a new flight's voice should differ from (6 pilot voices, Daniel's among them since P.12: 5 others). */
 export const NEARBY_COUNT = 5;
@@ -84,6 +85,8 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
       return callsignSpoken(callsign, type);
     },
     style: (callsign) => styleFor(callsign, seed),
+    // The session's time of day: fixed for now, so read here, not from the session made after (time-of-day.ts).
+    timeOfDay: (tick) => timeOfDay(SESSION_START_MIN, tick),
     rng,
   };
 

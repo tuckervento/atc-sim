@@ -1134,6 +1134,16 @@ function leadIn(
  * travelled, and never reuses `used`. Ways in are a few edges long, so a linear scan for the
  * nearest label is enough. Ties go to the label queued first, which keeps it deterministic.
  */
+/**
+ * The length of the shortest open way from `start` to a node `isGoal` accepts, over edges `edgeOk`
+ * accepts, meters; null: there's none. For an estimate, not a route (3B.1's expected taxi-out,
+ * release.ts): it's shortestWay's search, with no route to follow.
+ */
+export function shortestWayM(index: AirportIndex, start: NodeId, edgeOk: (edge: Edge) => boolean, isGoal: (node: NodeId) => boolean): number | null {
+  const steps = shortestWay(index, start, null, [], (e) => !e.closed && edgeOk(e), isGoal, () => true);
+  return steps === null ? null : steps.reduce((m, step) => m + edgeLength(index, step.edge), 0);
+}
+
 function shortestWay(
   index: AirportIndex,
   start: NodeId,

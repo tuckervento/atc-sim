@@ -18,10 +18,10 @@ function lines(...events: SimEvent[]): LogLine[] {
 
 describe('logEvents: the pilots calling ground', () => {
   it('a check-in gives the taxilane and the ATIS letter the pilot has, stamped with its sim time', () => {
-    expect(lines({ tick: 7240, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: 'O' })).toEqual([
+    expect(lines({ tick: 7240, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: 'O', release: null })).toEqual([
       { tick: 7240, time: '12:04', kind: 'pilot', callsign: 'DAL4', text: 'DAL4 taxiing on KF, information O' },
     ]);
-    expect(lines({ tick: 10, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: null })[0]?.text).toBe('DAL4 taxiing on KF');
+    expect(lines({ tick: 10, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: null, release: null })[0]?.text).toBe('DAL4 taxiing on KF');
   });
 
   it('clear of the runway gives the runway and the exit, if it has a name', () => {

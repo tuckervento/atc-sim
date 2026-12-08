@@ -1,4 +1,5 @@
-// The status bar's text (Phase 3 PLAN 3A.6; PRD §5): the clock, the runway configuration in use,
+// The status bar's text (Phase 3 PLAN 3A.6; PRD §5): the clock (the session's time of day, 3B.1,
+// and the time elapsed, as the log writes it), the runway configuration in use,
 // tower's pending crossing requests, and the live counts. ATIS (3C.1) and traffic-flow notices
 // (3B.5) join it later. Pure: no DOM.
 
@@ -7,10 +8,13 @@ import { crossingRequests, TICK_HZ } from '../../sim/sim.ts';
 import { counterRows, type CounterValues } from './counters.ts';
 import { formatSimTime } from './event-log.ts';
 import type { Session } from './session.ts';
+import { timeOfDay } from './time-of-day.ts';
 
 export interface StatusBar {
-  /** The sim clock, as the log writes it. */
+  /** The session's time of day (time-of-day.ts): "14:12". */
   clock: string;
+  /** The time since the sim's start, as the log writes it: "12:34". */
+  elapsed: string;
   /** Each runway end in use and its roles: "31L DEP/ARR · 31R ARR". */
   config: string;
   /** Crossings asked of tower and not yet approved: "TWR: DAL4 36 requested · JBU12 36 held". */
@@ -23,7 +27,8 @@ const PLACEHOLDER = '—';
 
 export function statusBar(session: Session): StatusBar {
   return {
-    clock: formatSimTime(session.sim.world.tick / TICK_HZ),
+    clock: timeOfDay(session.startOfDayMin, session.sim.world.tick),
+    elapsed: formatSimTime(session.sim.world.tick / TICK_HZ),
     config: configText(session),
     tower: towerText(session),
     counts: countsText(session.counters.read()),

@@ -22,7 +22,17 @@ const CITIES: Readonly<Record<string, string>> = {
   ORD: 'Chicago', DFW: 'Dallas', DCA: 'Washington', IAD: 'Dulles', MCO: 'Orlando', FLL: 'Fort Lauderdale',
   LAS: 'Las Vegas', DEN: 'Denver', PHX: 'Phoenix', CLT: 'Charlotte', LHR: 'Heathrow', CDG: 'Paris',
   FRA: 'Frankfurt', MAD: 'Madrid', DUB: 'Dublin', AMS: 'Amsterdam', DOH: 'Doha', ZRH: 'Zurich', DXB: 'Dubai',
+  // The traffic's destinations (3B.1, web traffic.ts DESTINATIONS).
+  MSP: 'Minneapolis', DTW: 'Detroit', SLC: 'Salt Lake', SJU: 'San Juan', TPA: 'Tampa', BUF: 'Buffalo', PDX: 'Portland',
+  YYZ: 'Toronto', MEX: 'Mexico City', MUC: 'Munich', MAN: 'Manchester', SNN: 'Shannon', KEF: 'Keflavik', IST: 'Istanbul',
+  WAW: 'Warsaw', LIS: 'Lisbon', CPH: 'Copenhagen', ARN: 'Stockholm', FCO: 'Rome', VIE: 'Vienna', HEL: 'Helsinki',
+  AUH: 'Abu Dhabi', DEL: 'Delhi', SIN: 'Singapore', ICN: 'Seoul', PEK: 'Beijing', TPE: 'Taipei', HND: 'Haneda', HKG: 'Hong Kong',
 };
+
+/** Whether citySpoken says `code` as a city ("ATL", "Atlanta"), not spelled out. */
+export function isKnownCity(code: string): boolean {
+  return Object.hasOwn(CITIES, code);
+}
 
 function word(list: readonly string[], i: number): string {
   const w = list[i];
