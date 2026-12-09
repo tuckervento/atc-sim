@@ -20,6 +20,7 @@ import { parseInterpParam, parseRadioFxParam, parseSetupParams, setupSearch, typ
 import { showSetup } from './game/setup.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
+import { mapClick } from './game/map-click.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
@@ -216,27 +217,43 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   /**
    * A click on the map (3A.2). On an aircraft, or with Shift: selection, as before. Elsewhere, with
    * a primary aircraft on ground's frequency, near a taxi-graph node: the route being drawn for it
-   * goes on to that node (Option-click: marks that node instead). Anywhere else: deselect.
+   * goes on to that node (Option-click: marks that node instead). Anywhere else: deselect, but a
+   * route being drawn is kept and the log says why (3A.12). The decision is map-click.ts's.
    */
   function pick(callsign: string | null, clicked: { shift: boolean; alt: boolean; world: [number, number]; view: { scale: number } }): void {
     const lead = primary(selection);
-    if (callsign !== null || clicked.shift || lead === null || getAircraft(session.sim, lead).controller !== 'ground') {
-      select(click(selection, callsign, clicked.shift));
-      return;
-    }
     const index = session.sim.index;
-    const node = nearestNode(index, clicked.world, SNAP_PX / clicked.view.scale);
-    if (node === null) {
-      select(click(selection, null, false));
-      return;
+    const action = mapClick({
+      selection,
+      drawing: draft !== null,
+      primaryOnGround: lead !== null && getAircraft(session.sim, lead).controller === 'ground',
+      callsign,
+      shift: clicked.shift,
+      alt: clicked.alt,
+      snap: () => nearestNode(index, clicked.world, SNAP_PX / clicked.view.scale),
+    });
+    switch (action.kind) {
+      case 'select':
+        select(action.selection);
+        return;
+      case 'none':
+        return;
+      case 'missed':
+        panel.appendLines([infoLine(session, `${lead}: ${action.message}`)]);
+        return;
+      case 'mark':
+        if (draft !== null) setDraft(toggleMarkAt(index, draft, action.node));
+        return;
+      case 'extend': {
+        if (lead === null) throw new Error('extend with no primary');
+        const next = extendTo(index, draft ?? startDraft(lead, routeStartOf(session.sim, lead)), action.node);
+        if (next === null) panel.appendLines([infoLine(session, `${lead}: no way along open taxiways from the drawn route's end to there`)]);
+        else setDraft(next);
+        return;
+      }
+      default:
+        return action satisfies never;
     }
-    if (clicked.alt) {
-      if (draft !== null) setDraft(toggleMarkAt(index, draft, node));
-      return;
-    }
-    const next = extendTo(index, draft ?? startDraft(lead, routeStartOf(session.sim, lead)), node);
-    if (next === null) panel.appendLines([infoLine(session, `${lead}: no way along open taxiways from the drawn route's end to there`)]);
-    else setDraft(next);
   }
 
   function setDraft(next: Draft | null): void {

@@ -1,31 +1,62 @@
 # STATUS
 
-_Last updated: 2026-12-09 (3A.11 done; next: Q orders 3A.12–3A.14, 3D.4, 3B.2)_
+_Last updated: 2026-12-09 (3A.12 done, Q's play check pending; next: Q orders 3A.13, 3A.14, 3D.4, 3B.2)_
 
 ## Snapshot
 
-13 of 32 tasks done: 3A.1–3A.11, 3B.1 and 3D.1.
+14 of 32 tasks done: 3A.1–3A.12, 3B.1 and 3D.1.
 
-**3A.11:** the ramp no longer shuts an entrance on an arrival ground has already cleared to it
-(playtest A's T8 jam). When an entrance does close, ramp says so.
-- **A:** the gate choice prefers gates that leave every such arrival a gate from its entrance.
-  If none does, it picks as before (a preference, not a refusal; Q).
-- **C:** `ramp-entrance-closed`, shown in the event log as "RAMP: BAW9506 no gate from NC (TA has
-  one)". It's off the air.
-- **Cost:** about 12% on the soak (seed 10 alone: 86 / 96 / 86 s, base / after / base). Accepted
-  (Q). C's once-a-second check is about 8 points of it.
-- **Zaps stay 15** (0 2 2 2 2 3 3 0 1 0, seed for seed). So A doesn't explain 3A.10's 12 → 15,
-  which is still open.
+**3A.12:** a miss while drawing a route no longer throws the route away.
+- **The cause** (`investigations/click-route-ramps.md`): a click with no taxiway node within 12
+  px deselected, and deselecting drops the route.
+  - Gates, ramps and mid-taxiway points never snap. At KJFK, 33 of T8's 39 gates are more than
+    91 m from a snappable node.
+  - The highlighted gates of a selected arrival sit inside the ramp.
+- **Q picked F1 only.** While a route is drawn, a miss (Option-click too) keeps it and the log
+  says "no taxiway there (Esc drops the route)". With no route, a miss deselects as before.
+- **Q's play check is pending** (Q away 8 h). The browser check passed (headless Chrome, real clicks).
 
 **Checks:**
-- typecheck exit 0; `npm test` 1085 of 1085.
-- `npm run test:soak` 10 of 10.
-- The 12 game-session hashes are identical.
+- typecheck exit 0; `npm test` 1090 of 1090.
+- No sim change, so the soak and hashes aren't needed.
 
-Not committed. Next: Q orders 3A.12 (click-routing to ramps), 3A.13 (31R default exits), 3A.14
+3A.11 committed (12f1a10). 3A.12 not committed. Next: Q orders 3A.13 (31R default exits), 3A.14
 (4L/4R), 3D.4 (open routes) and 3B.2.
 
 ## Completed
+
+- [x] 3A.12 — Click-routing to ramps — done 2026-12-09 (me, inline on main; not committed). Q's
+  verdict in play **pending** (Q away). Decisions in Deviations "3A.12". Verified:
+  - **Cause first** (PLAN): `investigations/click-route-ramps.md`.
+    - `main.ts` `pick`: a plain click with no snappable node within `SNAP_PX / scale` (12 px) ran
+      `select(click(sel, null, false))`, and `select` drops the route.
+    - `nearestNode` snaps only to nodes on open taxiways: no gates, stands, ramp lanes or mid-edge
+      points.
+    - Six theories for "near a ramp area"; the strongest is clicking a highlighted gate in the
+      ramp.
+  - **Reproduction** (`route-draw.test.ts` +1, KJFK): T8 gate 14's node and the middle of B (the
+    playtest's way home to NC) both give `nearestNode(…, 91) === null`. It pins the fact and stays
+    green: F1 doesn't change snapping.
+  - **Refactor, no behavior change:** `pick`'s decision moved into pure
+    `src/web/game/map-click.ts` `mapClick` (select / extend / mark / none). `main.ts` applies it.
+    New `map-click.test.ts` pins today's branches (3 tests, green). `npm test src/web` 355 of 355
+    after.
+  - **F1 (Q's pick):** near no node while a route is drawn, `mapClick` returns `missed`, so the
+    route and selection stay. `main.ts` logs "<cs>: no taxiway there (Esc drops the route)". The
+    same goes for Option-click. With no route, a miss still deselects. Test: `map-click.test.ts`
+    "near no node while a route is drawn…", red (`{ kind: 'select', selection: [] }`), then green.
+  - **Checks:** typecheck exit 0; **`npm test` 1090 of 1090** (123 files, 98 s). Nothing under
+    `src/sim/` changed, so no soak or hashes.
+  - **In the browser** (dev, no voice server, nothing paid; my own headless Chrome driven over
+    CDP with real mouse events, since the DevTools MCP was held by another session), KJFK busy
+    seed 123, paused, SIA7072 selected by its strip:
+    - A click on node n45366528 (A/NC) drew a route (screenshot: white line along A and N).
+    - A click on gate 14's node, then on mid-B (the two points `route-draw.test.ts` pins): both
+      times "SIA7072: no taxiway there (Esc drops the route)" was logged, SIA7072 stayed
+      selected and the route stayed drawn.
+    - Esc: the route went, SIA7072 stayed selected. Esc again: deselected.
+    - With no route, a click on gate 14 deselected and logged nothing. No page errors.
+  - **Not done:** Q's play check. Carried.
 
 - [x] 3A.11 — Ramp keeps cleared arrivals' entrances open — done 2026-12-09 (me, inline on main;
   not committed). Fixes A + C from `investigations/t8-entrance-jam.md`, as Q chose. Decisions in
@@ -1011,9 +1042,22 @@ Not committed. Next: Q orders 3A.12 (click-routing to ramps), 3A.13 (31R default
 - **About 12% soak cost accepted** (Q, over making C event-driven).
 - **Zaps 12 → 15 (3A.10) still unexplained.** A leaves the count unchanged seed for seed.
 
+### 3A.12 — Click-routing to ramps (2026-12-09)
+
+- **F1 only** (Q, from F1 miss-keeps-route; F2 click a gate to go home; F3 snap to edges; and
+  waiting arrivals not taking a click while drawing). Theory 3 is left as is: a click on another
+  ground aircraft waiting at an entrance still takes the selection and drops the route.
+- **F4 (Option-click on nothing) came with F1:** it's the same miss, so it keeps the route too.
+- **The reproduction test stays green:** it pins `nearestNode`'s misses, which F1 leaves alone.
+  The red-then-green test is `mapClick`'s.
+- **A refactor came first:** `pick`'s decision moved into `map-click.ts`, so it could be tested
+  without the DOM. That's a new module, not in PLAN's file list.
+
 ## Next Up
 
-- **Q orders the next task** from: 3A.12 (click-routing to ramps: reproduce first), 3A.13 (31R
-  default exits), 3A.14 (4L/4R configurations; design with Q first), 3D.4 (open routes; design
-  approved) and 3B.2 (tower launches only inside the window).
-- **Carry:** the soak's zaps 12 → 15 from 3A.10, still unexplained after 3A.11.
+- **Q orders the next task** from: 3A.13 (31R default exits), 3A.14 (4L/4R configurations; design
+  with Q first), 3D.4 (open routes; design approved) and 3B.2 (tower launches only inside the
+  window).
+- **Carry:**
+  - **Q's play check of 3A.12:** a miss while drawing keeps the route and logs why.
+  - The soak's zaps 12 → 15 from 3A.10, still unexplained.

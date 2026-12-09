@@ -29,6 +29,18 @@ describe('nearestNode', () => {
     expect(nearestNode(TEST, [x + 30, y + 400], 10)).toBeNull();
   });
 
+  it('finds nothing at two clicks a player routing a T8 arrival home makes: its highlighted gate, and midway along B (3A.12 reproduction, KJFK)', () => {
+    // 12 px (main.ts SNAP_PX) at KJFK's fitted zoom is ~70–90 m; 91 m is the generous end. Before
+    // 3A.12 a miss deselected, dropping the route; now a route being drawn is kept (map-click.ts,
+    // investigations/click-route-ramps.md).
+    const kjfk = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+    const gate14 = kjfk.nodes.get('n9020941104'); // T8 gate 14 (g974788090): 262 m from a snappable node
+    const b = kjfk.edges.get('w162535324-n45366573-n1744051798'); // taxiway B, the playtest's way home to NC: its middle is 151 m from one
+    if (!gate14 || !b) throw new Error('KJFK: no gate 14 node or edge B');
+    expect(nearestNode(kjfk, [gate14.x, gate14.y], 91)).toBeNull();
+    expect(nearestNode(kjfk, [-1036.7, 587.7], 91)).toBeNull();
+  });
+
   it('ignores nodes that only ramp lanes or runways meet', () => {
     // l7A is a ramp-lane node; r1C is on runway 9/27, met by taxiway C (so it counts).
     const [x, y] = at('l7A');
