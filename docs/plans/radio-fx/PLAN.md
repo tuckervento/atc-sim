@@ -52,7 +52,7 @@ without touching the sim, the server, the voice roster or the Radio's timing.
   a voice needs one.
 - **Recorded clips:**
   - The main checkout has 24 kHz mono PCM16 WAVs at
-    `/Users/tucker/code/atc-sim/spikes/voice-loop/samples/<provider>/<voice>/<line>-x<speed>.wav`
+    `spikes/voice-loop/samples/<provider>/<voice>/<line>-x<speed>.wav`
     for Sebastian, Derrick and Gary (Cartesia ×1.25) and Daniel (ElevenLabs ×0.9). Lines are 05,
     06, 24 and 31.
   - That folder is gitignored, so the worktree doesn't have it.
