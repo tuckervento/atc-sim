@@ -1,37 +1,69 @@
 # STATUS
 
-_Last updated: 2026-12-08 (3D.1 done, obey only, ahead of 3A.9; 3A.9, playtest A, next)_
+_Last updated: 2026-12-09 (3A.9, playtest A, done; 3A.11–3A.14 added from it; 3A.11 next)_
 
 ## Snapshot
 
-11 of 27 tasks done: 3A.1–3A.8, 3A.10, 3B.1 and **3D.1**. Both 3B.1 and 3D.1 were taken ahead of
-3A.9 while Q was away from the keyboard (Q).
+12 of 32 tasks done: 3A.1–3A.10, 3B.1 and 3D.1. The plan grew from 27 to 32: 3D.4, open routes
+(Q, 2026-12-09, from the 12-07 playtest), and 3A.11–3A.14 from playtest A.
 
-**3D.1:** crossers obey. An aircraft cleared across a runway no longer yields to tower's movers
-at the runway's crossing node. Built as a dev switch, then made the only behavior with the switch
-dropped (Q, 2026-12-08, after the impact was laid out).
-- **The change is narrow** (probes, in Completed). Crossers yielded to tower's movers only on the
-  ground and within 300 m, which is 4–7 s at rollout speed. So it matters only for a crosser on a
-  stale clearance already moving onto a runway as an arrival rolls close.
-- **The soak can't show it:** the bot crosses only on a current approval. The soak, the obey run
-  and the equivalence hashes are all identical to before.
+**Playtest A (3A.9):** KJFK at busy, seed 123, about 31 min, mouse and voice (plus 3 typed
+commands).
+- **Liked:** warm start ("a lot more fun at the beginning"), releases, crossers obey.
+- **Session-ending jam at T8, root-caused:** ramp handed AAL1067 a gate (31C) after BAW9506 had
+  already been cleared to the same entrance, NC. Parked there, AAL1067 shut NC to every gate a
+  B789 fits (9 → 0). BAW9506 couldn't turn around. Gate choice protects only the ramp's own
+  arrivals' ways in, not those ground has cleared to an entrance
+  (`investigations/t8-entrance-jam.md`). Fix → **3A.11**.
+- **The end report wasn't seen** (Q exited the jammed session). 3A.5 is judged in playtest B
+  (Q).
+- Notes became 3A.11–3A.14 and four BACKLOG entries (in Completed).
 
-**Checks:**
-- `npm test` 1082 of 1082; typecheck exit 0.
-- `npm run test:soak` 10 of 10, each seed's line the same as 3B.1's.
-- The equivalence hashes are unchanged.
+**Not looked at:** the soak's zaps 12 → 15 from 3A.10. Carried to 3A.11, whose soak check is the
+next chance.
 
-**Correction (in 3B.1):** 3A.10's soak zaps were 15, not 17, so the rise to carry into playtest A
-is **12 → 15**.
-
-3A.10 (be1ffd8), 3B.1 (ea1f2e4) and a playtest fix for drawn routes (a7c9983) are committed; 3D.1
-isn't yet. Next: 3A.9, playtest A, then
-3B.2.
+3D.1 is committed (3deadb1); the line here that said it wasn't was stale. 3A.9's records and the
+new PLAN tasks are uncommitted. Next: **3A.11**, then Q orders 3A.12–3A.14, 3D.4 and 3B.2.
 
 ## Completed
 
+- [x] 3A.9 — Playtest A — done 2026-12-09 (Q played; me, notes and investigation). No code
+  changed. Notes: `investigations/playtest-a-2026-12-09.md`. Decisions in Deviations "3A.9".
+  - **Session:** KJFK, busy, seed 123, HEAD 3deadb1. About 31 min (paused at 31:17, 14:31). Mouse
+    and voice; the voice log shows 3 typed commands. Ended jammed at T8; Q exited without the end
+    report.
+  - **Verdicts (Q's words where given):**
+    - 3A.1 drawn routes → terse: no notes raised.
+    - 3A.2 mouse drawing: works, but "clicking routes can still be super temperamental and
+      frustrating, often end up deselecting the route, especially for returning to ramps" →
+      **3A.12**.
+    - 3A.3 traffic levels: no notes raised. "We need to start getting 4L and 4R in the mix" →
+      **3A.14**.
+    - 3A.4 setup screen: no notes raised.
+    - 3A.5 end of session and report: **not seen.** Judged in playtest B (Q).
+    - 3A.6 strips and status bar: no notes raised. The help paragraph under the console is "too
+      hard" → BACKLOG (`?` help popup).
+    - 3A.7 radio log toggle: works, but "too hard to read" → BACKLOG (log follows the selection).
+    - 3A.8 tugs: no notes raised (Q expected a tug was the only way out of the jam).
+    - 3A.10 warm start: "makes it a lot more fun at the beginning". `WARM_MAX_FILL` 0.5 and
+      `WARM_FULL_MISSES` 50 stand.
+    - Carried in: releases (3B.1) "look good"; crossers obey (3D.1) "good".
+  - **The T8 jam** (Q: "dead … it didn't feel like i caused this"; dug into at Q's request):
+    `investigations/t8-entrance-jam.md`.
+    - Q in the paused tab: BAW9506 (B789) "waiting for a gate at T8" at NC, NC dark, TA lit.
+      AAL1067 (B738) ramp's, at a gate node by NC, not waiting.
+    - Scratch probe (empty KJFK, `entrancesFor` for a B789 at NC): **NC 9 gates; with a B738 at
+      31C (g974788094), 0**; at 31A, 1; at 31B, 8; at 33, 9. TA 11 throughout.
+    - Voice log: 13:15 AAL1067 waiting at NC; **13:22 BAW9506 cleared to NC**; 13:23 AAL1067 to
+      ramp (gate picked); 13:23 BAW9506 to ramp.
+    - Cause: `acceptableGates` protects the ways in only of the ramp's own `taxi-in` arrivals,
+      not of arrivals ground has cleared to an entrance or that are waiting at one.
+  - **Notes routed (Q's OK):** PLAN 3A.11 (the jam: fixes A + C, Q's pick), 3A.12 (click-routing
+    to ramps), 3A.13 (31R default exits), 3A.14 (4L/4R). BACKLOG: `?` help popup, radio log
+    follows selection, pauses in the middle of lines, routing on the north side of 31R.
+
 - [x] 3D.1 — Crossers obey without second-guessing — done 2026-12-08 (me, inline on main, ahead
-  of 3A.9; not committed). Built as PLAN's dev switch, then made the only behavior (Q). Decisions
+  of 3A.9; committed as 3deadb1). Built as PLAN's dev switch, then made the only behavior (Q). Decisions
   in Deviations "3D.1". Verified:
   - **Sim:** in `trafficStop`'s converging loop, a taxiing aircraft skips a tower mover
     (`other.tower`) at a node with a runway edge. traffic.ts header: "Crossers obey". No option,
@@ -879,13 +911,26 @@ isn't yet. Next: 3A.9, playtest A, then
   - **Start keeps the URL's other parameters** (`setupSearch`): the switch needed it; kept
     because it fixes `radiofx` and `interp`, which Start used to drop.
 
+### 3A.9 — Playtest A (2026-12-09)
+
+- **Short of PLAN's "to the end report"** (Q). The session jammed at T8 and Q exited before ending
+  it, so 3A.5 wasn't seen. Q chose to judge it in playtest B (3B.8) rather than re-run now; 3B.6
+  adds delay accounting to the report anyway.
+- **Five tasks have no verdict, recorded as "no notes raised"**: 3A.1, 3A.3, 3A.4, 3A.6, 3A.8.
+  Q gave no explicit verdict on them, and I didn't infer one.
+- **The jam was investigated within the playtest** (Q: "dig in now"). Only read-only probes ran: a
+  scratch script outside the repo and the voice log. The fix is its own task, 3A.11 (Q: "A and C,
+  new task").
+- **Not looked at:** the soak's zaps 12 → 15 from 3A.10, which Q had asked to look at here. Moved
+  to 3A.11's carry-in.
+- **Task ids:** the playtest's tasks went into Phase 3A as 3A.11–3A.14, after 3A.9. Their order
+  after 3A.11, against 3D.4 and 3B.2, is Q's call.
+
 ## Next Up
 
-- **3A.9 — Playtest A** (PLAN.md, Phase 3A): Q plays KJFK from the setup screen to the end report,
-  20+ minutes at busy, mouse, typing and voice. Depends on 3A.1–3A.8 and 3A.10, all done.
-  **Carry in:** the soak's zaps rose 12 → 15 with 3A.10 (corrected from 17; Q: look at it in
-  playtest A); with 3B.1, a release on some check-ins and `REL` on their strips (nothing enforces
-  it until 3B.2);
-  `WARM_MAX_FILL` 0.5 and `WARM_FULL_MISSES` 50 for Q to judge; with 3D.1, crossers obey: a
-  crossing on a stale clearance can now end in a collision.
-- **Then 3B.2 — Tower launches only inside the window** (depends on 3B.1, done).
+- **3A.11 — Ramp keeps cleared arrivals' entrances open** (PLAN.md, Phase 3A): fixes A + C from
+  `investigations/t8-entrance-jam.md`. The staged test is the first step: a B738 waiting at T8's
+  NC, a B789 cleared to NC, the B738 to ramp. It must be seen red (ramp picks 31C on some seeds)
+  before the fix. **Carry in:** the soak's zaps 12 → 15 from 3A.10, not looked at in playtest A.
+- **Then: Q orders** 3A.12 (click-routing to ramps), 3A.13 (31R default exits), 3A.14 (4L/4R),
+  3D.4 (open routes) and 3B.2 (tower launches only inside the window).

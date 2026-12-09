@@ -256,6 +256,56 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Acceptance: Q's verdict on each 3A task, recorded in STATUS. New notes become tasks (new ids)
     or `BACKLOG.md` entries.
 
+- [ ] **3A.11 — Ramp keeps cleared arrivals' entrances open** (added 2026-12-09, Q, from
+  playtest A)
+  - Scope:
+    - **A:** the ramp's gate test (`acceptableGates`, `src/sim/ramp.ts`) also protects arrivals
+      ground has cleared to one of the terminal's entrances, or that are waiting at one. A gate is
+      refused if, parked there, it would leave such an arrival with no gate from its entrance. This
+      mirrors the existing protection for the ramp's own `taxi-in` arrivals.
+    - **C:** when an arrival's entrance stops offering it a gate (cleared to it, or waiting there),
+      ramp says so, with an event and a log line (e.g. "BAW9506, no gate from NC"), while the
+      player can still reroute it.
+  - Depends on: 3A.9
+  - Acceptance:
+    - A staged KJFK test of playtest A's jam: a B738 waiting at T8's NC, a B789 cleared to NC
+      behind it, and the B738 handed to ramp. Over many seeds, ramp never gives the B738 a gate
+      that leaves the B789 none from NC (31C did: NC 9 → 0). Seen red before the fix.
+    - C's event fires when a cleared arrival's entrance closes and not otherwise (tests).
+    - Equivalence hashes and the soak 10 of 10. Any change in counts is explained in STATUS.
+  - Context: `investigations/t8-entrance-jam.md`. Seed 123, busy: ramp gave AAL1067 a gate after
+    BAW9506 was already cleared to NC. Parked there, it shut NC to every gate a B789 fits, and
+    BAW9506 couldn't turn around. Q: "it didn't feel like i caused this."
+
+- [ ] **3A.12 — Click-routing to ramps** (added 2026-12-09, Q, from playtest A)
+  - Scope: reproduce first, then fix. Q: "clicking routes can still be super temperamental and
+    frustrating, often end up deselecting the route, especially for returning to ramps". Q
+    thought they were clicking near a ramp area when the route was deselected.
+  - Depends on: 3A.2
+  - Acceptance: the cause found and written up before any fix. A test that reproduces the
+    deselection, seen red, then green. Q's verdict in play.
+
+- [ ] **3A.13 — Default exit preferences for 31R** (added 2026-12-09, Q, from playtest A)
+  - Scope: per runway end in the configuration data, a default exit order that tower uses when
+    the player hasn't set one (P.19's list still overrides it). I propose 31R's (and 31L's) order,
+    and Q adjusts. Q: "still seeing a predominance of arrivals exiting on the north side of 31R
+    … i feel like we should just hard code the correct preferences."
+  - Depends on: none
+  - Acceptance: a test that tower takes the data's first usable exit; the player's list still
+    wins. The soak 10 of 10, with changes explained. Q's verdict in play.
+  - Context: today `decideLanding` (`src/sim/tower.ts`) picks uniformly at random from the exits
+    the arrival can brake for, and 31R lists 13 on both sides. The north-side exits also lead to
+    awkward routes (playtest A: "taxi ramp via W C6 …" was unable because W and C6 don't meet).
+
+- [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
+  - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
+    departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting
+    4L and 4R in the mix". Which configurations, and how a session picks one, is to be designed
+    with Q first.
+  - Depends on: 3A.3
+  - Acceptance: the airport validates; a session test in each new configuration; the soak covers
+    it, 10 of 10. Q's verdict in play.
+
 ### Phase 3B: Delays
 
 - [ ] **3B.1 — Departures carry destinations and release times**
