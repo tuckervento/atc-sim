@@ -406,18 +406,45 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     `npm run voice-regression -- --audio spikes/voice-loop/test-set/audio --variant terse` runs
     at ≥ 30 of 33, spend recorded. If $1 of runs doesn't get there, stop and report.
 
+- [ ] **3D.4 — Open routes: taxi to a clearance limit** (added 2026-12-09, Q, from playtest)
+  - Scope: the design is `docs/plans/phase3/open-routes-design.md` (approved by Q 2026-12-09);
+    build what it describes. In short:
+    - "Taxi via A, B, hold short of C" with no destination: `Destination` gains `kind: 'limit'`.
+      The aircraft taxis the vias, stops short of C, reports "holding short of C", and waits
+      ("awaiting instructions"). "Continue" there is refused. A runway can be the limit.
+    - Typed `taxi via A B hs C`: the last target is the limit. Spoken and drawn routes say the same.
+      A drawn route that ends off a destination pulls back to its last named junction.
+    - At a taxiway junction with no hold line in the data (≈98% of them), any taxiway hold-short,
+      not just a limit, stops a fixed distance (start ~50 m) before the junction instead of at the
+      previous graph node. Runway hold-shorts and the data's own hold lines are unchanged.
+  - Depends on: 3D.1. It shares stop and movement code and is in progress in the same working
+    tree. Start from main after it's committed.
+  - Acceptance:
+    - The design's test list ("Left to the builder"), each run and passing: the resolver (taxiway
+      and runway limits, unable, ambiguous, the same stop as an ordinary hold-short), the terse
+      round-trip, say-route pull-back, the new stop distance, and a session test that stages a
+      31R arrival on the ring road and then routes it on to T4.
+    - Re-baselined deliberately, each change explained in STATUS: hold-short stop positions in
+      existing tests. The soak 10 of 10.
+    - Voice: limit cases added to the regression set, offline checks passing. Live runs only with
+      Q's go-ahead, not gated.
+  - Context: Q's playtest, 2026-12-07: "as the ground control, I feel like I should be able to
+    send a plane anywhere … it feels limiting that my route given to a plane always needs to end in
+    their final terminal." Used for staging out of the way and for giving a long route in pieces.
+
 ### Phase 3E: Acceptance
 
 - [ ] **3E.1 — A 30+ minute peak session, by voice**
   - Scope: Q plays KJFK at peak from setup to the end report, by voice.
-  - Depends on: 3A.9, 3B.8, 3C.5, 3D.1–3D.3
+  - Depends on: 3A.9, 3B.8, 3C.5, 3D.1–3D.4
   - Acceptance: Q's verdict. From the session's log: latency median and p95 (3D.2's measure)
     against 2.0 s and 3.0 s, and $/hr at peak against $5 and $10. The soak 10 of 10 at full peak
     (3B.7).
 
 ## Parallelizable Tracks
 
-- 3D.1, 3D.2 and 3D.3 depend on nothing: any time, beside anything.
+- 3D.1, 3D.2 and 3D.3 depend on nothing: any time, beside anything. 3D.4 follows 3D.1 (shared
+  stop/movement code), then runs beside 3B.
 - 3A.1 → 3A.2 (mouse) is independent of the rest of 3A; doing it first speeds up every playtest.
 - 3A.5, 3A.6, 3A.7 and 3A.8 are independent of each other and of 3A.3 → 3A.4. They all touch
   `ui.ts` and `index.html`: merge-conflict risk only.
