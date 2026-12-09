@@ -296,7 +296,8 @@ describe('arrivals waiting', () => {
     addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', airline: 'BAW', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
     transmit(sim, 'BAW1 taxi ramp via TC, monitor ramp');
     const events = runUntil(sim, (e) => e.type === 'arrived', 600);
-    expect(events.filter((e) => e.callsign === 'BAW1').map((e) => e.type)).toEqual(['command-applied', 'command-applied', 'arrived']);
+    // Cleared to TC with both T2 gates taken: ramp says so on its way (3A.11).
+    expect(events.filter((e) => e.callsign === 'BAW1').map((e) => e.type)).toEqual(['command-applied', 'command-applied', 'ramp-entrance-closed', 'arrived']);
     step(sim, 10);
     expect(getAircraft(sim, 'BAW1')).toMatchObject({ controller: 'ground', status: 'arrived' });
     expect(getGate(sim, 'T2-B2').occupant).toBe('UAE5');
@@ -591,6 +592,47 @@ describe("gates an arrival can be given (gatesFor, the ramp's own test)", () => 
     runUntil(sim, (e) => e.type === 'arrived-at-gate' && e.callsign === 'CPA5278', 10 * 60 * 10);
     step(sim, 5);
     expect(rampRecord('CPA6089')?.gate).toBe(given);
+  });
+
+  it("doesn't give a gate that shuts an entrance on an arrival ground has already cleared to it: a B738 handed to ramp at NC leaves the B789 cleared in behind it a gate from NC (3A.11, playtest A, seed 123: AAL1067 at 31C, BAW9506) (KJFK)", () => {
+    // Real sim: the B738 taxis to NC and waits there, ground's; the B789 is cleared to NC behind
+    // it; only then is the B738 handed to ramp. Parked at 31C (g974788094) a B738 leaves a B789
+    // none of NC's 9 gates (investigations/t8-entrance-jam.md).
+    const shut: { seed: number; gate: string | undefined }[] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+      const sim = createSim(KJFK, { seed });
+      addAircraft(sim, { callsign: 'AAL1', type: 'B738', role: 'arrival', airline: 'AAL', terminal: 'T8', at: { kind: 'node', node: 'n457816316', arrivedVia: null } });
+      transmit(sim, 'AAL1 taxi ramp via NC');
+      runUntil(sim, (e) => e.type === 'arrived' && e.callsign === 'AAL1', 10 * 60 * 10);
+      // At A/NC: NC's stub is 5.4 m, so the B738 waiting at NC has its tail ~34 m back past the
+      // stub's foot; A/NC is ~49 m back from the foot.
+      addAircraft(sim, { callsign: 'BAW1', type: 'B789', role: 'arrival', airline: 'BAW', terminal: 'T8', at: { kind: 'node', node: 'n45366528', arrivedVia: null } });
+      transmit(sim, 'BAW1 taxi ramp via NC');
+      expect(gatesFor(sim, 'BAW1', 'rhNC').length).toBeGreaterThan(0);
+      transmit(sim, 'AAL1 monitor ramp');
+      runUntil(sim, (e) => e.type === 'ramp-accepted' && e.callsign === 'AAL1', 60 * 10);
+      if (gatesFor(sim, 'BAW1', 'rhNC').length === 0) shut.push({ seed, gate: sim.world.ramp.aircraft.find((r) => r.callsign === 'AAL1')?.gate });
+    }
+    expect(shut).toEqual([]);
+  }, 120_000);
+
+  it("says so, once, when an entrance an arrival is cleared to stops offering it a gate, naming the entrances that still do; not when it keeps one (3A.11) (KJFK)", () => {
+    const closedAfterParking = (gate: string): SimEvent[] => {
+      const sim = createSim(KJFK, { seed: 1 });
+      addAircraft(sim, { callsign: 'BAW1', type: 'B789', role: 'arrival', airline: 'BAW', terminal: 'T8', at: { kind: 'node', node: 'n45366528', arrivedVia: null } });
+      transmit(sim, 'BAW1 taxi ramp via NC');
+      step(sim, 20);
+      expect(drainEvents(sim).filter((e) => e.type === 'ramp-entrance-closed')).toEqual([]);
+      addAircraft(sim, { callsign: 'PRK1', type: 'B738', role: 'arrival', at: { kind: 'gate', gate } });
+      step(sim, 30);
+      return drainEvents(sim).filter((e) => e.type === 'ramp-entrance-closed');
+    };
+    // A B738 at 31C leaves a B789 none of NC's gates (investigations/t8-entrance-jam.md); TA keeps 11.
+    const events = closedAfterParking('g974788094');
+    expect(events).toEqual([{ tick: expect.any(Number), type: 'ramp-entrance-closed', callsign: 'BAW1', rampHandoff: 'rhNC', entrance: 'NC', terminal: 'T8', others: expect.arrayContaining(['TA']) }]);
+    expect(events[0]?.type === 'ramp-entrance-closed' && events[0].others).not.toContain('NC');
+    // At 33 it leaves NC all 9.
+    expect(closedAfterParking('g1011515861')).toEqual([]);
   });
 });
 

@@ -128,6 +128,14 @@ describe("logEvents: the player's instruction didn't take", () => {
     ]);
   });
 
+  it("ramp-entrance-closed: the entrance an arrival is cleared to has no gate for it, and which entrances still do (3A.11)", () => {
+    expect(lines({ tick: 40, type: 'ramp-entrance-closed', callsign: 'BAW9506', rampHandoff: 'rhNC', entrance: 'NC', terminal: 'T8', others: ['TA'] })).toEqual([
+      { tick: 40, time: '0:04', kind: 'tower', callsign: 'BAW9506', text: 'RAMP: BAW9506 no gate from NC (TA has one)' },
+    ]);
+    expect(lines({ tick: 40, type: 'ramp-entrance-closed', callsign: 'BAW9506', rampHandoff: 'rhNC', entrance: 'NC', terminal: 'T8', others: ['TA', 'NB'] })[0]?.text).toBe('RAMP: BAW9506 no gate from NC (TA, NB have one)');
+    expect(lines({ tick: 40, type: 'ramp-entrance-closed', callsign: 'BAW9506', rampHandoff: 'rhNC', entrance: 'NC', terminal: 'T8', others: [] })[0]?.text).toBe('RAMP: BAW9506 no gate from NC (no other entrance has one)');
+  });
+
   it('ambiguous: which way on the taxiway, and how to say it', () => {
     expect(lines({ tick: 50, type: 'ambiguous', callsign: 'DAL4', instruction: taxi, node: 'n1', at: 'A/KE', taxiway: 'KE', edges: ['e1', 'e2'] })).toEqual([
       { tick: 50, time: '0:05', kind: 'unable', callsign: 'DAL4', text: 'DAL4 unable (taxi): which way on KE at A/KE? Give the turn, L:KE or R:KE' },

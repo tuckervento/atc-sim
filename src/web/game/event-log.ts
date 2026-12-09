@@ -94,6 +94,10 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
       return { kind: 'unable', text: `${event.callsign} unable (${event.instruction.type}): ${event.reason}` };
     case 'ramp-waiting':
       return { kind: 'tower', text: `RAMP: ${event.callsign} waiting for a gate${event.terminal === null ? '' : ` at ${event.terminal}`}` };
+    case 'ramp-entrance-closed': {
+      const others = event.others.length === 0 ? 'no other entrance has one' : `${event.others.join(', ')} ${event.others.length === 1 ? 'has' : 'have'} one`;
+      return { kind: 'tower', text: `RAMP: ${event.callsign} no gate from ${event.entrance} (${others})` };
+    }
     case 'ambiguous':
       return {
         kind: 'unable',

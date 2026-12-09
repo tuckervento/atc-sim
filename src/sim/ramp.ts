@@ -321,6 +321,8 @@ export interface RampSetup {
   readonly canDepart: Map<string, boolean>;
   /** Whether a plan's way out is blocked by an aircraft parked at another gate, by `<gate>|<type>|<plan>|<parked gate>|<parked type>` (keepsWaysOut). */
   readonly waysOutBlocked: Map<string, boolean>;
+  /** Whether a way in from an entrance's stub is blocked by an aircraft parked at a gate, by `<entrance>|<stub>|<type>|<gate>|<parked gate>|<parked type>` (keepsEntrancesOpen). */
+  readonly waysInBlocked: Map<string, boolean>;
   /** How parked arrivals turn around. null: they don't (RampOptions.turnaround false). */
   readonly turnaround: Turnaround | null;
   /** Release times. null: none (RampOptions.releases absent). */
@@ -345,8 +347,8 @@ export function rampSetup(index: AirportIndex, options: RampOptions): RampSetup 
   const handoffNodes = new Set(index.airport.rampHandoffs.map((h) => h.node));
   const turnaround = turnaroundOf(options.turnaround);
   const releases = releasesOf(options.releases);
-  const { plans, arrivalWays, departureTracks, canDepart, waysOutBlocked } = geometryOf(index.airport);
-  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans, arrivalWays, streams, departureTracks, waysIn: new WeakMap(), canDepart, waysOutBlocked, turnaround, releases };
+  const { plans, arrivalWays, departureTracks, canDepart, waysOutBlocked, waysInBlocked } = geometryOf(index.airport);
+  return { stands, standEdges, standsByFirstEdge, handoffNodes, plans, arrivalWays, streams, departureTracks, waysIn: new WeakMap(), canDepart, waysOutBlocked, waysInBlocked, turnaround, releases };
 }
 
 /** The release options, checked, or null for none. Throws for a share or late offsets that make no sense. */
@@ -372,6 +374,7 @@ interface RampGeometry {
   departureTracks: Map<string, { plan: DeparturePlan; push: Track; out: Track }>;
   canDepart: Map<string, boolean>;
   waysOutBlocked: Map<string, boolean>;
+  waysInBlocked: Map<string, boolean>;
   gateSizes: Map<GateId, number>;
 }
 
@@ -380,7 +383,7 @@ const GEOMETRY = new WeakMap<Airport, RampGeometry>();
 function geometryOf(airport: Airport): RampGeometry {
   let geometry = GEOMETRY.get(airport);
   if (!geometry) {
-    geometry = { plans: new Map(), arrivalWays: new Map(), departureTracks: new Map(), canDepart: new Map(), waysOutBlocked: new Map(), gateSizes: new Map() };
+    geometry = { plans: new Map(), arrivalWays: new Map(), departureTracks: new Map(), canDepart: new Map(), waysOutBlocked: new Map(), waysInBlocked: new Map(), gateSizes: new Map() };
     GEOMETRY.set(airport, geometry);
   }
   return geometry;
@@ -418,6 +421,7 @@ export function initialRampState(setup: RampSetup, seed: number): RampState {
     turnarounds: { rng: createRng((seed ^ TURNAROUND_SEED_MIX) | 0), turned: 0 },
     releaseRng: createRng((seed ^ RELEASE_SEED_MIX) | 0),
     waiting: [],
+    closedNoted: [],
   };
 }
 
@@ -611,6 +615,7 @@ export function adoptAtGate(sim: Sim, callsign: string, gateId: GateId, role: 'd
 export function rampDrop(sim: Sim, callsign: string): void {
   sim.world.ramp.aircraft = sim.world.ramp.aircraft.filter((r) => r.callsign !== callsign);
   sim.world.ramp.waiting = sim.world.ramp.waiting.filter((w) => w.callsign !== callsign);
+  sim.world.ramp.closedNoted = sim.world.ramp.closedNoted.filter((n) => n.callsign !== callsign);
   dropMovement(sim, gateHoldId(callsign));
 }
 
@@ -935,6 +940,7 @@ export function rampDecide(sim: Sim): void {
     if (r.phase === 'pushed' && tick >= r.since + PUSH_SETTLE_S * TICK_HZ) startTaxiOut(sim, r);
   }
   callArrivals(sim);
+  noteClosedEntrances(sim);
   // Oldest first (a stable sort keeps the record order for ties).
   const waiting = sim.world.ramp.aircraft.filter((r) => r.phase === 'ready' || r.phase === 'called').sort((a, b) => a.since - b.since);
   for (const r of waiting) {
@@ -980,6 +986,40 @@ function callArrivals(sim: Sim): void {
 }
 
 /**
+ * Once a second: each arrival ground has cleared to a ramp entrance (on its way, or there and not
+ * yet handed to ramp: a handed-off one gets `ramp-waiting`) whose entrance no longer has a gate it
+ * could be given (gatesFor's test) is told so once, `ramp-entrance-closed`, with the entrances
+ * that still have one, while it can still be rerouted. Told again only after the entrance had one
+ * again, or for a new entrance. Any closing counts: a gate's footprint shutting the way in, or the
+ * last gate taken. 3A.11 (playtest A: NC shut on BAW9506 with nothing said).
+ */
+function noteClosedEntrances(sim: Sim): void {
+  if (sim.world.tick % TICK_HZ !== 0) return;
+  const ramp = sim.world.ramp;
+  const skip = new Set([...ramp.aircraft.map((r) => r.callsign), ...ramp.waiting.map((w) => w.callsign)]);
+  const noted: RampState['closedNoted'] = [];
+  for (const ac of sim.world.aircraft) {
+    if (ac.controller !== 'ground' || ac.role !== 'arrival' || skip.has(ac.callsign)) continue;
+    const d = ac.clearance?.path.destination;
+    if (d?.kind !== 'ramp') continue;
+    // Cleared to an entrance that doesn't serve its terminal: ramp won't take it there at all (entranceOf), a different matter.
+    const terminal = terminalOf(sim, ac);
+    const handoff = sim.index.airport.rampHandoffs.find((h) => h.id === d.rampHandoff);
+    if (!terminal || !handoff || (handoff.terminals !== undefined && !handoff.terminals.includes(terminal.id))) continue;
+    if (gatesFor(sim, ac.callsign, d.rampHandoff).length > 0) continue;
+    const told = { callsign: ac.callsign, rampHandoff: d.rampHandoff };
+    noted.push(told);
+    if (ramp.closedNoted.some((n) => n.callsign === told.callsign && n.rampHandoff === told.rampHandoff)) continue;
+    const entrances = entrancesFor(sim, ac.callsign);
+    const entrance = entrances.find((e) => e.id === d.rampHandoff);
+    if (!entrance) throw new Error(`${ac.callsign}: cleared to ramp entrance ${d.rampHandoff}, which doesn't serve its terminal`);
+    const others = entrances.filter((e) => e.id !== d.rampHandoff && e.gates.length > 0).map((e) => e.name);
+    emit(sim, { type: 'ramp-entrance-closed', tick: sim.world.tick, callsign: ac.callsign, rampHandoff: d.rampHandoff, entrance: entrance.name, terminal: terminal.id, others });
+  }
+  ramp.closedNoted = noted;
+}
+
+/**
  * The ramp entrance `ac` is waiting at for ramp: ground's, handed off to ramp, stopped at the end
  * of a taxi to the entrance. Its own terminal, if known, must be one the entrance serves. null:
  * it isn't.
@@ -1008,7 +1048,69 @@ function assignGate(sim: Sim, ac: Aircraft, handoff: RampHandoff): GateId | null
   const place = placeOf(ac.track, ac.s);
   if (place.kind !== 'node' || nodeOf(ac.track, place.i) !== handoff.node) throw new Error(`${ac.callsign}: given a gate away from its entrance ${handoff.id}`);
   const free = acceptableGates(sim, ac, terminal.id, trailOf(ac, place.i), arrivedEdge(sim, ac));
-  return pickGate(sim, free, terminal.airlines, ac.airline);
+  // Preferred: a gate that leaves each arrival ground has cleared to an entrance a gate from it;
+  // failing that, any (a refusal would leave `ac` waiting at its entrance, as likely in their way).
+  // Untested: KJFK's geometry never reaches the fallback (3A.11: at T8 only 31C shuts NC, and a
+  // B738 at NC always has a gate that passes), so it guards other airports' geometry (Q, option 1).
+  return pickGate(sim, free, terminal.airlines, ac.airline, keepsEntrancesOpen(sim, ac, terminal.id)) ?? pickGate(sim, free, terminal.airlines, ac.airline);
+}
+
+/**
+ * Whether `ac` (of `terminal`), parked at a gate, leaves each other arrival that ground has
+ * cleared to an entrance serving `terminal` (on its way, or waiting there; not yet ramp's) a gate
+ * from that entrance: of the gates it could be given from there now (gatesFor's test, from the
+ * entrance's stub) other than this one, at least one whose way in `ac` parked here doesn't block.
+ * One whose only gate is this one isn't protected: that's a gate taken, and it waits for another,
+ * as any arrival does. 3A.11 (playtest A, seed 123): ramp gave AAL1067 31C after BAW9506 was
+ * cleared to NC; a B738 parked at 31C shuts NC to every gate a B789 fits, and BAW9506 couldn't
+ * turn around. The ramp's own arrivals taxiing in are protected in acceptableGates.
+ */
+function keepsEntrancesOpen(sim: Sim, ac: Aircraft, terminal: TerminalId): (g: Gate) => boolean {
+  const taken = new Set(sim.world.ramp.aircraft.map((r) => r.callsign));
+  const bound: { key: string; ways: { gate: GateId; spec: MovementSpec }[] }[] = [];
+  for (const other of sim.world.aircraft) {
+    if (other === ac || other.controller !== 'ground' || taken.has(other.callsign)) continue;
+    const d = other.clearance?.path.destination;
+    if (d?.kind !== 'ramp') continue;
+    const handoff = sim.index.airport.rampHandoffs.find((h) => h.id === d.rampHandoff);
+    if (!handoff) throw new Error(`${other.callsign}: cleared to unknown ramp entrance ${d.rampHandoff}`);
+    if (handoff.terminals !== undefined && !handoff.terminals.includes(terminal)) continue;
+    const otherTerminal = terminalOf(sim, other);
+    if (!otherTerminal) continue;
+    for (const stub of edgesAt(sim.index, handoff.node)) {
+      if (stub.kind !== 'taxiway') continue;
+      const trail = { nodes: [otherEnd(stub, handoff.node), handoff.node], edges: [stub.id] };
+      const ways = acceptableGates(sim, other, otherTerminal.id, trail, stub).flatMap((g) => {
+        // At the ramp's taxi speed (taxiLookahead caps any pilot's there), so it's geometry: cacheable.
+        const spec = wayInSpec(sim, other, trail, stub, g.id, Infinity);
+        return spec === null ? [] : [{ gate: g.id, spec }];
+      });
+      if (ways.length > 0) bound.push({ key: `${handoff.id}|${stub.id}|${other.type}`, ways });
+    }
+  }
+  if (bound.length === 0) return () => true;
+  return (g) =>
+    bound.every(({ key, ways }) => {
+      const others = ways.filter((w) => w.gate !== g.id);
+      return others.length === 0 || others.some((w) => !wayInBlocked(sim, `${key}|${w.gate}|${g.id}|${ac.type}`, () => parkedBlocksWay(sim, parkedAt(sim, `${ac.callsign} parked`, g.id, ac.type), w.spec)));
+    });
+}
+
+/** `blocked()` (parkedBlocksWay for a way in from an entrance's stub), cached by `key`: entrance, stub, type, gate, parked gate, parked type. The geometry never changes. */
+function wayInBlocked(sim: Sim, key: string, blocked: () => boolean): boolean {
+  const cached = sim.ramp.waysInBlocked.get(key);
+  if (cached !== undefined) return cached;
+  const answer = blocked();
+  sim.ramp.waysInBlocked.set(key, answer);
+  return answer;
+}
+
+/** `ac`'s way in to `gateId` along `trail` (arrived along `arrived`), as a movement that stays: null if there's none. */
+function wayInSpec(sim: Sim, ac: Aircraft, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge, gateId: GateId, cruiseMps: number): MovementSpec | null {
+  const wayIn = wayInTrack(sim, trail, arrived, gateId);
+  if (wayIn === null) return null;
+  const leg: Leg = { nodes: wayIn.track.nodes, edges: wayIn.track.edges, from: wayIn.s, to: wayIn.track.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(cruiseMps) };
+  return { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs: [leg], stays: true };
 }
 
 /** The terminal an arrival is for: its own, else the ramp its clearance goes to. */
@@ -1038,10 +1140,8 @@ function trailOf(ac: Aircraft, i: number): { nodes: NodeId[]; edges: EdgeId[] } 
 function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge): Gate[] {
   return sim.index.airport.gates.filter((g) => {
     if (g.terminal !== terminal || gateOccupant(sim, g.id) !== null || 'unable' in departurePlansFor(sim, g.id, ac.type)) return false;
-    const wayIn = wayInTrack(sim, trail, arrived, g.id);
-    if (wayIn === null) return false;
-    const leg: Leg = { nodes: wayIn.track.nodes, edges: wayIn.track.edges, from: wayIn.s, to: wayIn.track.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(ac.cruiseMps) };
-    const spec: MovementSpec = { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs: [leg], stays: true };
+    const spec = wayInSpec(sim, ac, trail, arrived, g.id, ac.cruiseMps);
+    if (spec === null) return false;
     if (parkedInTheWay(sim, spec, [gateHoldId(ac.callsign)]) !== null) return false;
     if (parkedConflict(sim, parkedAt(sim, gateHoldId(ac.callsign), g.id, ac.type)) !== null) return false;
     for (const r of sim.world.ramp.aircraft) {

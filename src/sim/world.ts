@@ -402,6 +402,8 @@ export interface RampState {
    * handoff it last answered, so it answers each new one once.
    */
   waiting: { callsign: string; answered: number }[];
+  /** Arrivals told their entrance has no gate for them (`ramp-entrance-closed`), until it has one again or their clearance changes (3A.11). */
+  closedNoted: { callsign: string; rampHandoff: RampHandoffId }[];
 }
 
 export interface DepartureStreamState {
@@ -653,6 +655,12 @@ export type SimEvent =
   | (AircraftEvent & { type: 'ramp-accepted'; rampHandoff: RampHandoffId; gate: GateId })
   /** Ramp has no gate it can reach for this arrival at its entrance (yet): it waits there, ground's. */
   | (AircraftEvent & { type: 'ramp-waiting'; rampHandoff: RampHandoffId; terminal: TerminalId | null })
+  /**
+   * An arrival ground has cleared to ramp entrance `rampHandoff` (named `entrance`), on its way or
+   * waiting there unhanded, no longer has a gate it could be given from there; `others` names the
+   * entrances serving its terminal that still have one (3A.11). Once per closing.
+   */
+  | (AircraftEvent & { type: 'ramp-entrance-closed'; rampHandoff: RampHandoffId; entrance: string; terminal: TerminalId | null; others: string[] })
   /** Stopped at its gate, parked: an arrival's scoring point (PRD §4.3). */
   | (AircraftEvent & { type: 'arrived-at-gate'; gate: GateId })
   /**

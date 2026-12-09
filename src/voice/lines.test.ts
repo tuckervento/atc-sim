@@ -159,6 +159,7 @@ describe('eventLine', () => {
       { tick: 1, type: 'took-off', callsign: 'DAL4', runwayEnd: '31L' },
       { tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'pad', holdingArea: 'kilo', spot: 'n' } },
       { tick: 1, type: 'ramp-waiting', callsign: 'DAL4', rampHandoff: 'rhKG', terminal: 'T4' },
+      { tick: 1, type: 'ramp-entrance-closed', callsign: 'DAL4', rampHandoff: 'rhKG', entrance: 'KG', terminal: 'T4', others: [] },
       // Tower's crossing answers are log text only (P.12).
       { tick: 1, type: 'crossing-approved', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], taxiway: 'J', holdShort: 'h' },
       { tick: 1, type: 'crossing-held', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'traffic on final' },

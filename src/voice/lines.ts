@@ -365,6 +365,8 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'pushback':
     case 'ramp-accepted':
     case 'ramp-waiting':
+    // Ramp's, off ground's frequency (3A.11): the event log says it.
+    case 'ramp-entrance-closed':
     case 'arrived-at-gate':
     case 'turnaround':
     case 'towed-to-hangar':

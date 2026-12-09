@@ -64,3 +64,10 @@ Seed 123, KJFK, busy, ~31:17 elapsed (14:31). Screenshot: `Screenshot 2026-12-09
 - **Why it was breakable:** "the ways in stay open" is enforced only for aircraft ramp already owns.
   The player's view (`entrancesFor`) is correct when the route is drawn and goes stale with no
   signal. Per Q's rule, a hazard the player couldn't see coming is the sim's, not the player's.
+
+## OUTCOME
+
+Fixed in **3A.11** (2026-12-09): gate choice prefers gates that keep cleared arrivals' entrances
+open (`keepsEntrancesOpen`), and ramp says so when one closes (`ramp-entrance-closed`). The staged
+jam (`ramp.test.ts`) was red on seeds 2, 4, 5, 8, 9 and 13 (31C), and is green after the fix.
+Evidence in STATUS.md, 3A.11.

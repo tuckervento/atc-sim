@@ -1,31 +1,93 @@
 # STATUS
 
-_Last updated: 2026-12-09 (3A.9, playtest A, done; 3A.11–3A.14 added from it; 3A.11 next)_
+_Last updated: 2026-12-09 (3A.11 done; next: Q orders 3A.12–3A.14, 3D.4, 3B.2)_
 
 ## Snapshot
 
-12 of 32 tasks done: 3A.1–3A.10, 3B.1 and 3D.1. The plan grew from 27 to 32: 3D.4, open routes
-(Q, 2026-12-09, from the 12-07 playtest), and 3A.11–3A.14 from playtest A.
+13 of 32 tasks done: 3A.1–3A.11, 3B.1 and 3D.1.
 
-**Playtest A (3A.9):** KJFK at busy, seed 123, about 31 min, mouse and voice (plus 3 typed
-commands).
-- **Liked:** warm start ("a lot more fun at the beginning"), releases, crossers obey.
-- **Session-ending jam at T8, root-caused:** ramp handed AAL1067 a gate (31C) after BAW9506 had
-  already been cleared to the same entrance, NC. Parked there, AAL1067 shut NC to every gate a
-  B789 fits (9 → 0). BAW9506 couldn't turn around. Gate choice protects only the ramp's own
-  arrivals' ways in, not those ground has cleared to an entrance
-  (`investigations/t8-entrance-jam.md`). Fix → **3A.11**.
-- **The end report wasn't seen** (Q exited the jammed session). 3A.5 is judged in playtest B
-  (Q).
-- Notes became 3A.11–3A.14 and four BACKLOG entries (in Completed).
+**3A.11:** the ramp no longer shuts an entrance on an arrival ground has already cleared to it
+(playtest A's T8 jam). When an entrance does close, ramp says so.
+- **A:** the gate choice prefers gates that leave every such arrival a gate from its entrance.
+  If none does, it picks as before (a preference, not a refusal; Q).
+- **C:** `ramp-entrance-closed`, shown in the event log as "RAMP: BAW9506 no gate from NC (TA has
+  one)". It's off the air.
+- **Cost:** about 12% on the soak (seed 10 alone: 86 / 96 / 86 s, base / after / base). Accepted
+  (Q). C's once-a-second check is about 8 points of it.
+- **Zaps stay 15** (0 2 2 2 2 3 3 0 1 0, seed for seed). So A doesn't explain 3A.10's 12 → 15,
+  which is still open.
 
-**Not looked at:** the soak's zaps 12 → 15 from 3A.10. Carried to 3A.11, whose soak check is the
-next chance.
+**Checks:**
+- typecheck exit 0; `npm test` 1085 of 1085.
+- `npm run test:soak` 10 of 10.
+- The 12 game-session hashes are identical.
 
-3D.1 is committed (3deadb1); the line here that said it wasn't was stale. 3A.9's records and the
-new PLAN tasks are uncommitted. Next: **3A.11**, then Q orders 3A.12–3A.14, 3D.4 and 3B.2.
+Not committed. Next: Q orders 3A.12 (click-routing to ramps), 3A.13 (31R default exits), 3A.14
+(4L/4R), 3D.4 (open routes) and 3B.2.
 
 ## Completed
+
+- [x] 3A.11 — Ramp keeps cleared arrivals' entrances open — done 2026-12-09 (me, inline on main;
+  not committed). Fixes A + C from `investigations/t8-entrance-jam.md`, as Q chose. Decisions in
+  Deviations "3A.11". Verified:
+  - **Sim (`src/sim/ramp.ts`):**
+    - **A, `keepsEntrancesOpen`,** passed to `pickGate` as its lazy `passes`, falling back to
+      today's pick. A gate fails if some other arrival meets all of these:
+      - ground's, cleared to an entrance serving the gate's terminal, not yet ramp's;
+      - it has gates from that entrance now (`acceptableGates` from the entrance's stub, as in
+        `gatesFor`);
+      - of those other than this gate, the parked aircraft (`parkedBlocksWay`) leaves none.
+
+      With no such arrival, the test passes everything, so the draws are unchanged. Its
+      `parkedBlocksWay` answers are geometry, cached in `waysInBlocked`, keyed like
+      `waysOutBlocked`. The way-in spec moved into `wayInSpec`, which `acceptableGates` now uses
+      too.
+    - **C, `noteClosedEntrances`,** in `rampDecide` after `callArrivals`, once a second. Ground
+      arrivals cleared to an entrance, not ramp's and not in `ramp.waiting`, whose entrance has
+      no gate get one `ramp-entrance-closed` each. The event carries `rampHandoff`, `entrance`
+      (name), `terminal` and `others` (names of the entrances still offering one).
+      - Remembered in a new `RampState.closedNoted` (`world.ts`), so it's said again only after a
+        reopening or for a new entrance. `rampDrop` clears it.
+      - Skips an arrival cleared to an entrance that doesn't serve its terminal (`entranceOf`
+        won't take it there anyway).
+  - **Display:** `event-log.ts` "RAMP: <cs> no gate from <entrance> (<others> has/have one)", or
+    "(no other entrance has one)", kind `tower`. `lines.ts` lists it off the air.
+  - **New tests, each seen red first:**
+    - **`ramp.test.ts` +2** (KJFK):
+      - **the staged jam:** a B738 waits at NC; a B789 is cleared to NC from A/NC (NC's stub is
+        5.4 m, so the stub's foot sits under the B738's tail); the B738 is handed to ramp. Seeds
+        1–20: the B789 must keep a gate from NC. Red: seeds 2, 4, 5, 8, 9 and 13 gave the B738
+        31C (g974788094).
+      - **C:** a B738 added parked at 31C gives exactly one event (BAW1, rhNC, others ⊇ TA, not
+        NC); parked at 33, none. Red: no event.
+    - **`event-log.test.ts` +1:** the line, one other, two others, none. Red: no line.
+    - **`lines.test.ts`:** the silent list gains it. Not seen red: the exhaustive switch forced
+      the case in first.
+  - **Existing test edited (Q's OK):** `ramp.test.ts` "with no gate free, it waits at the
+    entrance…" (TEST T2) now expects `ramp-entrance-closed` among BAW1's events. It's cleared to
+    TC with both gates taken, which is C as designed.
+  - **Found by the suite:** `remove-aircraft.test.ts` "leaves nothing behind" failed on
+    `closedNoted`, so `rampDrop` clears it now (Q's OK). No test change.
+  - **Checks:**
+    - typecheck exit 0; **`npm test` 1085 of 1085** (122 files, 102 s).
+    - **`npm run test:soak` 10 of 10**, exit 0.
+    - **Sweep** (`soak-sweep --loads 0.75 --seeds 1-10`; base from HEAD d6962d3 in a scratch
+      worktree):
+      - every seed 180 min, no failure;
+      - zaps 15 → 15, seed for seed (0 2 2 2 2 3 3 0 1 0);
+      - histories diverged in seeds 1, 5, 6, 7 and 8 (A changed a pick), with small count
+        shifts; seeds 5 and 6 zapped different aircraft;
+      - seeds 2, 3, 4, 9 and 10 identical line for line.
+    - **Hashes:** a scratch script hashed game sessions (KJFK moderate 1–3, busy 3, peak 1; TEST
+      moderate 1; at open and +10 min), leaving out `closedNoted`. All **12 identical**. That's
+      weak evidence: with no player, nothing is cleared to an entrance. The runSession case was
+      dropped (Q); the sweep covers it.
+    - **Cost:**
+      - Seed 10 alone (`--jobs 1`), run base / after / base: 86 / 96 / 86 s, about +12%.
+      - The CPU profile of seed 8: `noteClosedEntrances` 8.4%. `gatesFor` overall is 68%, mostly
+        the bot's own calls (unchanged).
+      - The parallel sweeps' +28% (2717 → 3485 s) was load and heat: the after-sweep ran
+        straight after the soak, and every seed slowed alike, identical ones included.
 
 - [x] 3A.9 — Playtest A — done 2026-12-09 (Q played; me, notes and investigation). No code
   changed. Notes: `investigations/playtest-a-2026-12-09.md`. Decisions in Deviations "3A.9".
@@ -926,11 +988,32 @@ new PLAN tasks are uncommitted. Next: **3A.11**, then Q orders 3A.12–3A.14, 3D
 - **Task ids:** the playtest's tasks went into Phase 3A as 3A.11–3A.14, after 3A.9. Their order
   after 3A.11, against 3D.4 and 3B.2, is Q's call.
 
+### 3A.11 — Ramp keeps cleared arrivals' entrances open (2026-12-09)
+
+- **A is a preference, not PLAN's refusal** (approved plan). In the playtest, both aircraft were
+  at NC. A refusal there leaves the first waiting at NC with the second stuck behind it.
+- **The fallback is untested** (Q, option 1). KJFK can't reach it: at T8 only 31C shuts NC, and a
+  B738 at NC always has a gate that passes (every NC gate a B789 can reach, a B738 can too). It
+  guards other airports' geometry. A comment in `assignGate` says so.
+- **`parkedBlocksWay` alone, not the planned `footprintsOverlap` as well.** The way-in spec stays
+  (`stays: true`), as for the existing `taxi-in` protection. The parked-footprint-overlap case
+  isn't tested on its own.
+- **What A doesn't cover:**
+  - an arrival whose only gate is the one being given (ordinary competition: it waits);
+  - the second-order case where it, parked at its gate, would block the new aircraft's way out
+    (`keepsWaysOut`);
+  - arrivals cleared to an entrance that doesn't serve the new aircraft's terminal.
+- **C covers any closure** (a parked footprint, or the last gate taken), including "no other
+  entrance has one" (Q: keep C as is). A full terminal now shows the line while an arrival taxis
+  in, then "waiting for a gate" at the entrance.
+- **The event carries entrance names,** since the log has no way to name entrances. Events aren't
+  hashed.
+- **About 12% soak cost accepted** (Q, over making C event-driven).
+- **Zaps 12 → 15 (3A.10) still unexplained.** A leaves the count unchanged seed for seed.
+
 ## Next Up
 
-- **3A.11 — Ramp keeps cleared arrivals' entrances open** (PLAN.md, Phase 3A): fixes A + C from
-  `investigations/t8-entrance-jam.md`. The staged test is the first step: a B738 waiting at T8's
-  NC, a B789 cleared to NC, the B738 to ramp. It must be seen red (ramp picks 31C on some seeds)
-  before the fix. **Carry in:** the soak's zaps 12 → 15 from 3A.10, not looked at in playtest A.
-- **Then: Q orders** 3A.12 (click-routing to ramps), 3A.13 (31R default exits), 3A.14 (4L/4R),
-  3D.4 (open routes) and 3B.2 (tower launches only inside the window).
+- **Q orders the next task** from: 3A.12 (click-routing to ramps: reproduce first), 3A.13 (31R
+  default exits), 3A.14 (4L/4R configurations; design with Q first), 3D.4 (open routes; design
+  approved) and 3B.2 (tower launches only inside the window).
+- **Carry:** the soak's zaps 12 → 15 from 3A.10, still unexplained after 3A.11.
