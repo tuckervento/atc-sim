@@ -401,6 +401,8 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     // A missed release window (3B.2): the event log says it; telling the pilot the new time is the
     // player's (C12, "release time one five zero seven").
     case 'release-missed':
+    // Ramp metering on or off (3B.4): the event log says it; ramp's held departures haven't called.
+    case 'metering':
       return null;
     default:
       return event satisfies never;

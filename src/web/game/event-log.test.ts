@@ -42,6 +42,22 @@ describe('logEvents: at an open taxi\'s limit (3D.4)', () => {
   });
 });
 
+describe('logEvents: ramp metering (3B.4)', () => {
+  it('says when ramp starts holding departures at the gate, and why, and when it releases them', () => {
+    expect(
+      lines(
+        { tick: 10, type: 'metering', callsign: null, on: true, cause: 'traffic' },
+        { tick: 20, type: 'metering', callsign: null, on: true, cause: 'player' },
+        { tick: 30, type: 'metering', callsign: null, on: false, cause: null },
+      ).map((l) => [l.kind, l.text]),
+    ).toEqual([
+      ['info', 'RAMP: holding departures at the gate, lines backed up'],
+      ['info', 'RAMP: holding departures at the gate, lines backed up (your congestion)'],
+      ['info', 'RAMP: departures released'],
+    ]);
+  });
+});
+
 describe('logEvents: a missed release window (3B.2)', () => {
   it('says the new release as a time of day', () => {
     const context: LogContext = { ...CONTEXT, clock: (tick) => (tick === 7200 ? '15:07' : '?') };

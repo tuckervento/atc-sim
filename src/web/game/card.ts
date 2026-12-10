@@ -144,6 +144,7 @@ function waitText(w: Waiting, tick: number): string {
     case 'gate': return `awaiting gate assignment${w.terminal === null ? '' : ` at ${w.terminal}`}`;
     case 'handoff': return `awaiting handoff to ${w.facility}`;
     case 'instructions': return 'awaiting instructions';
+    case 'gate-hold': return `held at the gate: departures backed up${w.cause === 'player' ? ' (your congestion)' : ''}`;
     default: return w satisfies never;
   }
 }

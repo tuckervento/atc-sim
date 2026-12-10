@@ -168,6 +168,8 @@ describe('eventLine', () => {
       { tick: 1, type: 'not-on-frequency', callsign: 'DAL4', controller: 'tower' },
       // A missed release window (3B.2): the log says it; the player tells the pilot (C12).
       { tick: 1, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200 },
+      // Ramp metering (3B.4): the log says it.
+      { tick: 1, type: 'metering', callsign: null, on: true, cause: 'traffic' },
       { tick: 1, type: 'say-again-callsign', callsign: null },
       { tick: 1, type: 'took-off', callsign: 'DAL4', runwayEnd: '31L' },
       { tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'pad', holdingArea: 'kilo', spot: 'n' } },

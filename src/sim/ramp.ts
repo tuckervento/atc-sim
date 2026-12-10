@@ -152,6 +152,7 @@ import { DECEL_MPS2, KNOT_MPS, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S } from '.
 import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedConflict, parkedInTheWay, reserveParked, reservedStop, SEGMENT_M, setLeg, type Leg, type MovementSpec, type ParkedSpec } from './reservations.ts';
 import { drawRelease, expectedTaxiOutS, type ReleaseOptions } from './release.ts';
 import { createRng, nextFloat, nextInRange, type Rng } from './rng.ts';
+import { meterDepartures } from './metering.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { emit, type Aircraft, type RampAircraft, type RampState, type Sim } from './world.ts';
@@ -422,6 +423,7 @@ export function initialRampState(setup: RampSetup, seed: number): RampState {
     releaseRng: createRng((seed ^ RELEASE_SEED_MIX) | 0),
     waiting: [],
     closedNoted: [],
+    metering: null,
   };
 }
 
@@ -935,8 +937,10 @@ function edgeOf(index: AirportIndex, id: EdgeId): Edge {
 export function rampDecide(sim: Sim): void {
   const ramp = sim.world.ramp;
   const tick = sim.world.tick;
+  // Boarded departures ask to push, as metering releases them (metering.ts, 3B.4).
+  const due = ramp.aircraft.filter((r) => r.phase === 'at-gate' && r.readyTick !== null && tick >= r.readyTick);
+  for (const r of meterDepartures(sim, due)) [r.phase, r.since] = ['ready', tick];
   for (const r of ramp.aircraft) {
-    if (r.phase === 'at-gate' && r.readyTick !== null && tick >= r.readyTick) [r.phase, r.since] = ['ready', tick];
     if (r.phase === 'pushed' && tick >= r.since + PUSH_SETTLE_S * TICK_HZ) startTaxiOut(sim, r);
   }
   callArrivals(sim);

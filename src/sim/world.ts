@@ -156,6 +156,19 @@ export interface RulesState {
   tows: { tick: number; callsign: string }[];
   /** Every missed release window (release.ts, 3B.2), in order, for the report (3B.6 says whose). */
   missedReleases: MissedRelease[];
+  /** Ramp metering's gate holds (metering.ts, 3B.4), for delay accounting (3B.6): one per hold and cause, in order. */
+  gateHolds: GateHold[];
+}
+
+/** Why ramp meters departures (metering.ts): heavy traffic, or the player's congestion (PRD §8.3). */
+export type GateHoldCause = 'traffic' | 'player';
+
+/** A departure held at its gate by metering from `fromTick` to `toTick` (null: still held), for one cause. */
+export interface GateHold {
+  callsign: string;
+  fromTick: number;
+  toTick: number | null;
+  cause: GateHoldCause;
 }
 
 /** A departure's release window missed at `tick`: its release was `releaseTick`, and is now `newReleaseTick`. */
@@ -416,6 +429,8 @@ export interface RampState {
   waiting: { callsign: string; answered: number }[];
   /** Arrivals told their entrance has no gate for them (`ramp-entrance-closed`), until it has one again or their clearance changes (3A.11). */
   closedNoted: { callsign: string; rampHandoff: RampHandoffId }[];
+  /** Metering (metering.ts, 3B.4): holding departures at their gates, and why; null: not. */
+  metering: GateHoldCause | null;
 }
 
 export interface DepartureStreamState {
@@ -690,6 +705,8 @@ export type SimEvent =
   | (AircraftEvent & { type: 'unauthorized-crossing'; holdShort: HoldShortId; runways: RunwayId[] })
   /** A collision ended the session (rules.ts). Emitted once. The aircraft are in `cause`. */
   | { tick: number; type: 'session-ended'; callsign: null; cause: SessionEndCause }
+  /** Ramp metering (metering.ts, 3B.4) started holding departures at their gates (with why), changed why, or stopped. */
+  | { tick: number; type: 'metering'; callsign: null; on: boolean; cause: GateHoldCause | null }
   /** It missed its release window (3B.2): its new release is `newReleaseTick` (release.ts). */
   | (AircraftEvent & { type: 'release-missed'; releaseTick: number; newReleaseTick: number })
   /** The player called a tug for it (tow.ts, 3A.8): it arrives at `dueTick`. */

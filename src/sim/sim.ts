@@ -54,7 +54,7 @@ import { runwayAreas, runwaysOccupied } from './occupancy.ts';
 import { createRng, nextInRange } from './rng.ts';
 import type { RoutePath, RouteStart } from './route.ts';
 import { buildTrack, placeOf, pointOf, type Track } from './track.ts';
-import { emit, type Advisories, type Aircraft, type AircraftStatus, type Controller, type CrossingClearance, type Gridlock, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
+import { emit, type Advisories, type Aircraft, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
 
 export { AIRCRAFT_TYPES, type AircraftTypeCode } from './aircraft-types.ts';
 export { applyCommand } from './apply.ts';
@@ -403,6 +403,11 @@ export function getGridlocks(sim: Sim): readonly Readonly<Gridlock>[] {
 /** Every tug the player has called, oldest first (tow.ts, 3A.8). The sim's own records: don't change them. */
 export function getTows(sim: Sim): readonly Readonly<{ tick: number; callsign: string }>[] {
   return sim.world.rules.tows;
+}
+
+/** Every metering gate hold, oldest first (metering.ts, 3B.4). The sim's own records: don't change them. */
+export function getGateHolds(sim: Sim): readonly Readonly<GateHold>[] {
+  return sim.world.rules.gateHolds;
 }
 
 /** Every missed release window, oldest first (release.ts, 3B.2). The sim's own records: don't change them. */

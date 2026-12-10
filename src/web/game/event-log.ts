@@ -128,6 +128,9 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     case 'session-ended':
       if (!context.endLine) throw new Error('the log has no endLine to say how the session ended');
       return { kind: 'info', text: context.endLine({ tick: event.tick, cause: event.cause }) };
+    case 'metering':
+      if (!event.on) return { kind: 'info', text: 'RAMP: departures released' };
+      return { kind: 'info', text: `RAMP: holding departures at the gate, lines backed up${event.cause === 'player' ? ' (your congestion)' : ''}` };
     case 'release-missed': {
       if (!context.clock) throw new Error('the log has no clock to say a new release time');
       return { kind: 'info', text: `${event.callsign} missed its release window: new release ${context.clock(event.newReleaseTick)}` };

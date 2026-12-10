@@ -10,7 +10,10 @@ import { loadAirport } from '../airport/load.ts';
 import { AIRCRAFT_TYPES } from './aircraft-types.ts';
 import { departurePlanFor, departurePlansFor } from './ramp.ts';
 import { reserveParked } from './reservations.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, entrancesFor, footprintsOverlap, gatesFor, getAircraft, getGate, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, entrancesFor, footprintsOverlap, gatesFor, getAircraft, getGate, getGateHolds, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
+import { meterCapacity } from './metering.ts';
+import { waitingOf } from './waiting.ts';
+import { edgesAt } from '../airport/graph.ts';
 import { parseTerse } from './terse.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -760,5 +763,75 @@ describe('ramp entrances an arrival can use (entrancesFor, P.7)', () => {
     addAircraft(sim, { callsign: 'UAE2', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B2' } });
     expect(entrancesFor(sim, 'DAL4')).toEqual([]);
     expect(entrancesFor(sim, 'UAE2')).toEqual([]);
+  });
+});
+
+describe('ramp metering (3B.4; PRD §8.3: held at the gate when departures back up)', () => {
+  /** Junctions far enough apart to stage departures at, waiting with no clearance. */
+  const SPOTS = ['aW', 'aK', 'a7', 'aD', 'aTB', 'aC', 'aTC', 'aJ', 'aP1', 'aP2', 'aE', 'bE1', 'bD', 'bC', 'bE2', 'bF', 'eW', 'eE', 'cHS', 'dHS'];
+
+  /** TEST with departures out (anywhere, not airborne) up to metering's capacity, and DAL1–DAL3 at T1-1, T1-2 and T2-B1, ready to push. */
+  function backedUp(): { sim: Sim; out: string[] } {
+    const sim = createSim(TEST, { seed: 1 });
+    const capacity = meterCapacity(sim);
+    if (capacity > SPOTS.length) throw new Error(`capacity ${capacity}: more than the ${SPOTS.length} spots`);
+    const out = SPOTS.slice(0, capacity).map((node, i) => {
+      const via = edgesAt(TEST, node)[0];
+      if (!via) throw new Error(`no edge at ${node}`);
+      addAircraft(sim, { callsign: `OUT${i}`, type: 'A320', at: { kind: 'node', node, arrivedVia: via.id } });
+      return `OUT${i}`;
+    });
+    for (const [i, gate] of ['T1-1', 'T1-2', 'T2-B1'].entries()) addAircraft(sim, { callsign: `DAL${i + 1}`, type: 'A320', at: { kind: 'gate', gate } });
+    for (const [i, r] of sim.world.ramp.aircraft.entries()) r.readyTick = 10 + i;
+    return { sim, out };
+  }
+
+  it("backed up: a departure due to push stays at its gate and doesn't call; the hold is recorded, traffic's at first, then the player's once the ones out have waited 30 s for a clearance", () => {
+    const { sim } = backedUp();
+    step(sim, 20);
+    const events = drainEvents(sim);
+    expect(events.filter((e) => e.type === 'pushback' || e.type === 'check-in')).toEqual([]);
+    expect(sim.world.ramp.aircraft.map((r) => r.phase)).toEqual(['at-gate', 'at-gate', 'at-gate']);
+    expect(getGateHolds(sim).map((h) => [h.callsign, h.cause, h.toTick])).toEqual([
+      ['DAL1', 'traffic', null],
+      ['DAL2', 'traffic', null],
+      ['DAL3', 'traffic', null],
+    ]);
+    expect(events.filter((e) => e.type === 'metering')).toEqual([{ tick: 10, type: 'metering', callsign: null, on: true, cause: 'traffic' }]);
+    expect(waitingOf(sim, 'DAL1')).toEqual({ kind: 'gate-hold', cause: 'traffic', sinceTick: 10 });
+    // The ones out have no clearance: 30 s on, the backup is the player's.
+    step(sim, 300);
+    expect(getGateHolds(sim).filter((h) => h.toTick === null).map((h) => [h.callsign, h.cause])).toEqual([
+      ['DAL1', 'player'],
+      ['DAL2', 'player'],
+      ['DAL3', 'player'],
+    ]);
+  });
+
+  it('released one at a time as the backup clears, oldest first; each hold closes, and the released ones push and call', () => {
+    const { sim, out } = backedUp();
+    step(sim, 20);
+    drainEvents(sim);
+    // One out of the way: room for one.
+    removeAircraft(sim, out[0] ?? '');
+    step(sim, 1);
+    expect(sim.world.ramp.aircraft.map((r) => [r.callsign, r.phase === 'at-gate' ? 'held' : 'released'])).toEqual([
+      ['DAL1', 'released'],
+      ['DAL2', 'held'],
+      ['DAL3', 'held'],
+    ]);
+    expect(getGateHolds(sim).find((h) => h.callsign === 'DAL1')?.toTick).toBe(sim.world.tick);
+    // All clear: metering stops, and the rest go.
+    for (const cs of out.slice(1)) removeAircraft(sim, cs);
+    step(sim, 1);
+    expect(getGateHolds(sim).filter((h) => h.toTick === null)).toEqual([]);
+    expect(drainEvents(sim).filter((e) => e.type === 'metering')).toEqual([{ tick: sim.world.tick, type: 'metering', callsign: null, on: false, cause: null }]);
+    const events: SimEvent[] = [];
+    for (let t = 0; t < 3000; t++) {
+      step(sim, 1);
+      events.push(...drainEvents(sim));
+    }
+    // DAL2 pushes, then waits behind DAL1 on T1's lane (no one clears DAL1); DAL3, from T2, calls.
+    expect(events.map((e) => `${e.callsign}:${e.type}`)).toEqual(expect.arrayContaining(['DAL2:pushback', 'DAL3:check-in']));
   });
 });

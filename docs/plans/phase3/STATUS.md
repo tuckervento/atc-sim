@@ -4,31 +4,82 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-17 of 32 tasks done: 3A.1–3A.13, 3B.1, 3B.2, 3D.1 and 3D.4.
+18 of 32 tasks done: 3A.1–3A.13, 3B.1, 3B.2, 3B.4, 3D.1 and 3D.4.
 
-**3B.2:** tower launches a departure with a release time only inside its ±5-minute window.
-- **Early at the front, it holds,** and the line behind it waits ("waiting for its release
-  window" on the card).
-- **A miss gets a new time,** the first whole minute at least 10 minutes on, wherever it is:
-  taxiing, in line, or at the front when tower's estimate of its roll is past the close. The strip
-  shows the new `REL`. The log says "DAL4 missed its release window: new release 15:07". The
-  miss is recorded for the report; whose fault it is comes in 3B.6.
-- **The bot doesn't hand off early:** a departure whose window opens later is taxied without
-  "monitor tower", and handed off a minute before it opens.
-- **The soak has no releases** (until 3B.7), so it and the sweep are unchanged. With releases
-  switched on (`soak-sweep --releases 0.3`): 10 of 10 ran 180 min with no failure, 18 missed
-  windows, 15 fewer takeoffs (846 → 831), 12 zaps (13 without). One zap is a release departure
-  waiting 10 min at the front for its window (the PRD's cost of an early plane; the bot has no
-  pad strategy yet).
+**3B.4:** ramp holds departures at the gate when departures back up, and releases them one at a
+time as they clear.
+- **Backed up** means 5 departures out (off their gates, not yet airborne) for each runway end
+  departing: 10 at KJFK's 31s (Q's pick, 2026-12-10). A held one hasn't called yet.
+- **Each hold is recorded with its cause,** traffic's or the player's congestion, for 3B.6. It's
+  the player's while a departure out has waited on the player 30 s (no clearance, no handoff at
+  the front, held, an unasked crossing, its own hold-short).
+- **Seen:** the card says "held at the gate: departures backed up", plus "(your congestion)" when
+  it's the player's. The log says when ramp starts and stops holding.
+- **With the soak's bot it rarely engages:** never at 0.75. At load 1 it changed 4 seeds of 10,
+  holding 4–5 departures each for up to 0.9 min. Load-1 zaps 30 → 29, takeoffs 1003 → 999: it
+  didn't cut the jams, as I'd expected. A slower player should back up more.
 - **Q's play check is pending.**
 
+**A load-1 sim fault, there before 3B.4:** seed 5 ends in a collision at tick 86112 (143.5 min),
+QTR3890 (ramp's) with QTR968 (ground's). Seed 3 ends in a gridlock at 77.9 min. Both the same
+with and without metering. `--loads 1` hadn't been recorded before.
+
 **Checks:**
-- typecheck exit 0; `npm test` 1129 of 1129.
+- typecheck exit 0; `npm test` 1136 of 1136.
 - **Soak 10 of 10.**
 
-3D.4 committed (a6dc463). 3B.2 not committed. Next: Q orders.
+3B.2 committed (d5cc647). 3B.4 not committed. Next: Q orders.
 
 ## Completed
+
+- [x] 3B.4 — Ramp metering — done 2026-12-10 (me, inline on main; not committed). Q's verdict in
+  play **pending**. Decisions in Deviations "3B.4". Verified:
+  - **Probe first** (scratch, the soak's bot at HEAD d5cc647, seeds 1–4, after 20 min):
+    departures out of their gates and not airborne.
+    - Load 1: median 8, 90th percentile 10, 95th 13, max 16.
+    - Load 0.75: median 5, 90th 7, max 8.
+    - My planned capacity (line length ÷ 60 m plus a pipeline) came to 34 or more, so metering
+      would never have engaged. Q picked 5 per departing end instead.
+  - **Metering** (new `src/sim/metering.ts`; `ramp.ts` `rampDecide`): `departureDemand`,
+    `meterCapacity`, `backupCause`, `meterDepartures`; `RampState.metering`; `rules.gateHolds`
+    (`getGateHolds`); the `metering` event.
+    - `metering.test.ts` 2: capacity, demand. Red (no module), then green.
+    - `ramp.test.ts` +2. Both were written after the code, so checked by mutation:
+      - backed up: three departures stay at their gates, none pushes or calls, three `traffic`
+        holds open, and they become `player` once the ones out have waited 30 s with no
+        clearance. Fails with unlimited room (DAL1 pushes).
+      - released one at a time, oldest first, each hold closing; metering off when all clear.
+        Fails when it releases one extra.
+      - My scenes were wrong twice: T1-3's pushback swings into T1-1 and T1-2, and DAL2 waits on
+        T1's lane behind DAL1, whom no one clears. Neither was metering.
+  - **Display:** `waiting.ts` `gate-hold` and `card.ts` (`card.test.ts` +2, plus `waitingOf` in
+    the ramp test), red, then green. `event-log.ts` (`event-log.test.ts` +1), red, then green.
+    Radio silent (`lines.test.ts` list +1).
+  - **Checks:** typecheck exit 0; **`npm test` 1136 of 1136** (124 files). One run before that had
+    10 timeouts, none an assertion: my sweep and probe, and Q's jobs, were loading the machine on
+    battery. One of those tests ran alone in 65 s (67 s at HEAD without metering), so metering
+    doesn't slow the sim.
+  - **Soak:**
+    - **`npm run test:soak` 10 of 10.**
+    - **0.75 sweep:** all 10 lines identical to 3B.2's, wall time aside.
+    - **Load-1 sweep** (`--loads 1 --seeds 1-10`), before (a worktree at d5cc647) and after:
+
+      | | before | after |
+      |---|---|---|
+      | ran 180 min | 8 of 10 | 8 of 10 |
+      | zaps (gridlock ones) | 30 (6) | 29 (7) |
+      | takeoffs | 1003 | 999 |
+      | landings | 1076 | 1076 |
+      | go-arounds | 6 | 1 |
+
+      - Both lose seed 3 (gridlock at tick 46751, AFR5231 and JBU4257) and seed 5 (collision at
+        tick 86112, QTR3890 ramp's with QTR968 ground's), identically. **Pre-existing, not
+        3B.4's.**
+      - Seeds 1, 5, 7 and 10 changed, 1 most (zaps 5 → 4, takeoffs 114 → 109, go-arounds 5 → 0).
+      - Metering was on 1.0–3.3 min a seed there, holding 4–5 departures, the longest 0.9 min;
+        hold minutes 8.2 traffic's, 0.3 the player's.
+      - Seed 1's new zaps aren't metering's: UAE7602 behind AMX7115 (an arrival waiting at its
+        entrance), and JAL3706 (an arrival) in two gridlocks. AMX7115 and JAL3706 weren't held.
 
 - [x] 3B.2 — Tower launches only inside the window — done 2026-12-09 (me, inline on main; not
   committed). Q's verdict in play **pending**. Decisions in Deviations "3B.2". Verified:
@@ -1303,17 +1354,35 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 - **The soak stays release-free:** turning releases on for the scored soak is 3B.7. The opt-in
   sweep shows the bot's path at scale, not as a gate.
 
+### 3B.4 — Ramp metering (2026-12-10)
+
+- **The threshold is a count, not the lines' length** (Q's pick; deviation from my plan): 5
+  departures out per departing end (`METER_PER_END`). The takeoff rate limits departures, not
+  how many fit in the lines. Q tunes it at playtest B.
+- **One count for the airport.** Which line a departure joins isn't known until ground clears it.
+- **Metering holds only at the gate, before the push.** One already asking to push, or out, isn't
+  pulled back.
+- **The cause is a direct test** (the player's while any departure out has waited on the player
+  `PLAYER_WAIT_S` 30 s), not a chain through who's behind whom. 3B.6 may refine it; it has the
+  records. A hold is split into segments when the cause changes.
+- **A held aircraft's card shows the cause.** Nothing else in the UI does.
+
 ## Next Up
 
-- **Q orders the next task.** Eligible by PLAN:
-  - 3B.3 (out of the departure line; it has an open question to settle in its plan);
-  - 3B.4 (ramp metering);
-  - 3B.5 (the traffic manager; needs 3B.1 and 3B.2, both done);
-  - 3A.14 (4L/4R; design with Q first);
-  - 3D.2 and 3D.3.
+- **Q orders the next task.** Eligible by PLAN: 3B.5 (the traffic manager), 3A.14 (4L/4R; design
+  with Q first), 3D.2 and 3D.3.
+- **Q to decide: rescope 3B.3?** Q asked whether 3D.4 makes it redundant. Not entirely:
+  - Pulling a ground-controlled plane out of the line already works (`route.test.ts:465`), and
+    3D.4 adds "anywhere".
+  - Still missing: a plane tower has accepted at the front (ground gets "not on frequency"; 3B.3's
+    open question); a pulled-out plane keeping a stored tower handoff; the bot parking early
+    release departures.
+- **Q to decide: the load-1 collision** (seed 5, tick 86112; QTR3890 ramp's with QTR968
+  ground's). A sim fault at full peak, there before 3B.4. 3B.7 needs load 1.0 at 10 of 10.
 - **Carry:**
   - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
     say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
-    running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime).
+    running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime), 3B.4
+    (gate holds; 5 per departing end).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
-  - The soak's zaps (13), still not read one by one.
+  - The soak's zaps (13 at 0.75), still not read one by one.
