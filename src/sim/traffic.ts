@@ -100,9 +100,16 @@
 //   The ramp's own movements skip it, as they skip every body the reservations hold. An aircraft
 //   under tow (tow.ts, 3A.8: the player's tug pulling it back) counts the same way, back to where
 //   its tow stops: a pilot sees the tug too.
+// - Giving way to a turn-in (load 1 seed 5, 2026-12-10; investigations/
+//   load1-seed5-gate-turn-collision.md): an aircraft ramp is taxiing in to its gate counts, besides
+//   its body, as the ground it holds ahead (reservations.ts, about 40 m of its way). On a tight
+//   lead-in its tail swings out sideways: at T8's 32F a B77W's comes out over A, and an A359 passing
+//   at 20 kt planned against where its body was. A pilot sees it turning in, and holds off. Ramp's
+//   own movements skip it, as they skip every body the reservations hold.
 // It plans to stop there at the planned braking rate. A body ahead never moves back (no
-// reversing), except a pushback or a tow, which the rule above covers, so planning against where
-// it is now is safe.
+// reversing), except a pushback or a tow, and a turn-in's tail, which the rules above cover, so
+// planning against where it is now is safe. (An aircraft turning elsewhere swings its tail too:
+// only these, and the converging rule's way on, are planned for.)
 //
 // Not handled:
 // - Right of way, give-way, and gridlock resolution (two aircraft each waiting for the other).
@@ -120,6 +127,7 @@ import type { Edge, EdgeId, NodeId, Point } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { footprintOf, polygonsOverlap, shapeOf, sweptStretches, type FootprintShape } from './footprint.ts';
 import { bodySpans } from './occupancy.ts';
+import { heldGround } from './reservations.ts';
 import { nextStop } from './stops.ts';
 import { buildTrack, placeOf, pointOf, type Track } from './track.ts';
 import type { Aircraft, Sim } from './world.ts';
@@ -210,8 +218,8 @@ export function occupancyOf(sim: Sim): Occupancy {
     // On final or after takeoff: no one's traffic (world.ts).
     if (ac.airborne) continue;
     bodies.push(bodyOf(ac));
-    const push = pushBodyOf(sim, ac);
-    if (push) bodies.push(push);
+    const moving = pushBodyOf(sim, ac) ?? turnInBodyOf(sim, ac);
+    if (moving) bodies.push(moving);
     const { nodes, edges, nodeAt } = ac.track;
     const spans = bodySpans(ac);
     if (spans.length === 0) {
@@ -296,6 +304,18 @@ function pushBodyOf(sim: Sim, ac: Aircraft): Body | null {
   const ahead = cached.stretches.filter((x) => Math.min(x.near, x.far) < ac.s || x.far === cached.pushTo);
   const shape = shapeOf(ahead.map((x) => x.hull));
   return { callsign: ac.callsign, shape, box: boxOf(shape) };
+}
+
+/**
+ * An aircraft ramp is taxiing in to its gate: the ground it holds ahead (reservations.ts; the
+ * header's "Giving way to a turn-in"). Only what it has been granted, so no one holds off ground
+ * it's still waiting for, perhaps on them. null for anything else.
+ */
+function turnInBodyOf(sim: Sim, ac: Aircraft): Body | null {
+  if (ac.controller !== 'ramp') return null;
+  if (sim.world.ramp.aircraft.find((x) => x.callsign === ac.callsign)?.phase !== 'taxi-in') return null;
+  const shape = heldGround(sim, ac.callsign);
+  return shape && { callsign: ac.callsign, shape, box: boxOf(shape) };
 }
 
 /** Where an aircraft moving backward stops, on its track: its push's end (ramp.ts) or its tow's (tow.ts). */

@@ -113,7 +113,7 @@
 // measured).
 
 import type { Airport, EdgeId, NodeId, Point } from '../airport/types.ts';
-import { footprintOf, polygonsOverlap, type FootprintShape } from './footprint.ts';
+import { footprintOf, polygonsOverlap, shapeOf, type FootprintShape } from './footprint.ts';
 import { buildTrack, type Track } from './track.ts';
 import { SPACING_M } from './traffic.ts';
 import type { Aircraft, Sim } from './world.ts';
@@ -755,6 +755,17 @@ export function reservedStop(sim: Sim, ac: Aircraft): { at: number; behind: stri
   // At (or within rounding of) the leg's end: the track's own end stops it there.
   if (d >= Math.abs(leg.to - leg.from) - 1e-9) return null;
   return { at: leg.to >= leg.from ? leg.from + d : leg.from - d, behind: rec.waitingFor };
+}
+
+/**
+ * The ground `id`'s movement holds: its body's, and what it has been granted ahead of its nose
+ * (each held segment's swept, grown cross). null: no movement, or a finished one. For
+ * see-and-avoid, which shows traffic no one reserves for an aircraft turning in to its gate.
+ */
+export function heldGround(sim: Sim, id: string): FootprintShape | null {
+  const rec = recordOf(sim, id);
+  if (!rec || rec.done) return null;
+  return shapeOf(segmentsOf(sim, rec).slice(rec.lo, rec.hi).flatMap((seg) => [...seg.shape.parts]));
 }
 
 function recordOf(sim: Sim, id: string): MovementRecord | undefined {

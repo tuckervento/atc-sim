@@ -132,3 +132,10 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
   - The idea: the player issues give-way (PRD C11, "follow / give-way", PLAN Phase 4). The sim
     might then expect it, rather than sequencing by itself. Where the giving-way aircraft stops
     stays pilot judgement either way.
+- **A trailing main gear** (from the load-1 collision, 2026-12-10;
+  `investigations/load1-seed5-gate-turn-collision.md`). The sim puts the main gear on the nose's
+  path (`footprint.ts` `bodyAxisOf`); a real one trails it and cuts the corner, so the sim's tails
+  swing too far on tight turns.
+  - At KJFK, turning in to a gate, up to 9 gates' tails swing out into a widebody passing on A or B
+    as the sim has it, and 2 with a trailing gear.
+  - It changes every footprint in a turn, how the map draws one, and every soak result.

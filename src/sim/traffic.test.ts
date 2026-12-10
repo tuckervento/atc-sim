@@ -231,6 +231,39 @@ describe('a taxiing aircraft gives way to one pushing back across its way (F2; 0
   });
 });
 
+describe('a taxiing aircraft gives way to one turning in to its gate (load 1 seed 5 at T8 32F; investigations/load1-seed5-gate-turn-collision.md)', () => {
+  // QTR3890 (B77W) taxied in through S to g1011515879, whose lead-in runs south beside A, then curls
+  // left about 160 degrees: on the curl its tail swings out west over A. QTR968 (A359), northbound on
+  // A at 10.3 m/s, planned against where the B77W was, and saw its tail coming 2.8 s before they
+  // met. A pilot sees an aircraft turning in, and holds off what it's about to sweep.
+  it('the taxiing one holds off the ground the turn still has to sweep: no contact, and both go on', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    // Short of entrance S, on SA. A B77W in through S gets g1011515879, the only gate it can.
+    addAircraft(sim, { callsign: 'QTR3890', type: 'B77W', airline: 'QTR', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n9332675184', arrivedVia: 'w162541294-n2994349330-n9332675184' } });
+    transmit(sim, 'QTR3890 taxi ramp T8 via SA S, contact ramp');
+    const r = () => sim.world.ramp.aircraft.find((x) => x.callsign === 'QTR3890');
+    for (let t = 0; t < 600 && r()?.phase !== 'taxi-in'; t++) stepClear(sim, 1, []);
+    expect(r()).toMatchObject({ phase: 'taxi-in', gate: 'g1011515879' });
+    // Seed 5's timing: 32.5 s after ramp took it, QTR968 was 90 m up this stretch of A.
+    stepClear(sim, 325, []);
+    addAircraft(sim, { callsign: 'QTR968', type: 'A359', airline: 'QTR', role: 'arrival', terminal: 'T8', at: { kind: 'edge', edge: 'w5847003-n45366528-n4057425340', from: 'n45366528', distanceM: 90 }, speedMps: 10.3 });
+    transmit(sim, 'QTR968 taxi ramp T8 via A R:TA');
+    const past = () => {
+      const qtr = aircraft(sim, 'QTR968');
+      const j = qtr.track.nodes.indexOf('n2994349330'); // A/SA, past the gate
+      return j >= 0 && qtr.s - qtr.lengthM > (qtr.track.nodeAt[j] ?? Infinity);
+    };
+    let gaveWay = false;
+    for (let t = 0; t < 5 * 60 * 10 && !(past() && r()?.phase === 'parked'); t++) {
+      stepClear(sim, 1, [['QTR3890', 'QTR968']]);
+      if (aircraft(sim, 'QTR968').blockedBy === 'QTR3890') gaveWay = true;
+    }
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    expect(sim.world.rules.gridlocks).toEqual([]);
+    expect({ gaveWay, past: past(), phase: r()?.phase }).toEqual({ gaveWay: true, past: true, phase: 'parked' });
+  });
+});
+
 describe('an arrival cleared to an entrance a push sweeps (F2; 0.75 seed 2 at S/SA, 0.5 seed 8 at A10)', () => {
   // A ground arrival, cleared to a ramp entrance with "contact ramp", came up while a departure
   // was pushing across where it would stop. Before it gave way to the push (above): at S/SA,

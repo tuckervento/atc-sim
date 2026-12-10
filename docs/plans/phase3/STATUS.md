@@ -20,19 +20,23 @@ time as they clear.
   didn't cut the jams, as I'd expected. A slower player should back up more.
 - **Q's play check is pending.**
 
-**A load-1 sim fault, there before 3B.4:** seed 5 ends in a collision at tick 86112 (143.5 min),
-QTR3890 (ramp's) with QTR968 (ground's). Seed 3 ends in a gridlock at 77.9 min. Both the same
-with and without metering. `--loads 1` hadn't been recorded before.
+**Fixed after it: the load-1 collision** (Q, 2026-12-10; not a PLAN task;
+`investigations/load1-seed5-gate-turn-collision.md`).
+- A B77W's tail swung out over A as it turned in to T8 32F, into a passing A359. It predates 3B.4.
+- Ground's traffic now holds off the ground that an aircraft taxiing in to its gate holds ahead,
+  as it already did for a pushback.
+- **Load 1 now runs all 10 seeds for 180 min** (8 before: seed 5's collision, and seed 3's
+  gridlock, the same cause). Zaps 29 both, gridlock zaps 7 both. At 0.75, zaps 13 → 12.
 
 **Checks:**
-- typecheck exit 0; `npm test` 1136 of 1136.
+- typecheck exit 0; `npm test` 1137 of 1137.
 - **Soak 10 of 10.**
 
-3B.2 committed (d5cc647). 3B.4 not committed. Next: Q orders.
+3B.4 committed (26adc89). The collision fix not committed. Next: Q orders.
 
 ## Completed
 
-- [x] 3B.4 — Ramp metering — done 2026-12-10 (me, inline on main; not committed). Q's verdict in
+- [x] 3B.4 — Ramp metering — done 2026-12-10 (me, inline on main; committed as 26adc89). Q's verdict in
   play **pending**. Decisions in Deviations "3B.4". Verified:
   - **Probe first** (scratch, the soak's bot at HEAD d5cc647, seeds 1–4, after 20 min):
     departures out of their gates and not airborne.
@@ -1354,6 +1358,30 @@ with and without metering. `--loads 1` hadn't been recorded before.
 - **The soak stays release-free:** turning releases on for the scored soak is 3B.7. The opt-in
   sweep shows the bot's path at scale, not as a gate.
 
+### The load-1 collision (2026-12-10; after 3B.4, not a PLAN task)
+
+- **See-and-avoid counts an aircraft taxiing in to its gate as the ground it holds**
+  (`reservations.ts` `heldGround`; `traffic.ts` `turnInBodyOf`): what ramp has granted it, about
+  40 m ahead, not its whole way. So no one holds off ground it's still waiting for, perhaps on them.
+- **Test:** `traffic.test.ts` +1, the crash staged at T8 32F. Red (they overlap at tick 524, 438
+  after ramp takes the B77W; the soak's was 437 after), then green.
+- **Sweeps, before (26adc89's code) and after:**
+
+  | | load 1 before | load 1 after | 0.75 before | 0.75 after |
+  |---|---|---|---|---|
+  | ran 180 min | 8 of 10 | 10 of 10 | 10 of 10 | 10 of 10 |
+  | zaps (gridlock ones) | 29 (7) | 29 (7) | 13 (4) | 12 (2) |
+  | takeoffs | 999 | 1078 | 846 | 853 |
+  | go-arounds | 1 | 1 | 0 | 0 |
+
+  - Load 1's extra takeoffs are seeds 3 and 5 running on; among the eight that ran full length
+    before, takeoffs are 864 → 861.
+  - The feared standoff (traffic waiting for a turn-in that waits for it) didn't show. The one new
+    zap, FIN4231 at 0.75 seed 6, waits for a gate, not for traffic.
+- **Taxi-ins only.** A departure taxiing out of the ramp isn't covered.
+- **Left:** ramp still grants the turn with traffic too close to stop for it. The sim's tails still
+  swing too far (BACKLOG, "A trailing main gear").
+
 ### 3B.4 — Ramp metering (2026-12-10)
 
 - **The threshold is a count, not the lines' length** (Q's pick; deviation from my plan): 5
@@ -1369,16 +1397,12 @@ with and without metering. `--loads 1` hadn't been recorded before.
 
 ## Next Up
 
-- **Q orders the next task.** Eligible by PLAN: 3B.5 (the traffic manager), 3A.14 (4L/4R; design
+- **Q orders the next task.** Eligible by PLAN: 3B.3 (shrunk), 3B.5 (the traffic manager), 3A.14 (4L/4R; design
   with Q first), 3D.2 and 3D.3.
-- **Q to decide: rescope 3B.3?** Q asked whether 3D.4 makes it redundant. Not entirely:
-  - Pulling a ground-controlled plane out of the line already works (`route.test.ts:465`), and
-    3D.4 adds "anywhere".
-  - Still missing: a plane tower has accepted at the front (ground gets "not on frequency"; 3B.3's
-    open question); a pulled-out plane keeping a stored tower handoff; the bot parking early
-    release departures.
-- **Q to decide: the load-1 collision** (seed 5, tick 86112; QTR3890 ramp's with QTR968
-  ground's). A sim fault at full peak, there before 3B.4. 3B.7 needs load 1.0 at 10 of 10.
+- **3B.3 is shrunk** (Q, 2026-12-10), in PLAN: 3D.4 covers sending a plane ground controls
+  anywhere. Left: getting back one tower has accepted at the front, dropping a stored handoff, and
+  the bot pulling out an early release departure. Its KJFK test of leaving the line mid-queue
+  stays: today only the route's resolution is tested (`route.test.ts:465`), on TEST.
 - **Carry:**
   - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
     say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
