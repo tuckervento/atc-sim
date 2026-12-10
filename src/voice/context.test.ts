@@ -58,5 +58,9 @@ describe('liveContext', () => {
     expect(said({ type: 'taxi', to: { kind: 'pad', name: null }, via: [...via], holdShort: [] })).toContain('taxi to the pad via');
     expect(said({ type: 'taxi', to: { kind: 'hangar', name: null }, via: [...via], holdShort: [] })).toContain('taxi to the company hangar via');
     expect(said({ type: 'taxi', to: { kind: 'hangar', name: 'DAL' }, via: [...via], holdShort: [] })).toContain('taxi to the Delta hangar via');
+    // An open taxi (3D.4): no destination; its limit, said last.
+    expect(said({ type: 'taxi', to: { kind: 'limit', target: { kind: 'taxiway', name: 'C' } }, via: [...via], holdShort: [{ kind: 'runway', name: '36' }] })).toContain(
+      'Clearance: taxi via A, left on B, hold short of runway 36, hold short of C (its clearance limit).',
+    );
   });
 });

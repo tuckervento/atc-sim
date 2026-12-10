@@ -139,9 +139,21 @@ export interface HoldPoint {
    * departure line's front hold.
    */
   index: number;
+  /**
+   * How far along `edges[index]` past `nodes[index]` it stops, metres: 0 on a hold line, else
+   * set back HOLD_SHORT_SETBACK_M from the junction it holds short of (taxiwayHoldPoint).
+   */
+  aheadM: number;
   /** The hold line at that point, if the airport has one there. */
   holdShort: HoldShortId | null;
 }
+
+/**
+ * How far short of a taxiway junction a hold-short stops when the airport has no hold line before
+ * it, metres (3D.4; Q, 2026-12-08: "match how a natural hold short occurs"). The data's own lines
+ * sit 26–147 m before their junctions (medians 58 m at KJFK, 46 m at KLGA). Q tunes it by playing.
+ */
+export const HOLD_SHORT_SETBACK_M = 50;
 
 export type ReachedDestination =
   /** The front of the runway end's departure line: its `runway` hold, where tower takes over. */
@@ -151,7 +163,16 @@ export type ReachedDestination =
   /** One spot of a holding pad, the penalty box or a hardstand: the nearest one along the way in. */
   | { kind: HoldingDestination; holdingArea: HoldingAreaId; spot: NodeId }
   /** One spot of a hangar: the nearest one along its way in. */
-  | { kind: 'hangar'; hangar: HangarId; spot: NodeId };
+  | { kind: 'hangar'; hangar: HangarId; spot: NodeId }
+  /**
+   * A clearance limit (3D.4): the path ends at the first junction with `target` on the last
+   * route item, or at the runway's hold line, and the aircraft stops at `stop`, as holding short
+   * of it there would stop it. Its own kind, never `runway`, so tower and ramp leave it alone.
+   */
+  | { kind: 'limit'; target: HoldShortTarget; stop: HoldPoint };
+
+/** How the walk reaches a destination; buildPath places a limit's stop (ReachedDestination). */
+type Reached = Exclude<ReachedDestination, { kind: 'limit' }> | { kind: 'limit'; target: HoldShortTarget; runwayHold: HoldShortId | null };
 
 /** The taxi destinations that are holding areas, and the area kind each one means. */
 type HoldingDestination = 'pad' | 'penalty-box' | 'hardstand';
@@ -392,7 +413,7 @@ interface Step {
 }
 
 type Outcome =
-  | { kind: 'done'; steps: Step[]; destination: ReachedDestination }
+  | { kind: 'done'; steps: Step[]; destination: Reached }
   | { kind: 'ambiguous'; node: NodeId; taxiway: string; edges: EdgeId[] }
   | Failed;
 
@@ -716,7 +737,9 @@ function walkItem(
     if (skipped !== null) return skipped.failure;
     const reason = next
       ? notReachedReason(ctx.index, item.taxiway, next.taxiway)
-      : (closedWayIn ?? `taxiway ${item.taxiway} doesn't lead to ${ctx.wayIn.describe} in the direction of travel${ctx.wayIn.kind === 'ramp' ? ` (${ctx.wayIn.entrances})` : ''}`);
+      : ctx.wayIn.kind === 'limit'
+        ? `hold short of ${describeLimit(ctx.wayIn.target)}: taxiway ${item.taxiway} doesn't meet ${describeLimit(ctx.wayIn.target)} in the direction of travel`
+        : (closedWayIn ?? `taxiway ${item.taxiway} doesn't lead to ${ctx.wayIn.describe} in the direction of travel${ctx.wayIn.kind === 'ramp' ? ` (${ctx.wayIn.entrances})` : ''}`);
     return failed(i, used, reason);
   }
   // More than one way on along the same name: a fork (a Y onto another taxiway, say). The turn
@@ -939,7 +962,9 @@ type WayIn =
   /** `entrances`: every entrance serving the terminal, named in a reason that misses them all. */
   | { kind: 'ramp'; describe: string; terminal: TerminalId; handoffs: RampHandoff[]; entrances: string }
   | { kind: 'holding'; describe: string; destination: HoldingDestination; areas: HoldingArea[] }
-  | { kind: 'hangar'; describe: string; hangars: Hangar[] };
+  | { kind: 'hangar'; describe: string; hangars: Hangar[] }
+  /** A clearance limit (3D.4). `runway`: the target runway's id, for a runway target. */
+  | { kind: 'limit'; describe: string; target: HoldShortTarget; runway: RunwayId | null };
 
 /** A departure line walked in queue order, back to front: `steps[i]` leaves `nodes[i]`. */
 interface LineWay {
@@ -1023,6 +1048,15 @@ function resolveWayIn(index: AirportIndex, taxi: Taxi, start: RouteStart): WayIn
       if (hangars.length === 0) return { type: 'unable', reason: `no hangar ${to.name} at ${index.airport.id}` };
       return { kind: 'hangar', describe: `hangar ${to.name}`, hangars };
     }
+    case 'limit': {
+      const problem = checkTargets(index, [to.target]);
+      if (problem !== null) return { type: 'unable', reason: problem };
+      const target = { ...to.target };
+      if (target.kind === 'taxiway') return { kind: 'limit', describe: `taxiway ${target.name}`, target, runway: null };
+      const runway = index.runwayEnds.get(target.name)?.runway;
+      if (!runway) throw new Error(`checkTargets passed unknown runway "${target.name}"`);
+      return { kind: 'limit', describe: `runway ${target.name}`, target, runway: runway.id };
+    }
   }
 }
 
@@ -1032,6 +1066,7 @@ function resolveWayIn(index: AirportIndex, taxi: Taxi, start: RouteStart): WayIn
  */
 function tryWayIn(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId[]): Outcome | null {
   const wayIn = ctx.wayIn;
+  if (wayIn.kind === 'limit') return reachesLimit(ctx, wayIn, node, arrived, used);
   if (wayIn.kind === 'runway') {
     for (const { line, nodes, steps: lineSteps } of wayIn.lines) {
       const j = nodes.indexOf(node);
@@ -1090,6 +1125,26 @@ function tryWayIn(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId
     if (found?.kind === 'closed') closed ??= found.reason;
   }
   return closed === null ? null : failed(ctx.via.length, used, closed);
+}
+
+/**
+ * A clearance limit ends the walk at `node` when the aircraft got here along the last route item
+ * (at least one step of it: never where it turned onto it, nor where it started) and, for a
+ * taxiway, that taxiway meets it here; for a runway, one of that runway's hold lines here faces
+ * onto it. Ends the path with no steps of its own: it stops short of `node` (buildPath).
+ */
+function reachesLimit(ctx: Context, wayIn: Extract<WayIn, { kind: 'limit' }>, node: NodeId, arrived: Edge | null, used: EdgeId[]): Outcome | null {
+  const last = ctx.via.at(-1);
+  if (used.length === 0 || !last || arrived?.name !== last.taxiway) return null;
+  const { target, runway } = wayIn;
+  if (runway === null) {
+    const meets = edgesAt(ctx.index, node).some((e) => e.kind !== 'runway' && e.name === target.name);
+    return meets ? { kind: 'done', steps: [], destination: { kind: 'limit', target, runwayHold: null } } : null;
+  }
+  const line = ctx.index.airport.holdShorts.find(
+    (h) => h.node === node && h.kind === 'runway' && h.runways.includes(runway) && h.towardEdge !== arrived.id,
+  );
+  return line ? { kind: 'done', steps: [], destination: { kind: 'limit', target, runwayHold: line.id } } : null;
 }
 
 type LeadIn = { kind: 'open'; steps: Step[] } | { kind: 'closed'; reason: string };
@@ -1206,12 +1261,12 @@ function buildPath(
       if (!runway) throw new Error(`checkTargets passed unknown runway "${target.name}"`);
       const at: HoldPoint[] = holdShorts
         .filter((h) => h.kind === 'runway' && h.runways.includes(runway.id))
-        .map((h) => ({ index: h.index, holdShort: h.id }));
+        .map((h) => ({ index: h.index, aheadM: 0, holdShort: h.id }));
       // A taxi to a runway ends at its departure line's front hold, facing the runway.
       if (done.destination.kind === 'runway') {
         const frontId = done.destination.holdShort;
         const front = index.airport.holdShorts.find((h) => h.id === frontId);
-        if (front?.runways.includes(runway.id)) at.push({ index: nodes.length - 1, holdShort: front.id });
+        if (front?.runways.includes(runway.id)) at.push({ index: nodes.length - 1, aheadM: 0, holdShort: front.id });
       }
       if (at.length === 0) {
         return { type: 'unable', reason: `hold short of runway ${target.name}: the route doesn't cross runway ${runway.id}` };
@@ -1221,11 +1276,58 @@ function buildPath(
     }
     // The first node on the taxiway that the path reaches from off it: entering or crossing.
     const name = target.name;
-    const i = nodes.findIndex(
-      (n, k) => k > 0 && done.steps[k - 1]?.edge.name !== name && edgesAt(index, n).some((e) => e.kind !== 'runway' && e.name === name),
-    );
+    const i = firstMeeting(index, nodes, done.steps, name);
     if (i < 0) return { type: 'unable', reason: `hold short of ${name}: the route never meets taxiway ${name}` };
-    clearanceHolds.push({ target, at: [{ index: i - 1, holdShort: lineAt(i - 1) }] });
+    clearanceHolds.push({ target, at: [taxiwayHoldPoint(index, done.steps, i, lineAt)] });
   }
-  return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: done.destination };
+  const reached = done.destination;
+  if (reached.kind !== 'limit') return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: reached };
+  const { target } = reached;
+  const last = nodes.length - 1;
+  // It ends at the first junction with the target on the last route item; one before that, on
+  // an earlier item, would leave the rest of the route never flown.
+  const met = target.kind === 'taxiway' ? firstMeeting(index, nodes, done.steps, target.name) : firstRunwayHold(index, holdShorts, target.name);
+  if (met >= 0 && met < last) {
+    const on = namedBefore(done.steps, met) ?? 'the way out';
+    const then = namedBefore(done.steps, last) ?? '?';
+    return { type: 'unable', reason: `hold short of ${describeLimit(target)}: the route meets ${describeLimit(target)} on ${on}, before ${then}` };
+  }
+  const stop: HoldPoint =
+    reached.runwayHold !== null ? { index: last, aheadM: 0, holdShort: reached.runwayHold } : taxiwayHoldPoint(index, done.steps, last, lineAt);
+  return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: { kind: 'limit', target, stop } };
+}
+
+/** The first path node, after the start, where the path meets taxiway `name` from off it, or -1. */
+function firstMeeting(index: AirportIndex, nodes: NodeId[], steps: Step[], name: string): number {
+  return nodes.findIndex((n, k) => k > 0 && steps[k - 1]?.edge.name !== name && edgesAt(index, n).some((e) => e.kind !== 'runway' && e.name === name));
+}
+
+/** The index of the first `runway` hold line the path passes protecting runway end `end`'s runway, or -1. */
+function firstRunwayHold(index: AirportIndex, holdShorts: PassedHoldShort[], end: string): number {
+  const runway = index.runwayEnds.get(end)?.runway;
+  if (!runway) throw new Error(`checkTargets passed unknown runway "${end}"`);
+  return holdShorts.find((h) => h.kind === 'runway' && h.runways.includes(runway.id))?.index ?? -1;
+}
+
+/** The name of the last named edge the path took to reach path node `k`, if any. */
+function namedBefore(steps: Step[], k: number): string | null {
+  return steps.slice(0, k).findLast((s) => s.edge.name !== undefined)?.edge.name ?? null;
+}
+
+function describeLimit(target: HoldShortTarget): string {
+  return target.kind === 'runway' ? `runway ${target.name}` : target.name;
+}
+
+/**
+ * Where holding short of the junction at path node `j` stops (3D.4): on the airport's hold line
+ * at the node before it, if it has one; otherwise HOLD_SHORT_SETBACK_M before the junction on
+ * the edge in, or at the node before if that edge is shorter. Never further back than that node,
+ * so it can't reach back past an earlier junction, a hold line or a runway.
+ */
+function taxiwayHoldPoint(index: AirportIndex, steps: Step[], j: number, lineAt: (i: number) => HoldShortId | null): HoldPoint {
+  const line = lineAt(j - 1);
+  if (line !== null) return { index: j - 1, aheadM: 0, holdShort: line };
+  const edge = steps[j - 1]?.edge;
+  if (!edge) throw new Error(`taxiwayHoldPoint: no step into path node ${j}`);
+  return { index: j - 1, aheadM: Math.max(0, edgeLength(index, edge) - HOLD_SHORT_SETBACK_M), holdShort: null };
 }

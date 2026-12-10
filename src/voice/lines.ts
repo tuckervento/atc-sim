@@ -18,7 +18,7 @@
 // Which events actually go on the air is the caller's choice (2.5). This file says how each
 // one sounds.
 
-import type { AddressedTransmission, Destination, HoldShortTarget, Instruction, RouteItem } from '../sim/commands.ts';
+import type { AddressedTransmission, HoldShortTarget, Instruction, Place, RouteItem } from '../sim/commands.ts';
 import type { SimEvent } from '../sim/sim.ts';
 import type { RadioNames } from './names.ts';
 import { fnv, pick, type Rng } from './rng.ts';
@@ -89,7 +89,7 @@ function withThe(display: string): string {
 }
 
 /** A destination as a noun phrase: "three one left", "the Terminal four ramp", "the company hangar". */
-function destinationSpoken(d: Destination, ctx: LineContext): string {
+function destinationSpoken(d: Place, ctx: LineContext): string {
   if (d.kind === 'runway') return pick(ctx.rng, [runwaySpoken(d.name), `runway ${runwaySpoken(d.name)}`]);
   const display = ctx.names.destination(d);
   switch (d.kind) {
@@ -115,6 +115,13 @@ function holdsClause(ts: readonly HoldShortTarget[], rng: Rng): string {
 function taxiPhrase(i: Extract<Instruction, { type: 'taxi' }>, style: Style, ctx: LineContext): string {
   const { rng } = ctx;
   const route = routeSpoken(i.via, rng);
+  if (i.to.kind === 'limit') {
+    // An open taxi (3D.4): the limit is the last hold-short said.
+    const holds = `hold short ${targetsSpoken([...i.holdShort, i.to.target], rng)}`;
+    const terse = [`${route}, ${holds}`, `taxi via ${route}, ${holds}`];
+    const chatty = [`okay, ${route}, ${holds}`, `roger, via ${route}, ${holds}`];
+    return pick(rng, style === 'terse' ? terse : [...terse, ...chatty]);
+  }
   const holds = holdsClause(i.holdShort, rng);
   const dest = destinationSpoken(i.to, ctx);
   const bare = dest.replace(/^the /, '');
@@ -309,6 +316,17 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
         const entrance = nameSpoken(ctx.names.entrance(to.rampHandoff));
         const terminal = wordsInName(ctx.names.terminal(to.terminal));
         return pilot(event.callsign, (cs) => `Ground, ${cs}, ${pick(rng, [`at ${entrance} for the ${terminal} ramp`, `at the ${terminal} ramp, ${entrance}`])}.`);
+      }
+      if (to.kind === 'limit') {
+        // At an open taxi's limit (3D.4): as at any hold-short, a taxiway by name, a runway with
+        // the taxiway its hold line is on.
+        if (to.target.kind === 'taxiway') {
+          const tw = nameSpoken(to.target.name);
+          return pilot(event.callsign, (cs) => `Ground, ${cs}, holding short of ${tw}.`);
+        }
+        const taxiway = to.stop.holdShort === null ? null : ctx.names.holdLine(to.stop.holdShort).taxiway;
+        const where = `${runwaySpoken(to.target.name)}${taxiway === null ? '' : ` at ${nameSpoken(taxiway)}`}`;
+        return pilot(event.callsign, (cs) => `Ground, ${cs}, ${pick(rng, [`holding short ${where}`, `holding short of ${where}`])}.`);
       }
       return null;
     }

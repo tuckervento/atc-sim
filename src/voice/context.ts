@@ -59,11 +59,11 @@ function positionSaid(view: ContextAircraft, edges: ReadonlyMap<string, Edge>, n
   return where === null ? STATUS[view.status] : `${STATUS[view.status]} on ${where}`;
 }
 
-function destinationSaid(to: Destination, names: RadioNames): string {
+function destinationSaid(to: Exclude<Destination, { kind: 'limit' }>, names: RadioNames): string {
   if (to.kind === 'runway') return `runway ${to.name}`;
   const named = names.destination(to);
   if (named !== null) return to.kind === 'ramp' ? `the ${named} ramp` : `the ${named}`;
-  const unnamed: Record<Exclude<Destination['kind'], 'runway'>, string> = {
+  const unnamed: Record<Exclude<Destination['kind'], 'runway' | 'limit'>, string> = {
     ramp: 'the ramp',
     pad: 'the pad',
     'penalty-box': 'the penalty box',
@@ -78,7 +78,10 @@ const targetSaid = (t: HoldShortTarget) => (t.kind === 'runway' ? `runway ${t.na
 
 function clearanceSaid(taxi: Taxi, names: RadioNames): string {
   const hold = taxi.holdShort.length === 0 ? '' : `, hold short of ${taxi.holdShort.map(targetSaid).join(' and ')}`;
-  return `taxi to ${destinationSaid(taxi.to, names)} via ${taxi.via.map(itemSaid).join(', ')}${hold}`;
+  const route = taxi.via.map(itemSaid).join(', ');
+  // An open taxi (3D.4): its limit, said last, is where it stops and waits.
+  if (taxi.to.kind === 'limit') return `taxi via ${route}${hold}, hold short of ${targetSaid(taxi.to.target)} (its clearance limit)`;
+  return `taxi to ${destinationSaid(taxi.to, names)} via ${route}${hold}`;
 }
 
 function flightLine(view: ContextAircraft, edges: ReadonlyMap<string, Edge>, names: RadioNames, lastLine: string | undefined): string {

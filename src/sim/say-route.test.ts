@@ -227,10 +227,11 @@ describe('sayRoute marks at TEST', () => {
   });
 
   it('a hold-short mark before a taxiway junction says "hs" that taxiway, and the clearance holds exactly there', () => {
-    // Index 3 is aTB, before the edge into aC: where "hold short of C" holds.
+    // Index 3 is aTB, on the 200 m edge into aC, which has no hold line: "hold short of C" holds
+    // 50 m short of aC, 150 m along it (3D.4; it held at aTB itself before).
     const route = said(sayRoute(TEST, AT_RAMP_7, DEP27, { holdShorts: [3], crossings: [] }));
     expect(route.taxi.holdShort).toEqual([{ kind: 'taxiway', name: 'C' }]);
-    expect(route.path.clearanceHolds).toEqual([{ target: { kind: 'taxiway', name: 'C' }, at: [{ index: 3, holdShort: null }] }]);
+    expect(route.path.clearanceHolds).toEqual([{ target: { kind: 'taxiway', name: 'C' }, at: [{ index: 3, aheadM: expect.closeTo(150, 6), holdShort: null }] }]);
   });
 
   it('a hold-short mark at a runway hold line says "hs" that runway', () => {
@@ -258,12 +259,118 @@ describe('sayRoute marks at TEST', () => {
     applyCommand(sim, { type: 'transmission', callsign: 'DAL4', instructions: route.instructions });
     expect(drainEvents(sim).filter((e) => e.type === 'unable')).toEqual([]);
     for (let i = 0; i < 6000 && !(getAircraft(sim, 'DAL4').speedMps === 0 && i > 10); i++) step(sim, 1);
-    expect(getAircraft(sim, 'DAL4').location).toMatchObject({ kind: 'node', node: 'aTB' });
+    // Marked at aTB, before the 200 m edge into aC, which has no hold line: it holds 50 m short of
+    // aC (3D.4; at aTB itself before).
+    expect(getAircraft(sim, 'DAL4').location).toMatchObject({ kind: 'edge', from: 'aTB', distanceM: expect.closeTo(150, 6) });
     expect(sim.world.aircraft.find((a) => a.callsign === 'DAL4')?.crossings).toEqual([{ runways: ['18/36'], at: 'A' }]);
   });
 
-  it("can't say a route that ends mid-taxiway: it ends at a runway, a ramp entrance, a holding area or a hangar", () => {
+});
+
+describe('sayRoute: a drawn route that ends off a destination pulls back to its last junction (3D.4)', () => {
+  const ON_B: RouteStart = { node: 'bC', arrivedVia: 'cHS-bC', terminal: null };
+
+  it('ending on a junction, it is sent whole, holding short of the taxiway there: DEP27 to aC, limit C', () => {
+    // Before 3D.4 this couldn't be said: a route had to end at a destination.
     const short: DrawnPath = { nodes: DEP27.nodes.slice(0, 5), edges: DEP27.edges.slice(0, 4) };
-    expect(sayRoute(TEST, AT_RAMP_7, short)).toMatchObject({ ok: false, at: 4 });
+    const route = said(sayRoute(TEST, AT_RAMP_7, short));
+    expect(route.taxi.to).toEqual({ kind: 'limit', target: { kind: 'taxiway', name: 'C' } });
+    expect(route.sentTo).toBe(4);
+    expect(route.path.edges).toEqual(short.edges);
+  });
+
+  it('ending mid-taxiway, it is sent up to the last junction, holding short of the taxiway it was drawn onto: B, then G to gS, sent to bF, limit G', () => {
+    const drawn: DrawnPath = { nodes: ['bC', 'bE2', 'bF', 'gS'], edges: ['bC-bE2', 'bE2-bF', 'bF-gS'] };
+    const route = said(sayRoute(TEST, ON_B, drawn));
+    expect(route.sentTo).toBe(2);
+    expect(route.taxi).toEqual({ type: 'taxi', to: { kind: 'limit', target: { kind: 'taxiway', name: 'G' } }, via: [{ taxiway: 'B', turn: null }], holdShort: [] });
+    expect(route.path.edges).toEqual(drawn.edges.slice(0, 2));
+  });
+
+  it('at a junction of several taxiways, any that says it exactly will do: B to bF, where F and G meet it', () => {
+    const route = said(sayRoute(TEST, ON_B, { nodes: ['bC', 'bE2', 'bF'], edges: ['bC-bE2', 'bE2-bF'] }));
+    expect(route.sentTo).toBe(2);
+    expect(['F', 'G']).toContain(route.taxi.to.kind === 'limit' ? route.taxi.to.target.name : null);
+  });
+
+  it('ending past a runway hold line with no junction since, it holds short of the runway: A past 18/36 to aH2, sent to aH1, limit 36', () => {
+    const drawn: DrawnPath = { nodes: DEP27.nodes.slice(0, 10), edges: DEP27.edges.slice(0, 9) };
+    const route = said(sayRoute(TEST, AT_RAMP_7, drawn));
+    expect(route.sentTo).toBe(7);
+    expect(route.taxi.to).toMatchObject({ kind: 'limit', target: { kind: 'runway' } });
+  });
+
+  it("with no named taxiway or runway to hold short of on the way, it can't be said", () => {
+    const start: RouteStart = { node: 'aH1', arrivedVia: 'aJ-aH1', terminal: null };
+    expect(sayRoute(TEST, start, { nodes: ['aH1', 'r2A'], edges: ['aH1-r2A'] })).toEqual({ ok: false, reason: 'no named taxiway or runway to hold short of on this route', at: 1 });
+  });
+});
+
+describe('an open taxi at KJFK: a 31R arrival staged on the ring road, then routed on to T4 (3D.4)', () => {
+  const exit = KJFK.airport.runwayExits.find((x) => x.id === 'x31R-U1790');
+  const exitEdge = exit && KJFK.edges.get(exit.edge);
+  if (!exit || !exitEdge) throw new Error('no 31R exit U1790');
+  // Off 31R at U1790, onto W: where tower sends 31R arrivals first (3A.13).
+  const OFF_U1790: RouteStart = { node: otherEnd(exitEdge, exit.node), arrivedVia: exit.edge, terminal: 'T4' };
+  const handoff = KJFK.airport.rampHandoffs.find((h) => h.name === 'G' && (h.terminals ?? []).includes('T4'));
+  if (!handoff) throw new Error("no T4 ramp entrance G");
+
+  function run(instructions: Transmission['instructions']) {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', role: 'arrival', terminal: 'T4', at: { kind: 'node', node: OFF_U1790.node, arrivedVia: OFF_U1790.arrivedVia } });
+    applyCommand(sim, { type: 'transmission', callsign: 'DAL4', instructions });
+    expect(drainEvents(sim).filter((e) => e.type === 'unable' || e.type === 'ambiguous')).toEqual([]);
+    let arrived: unknown[] = [];
+    for (let i = 0; i < 6000 && arrived.length === 0; i++) {
+      step(sim, 1);
+      arrived = drainEvents(sim).filter((e) => e.type === 'arrived');
+    }
+    return { sim, arrived };
+  }
+
+  function onward(sim: ReturnType<typeof createSim>): void {
+    const tell = (text: string) => {
+      const parsed = parseTerse(text);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      applyCommand(sim, parsed.command);
+    };
+    tell('DAL4 continue');
+    expect(drainEvents(sim)).toMatchObject([{ type: 'unable', reason: 'holding short of F: no further clearance' }]);
+    tell('DAL4 taxi ramp T4 via A R:G');
+    expect(drainEvents(sim).filter((e) => e.type === 'unable' || e.type === 'ambiguous')).toEqual([]);
+    let arrived: unknown[] = [];
+    for (let i = 0; i < 6000 && arrived.length === 0; i++) {
+      step(sim, 1);
+      arrived = drainEvents(sim).filter((e) => e.type === 'arrived');
+    }
+    expect(arrived).toMatchObject([{ destination: { kind: 'ramp', terminal: 'T4', rampHandoff: handoff?.id } }]);
+  }
+
+  it('typed: "taxi via W L:B R:DA L:A hs F" holds it on A short of F, awaiting instructions; "continue" is refused; then "taxi ramp T4 via A R:G"', () => {
+    const parsed = parseTerse('DAL4 taxi via W L:B R:DA L:A hs F');
+    if (!parsed.ok || parsed.command.type !== 'transmission') throw new Error('not a transmission');
+    const { sim, arrived } = run(parsed.command.instructions);
+    expect(arrived).toMatchObject([{ callsign: 'DAL4', destination: { kind: 'limit', target: { kind: 'taxiway', name: 'F' } } }]);
+    expect(getAircraft(sim, 'DAL4').status).toBe('arrived');
+    onward(sim);
+  });
+
+  it('drawn past F along A, to a node that is no junction: sent to F, the same clearance as typed', () => {
+    const found = findRoute(KJFK, OFF_U1790, { kind: 'ramp', terminal: 'T4', handoff: handoff.id }, null);
+    if (!found) throw new Error('no route to T4 at G');
+    // The bot's path along A: F meets it at node 9, G at 11; node 10 is on A alone.
+    const nodes = found.path.nodes.slice(0, 11);
+    const said = sayRoute(KJFK, OFF_U1790, { nodes, edges: found.path.edges.slice(0, 10) });
+    if (!said.ok) throw new Error(said.reason);
+    expect(said.sentTo).toBe(9);
+    // Turns only where needed (3A.1), so not the bot's "W L:B R:DA L:A"; the same path.
+    expect(toTerse({ type: 'transmission', callsign: 'DAL4', instructions: said.instructions })).toBe('DAL4 taxi via W B DA A hs F');
+    const typed = parseTerse('DAL4 taxi via W L:B R:DA L:A hs F');
+    const [taxi] = typed.ok && typed.command.type === 'transmission' ? typed.command.instructions : [];
+    if (taxi?.type !== 'taxi') throw new Error('not a taxi');
+    expect(resolveRoute(KJFK, taxi, OFF_U1790)).toMatchObject({ type: 'path', edges: said.path.edges });
+    const { sim, arrived } = run(said.instructions);
+    expect(arrived).toMatchObject([{ destination: { kind: 'limit' } }]);
+    onward(sim);
   });
 });

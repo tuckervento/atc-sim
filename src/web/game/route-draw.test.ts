@@ -22,6 +22,13 @@ function at(node: string): [number, number] {
   return [n.x, n.y];
 }
 
+/** The point `m` metres from `from` toward `to`, on a straight TEST edge between them, to 1e-6. */
+function along(from: string, to: string, m: number): unknown[] {
+  const [a, b] = [at(from), at(to)];
+  const t = m / Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return [expect.closeTo(a[0] + (b[0] - a[0]) * t, 6), expect.closeTo(a[1] + (b[1] - a[1]) * t, 6)];
+}
+
 describe('nearestNode', () => {
   it('snaps to the nearest node on an open taxiway within the radius, and to nothing beyond it', () => {
     const [x, y] = at('aC');
@@ -169,11 +176,12 @@ describe('sendText', () => {
   });
 
   it("where it can't be said, the reason and the draft's own node index", () => {
-    // Ends mid-taxiway, at aC (index 4).
-    const d = extended(startDraft('DAL4', AT_RAMP_7), 'aC');
-    expect(sendText(TEST, d, AT_RAMP_7)).toMatchObject({ ok: false, at: 4 });
-    // The same, from two nodes on: still the draft's index 4, not the trimmed path's 2.
-    expect(sendText(TEST, d, { node: 'aD', arrivedVia: 'a7-aD', terminal: 'T1' })).toMatchObject({ ok: false, at: 4 });
+    // A hold-short marked on 18/36 at r2A (index 8), where none holds. (A draft ending mid-taxiway
+    // was the example before 3D.4; it's now sent to its last junction.)
+    const d = toggleMarkAt(TEST, extended(startDraft('DAL4', AT_RAMP_7), 'a9H'), 'r2A');
+    expect(sendText(TEST, d, AT_RAMP_7)).toMatchObject({ ok: false, at: 8 });
+    // The same, from two nodes on: still the draft's index 8, not the trimmed path's 6.
+    expect(sendText(TEST, d, { node: 'aD', arrivedVia: 'a7-aD', terminal: 'T1' })).toMatchObject({ ok: false, at: 8 });
   });
 });
 
@@ -184,10 +192,28 @@ describe('draftShape: what the map draws', () => {
     expect(shape.line[0]).toEqual(at('rb7'));
     expect(shape.line.at(-1)).toEqual(at('a9H'));
     expect(shape.line.length).toBeGreaterThanOrEqual(DEP27.nodes.length);
-    expect(shape.holdShorts).toEqual([at('aTB')]);
+    // Marked at aTB, before the 200 m edge into aC with no hold line: drawn where it stops, 50 m
+    // short of aC (3D.4; at aTB itself before).
+    expect(shape.holdShorts).toEqual([along('aTB', 'aC', 150)]);
+    expect(shape.tail).toEqual([]);
+    expect(shape.stop).toBeNull();
     expect(shape.crossings).toEqual([at('aH1')]);
     expect(shape.failAt).toEqual(at('aC'));
     expect(draftShape(TEST, startDraft('DAL4', AT_RAMP_7)).line).toEqual([at('rb7')]);
+  });
+});
+
+describe('draftShape: a draft ending off a destination (3D.4)', () => {
+  it('draws what is sent up to its last junction, the rest faded (tail), and where it stops at the limit: B, then G to gS', () => {
+    const onB = { node: 'bC', arrivedVia: 'cHS-bC', terminal: null };
+    const d = extended(extended(startDraft('DAL4', onB), 'bF'), 'gS');
+    expect(d.nodes).toEqual(['bC', 'bE2', 'bF', 'gS']);
+    const shape = draftShape(TEST, d);
+    expect(shape.line.at(-1)).toEqual(at('bF'));
+    expect(shape.tail[0]).toEqual(at('bF'));
+    expect(shape.tail.at(-1)).toEqual(at('gS'));
+    // Holding short of G: 50 m short of bF on the 200 m edge in from bE2.
+    expect(shape.stop).toEqual(along('bE2', 'bF', 150));
   });
 });
 

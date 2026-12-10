@@ -14,10 +14,13 @@
 //
 // The nose stops exactly on the hold node, with no margin: route.ts's "stop at nodes[index],
 // before entering edges[index]". Entering the edge toward the runway is entering the runway.
+// A taxiway hold-short at a junction with no hold line stops set back from the junction, part
+// way along the edge in (HoldPoint.aheadM, 3D.4): see holdPointStop.
 
 import type { AirportIndex } from '../airport/graph.ts';
 import type { HoldShortId, RunwayId } from '../airport/types.ts';
 import type { HoldShortTarget } from './commands.ts';
+import type { HoldPoint } from './route.ts';
 import type { Track } from './track.ts';
 import type { Aircraft, CrossingClearance } from './world.ts';
 
@@ -37,7 +40,19 @@ export type Stop =
 
 /** The nearest point at or ahead of the nose where the aircraft must stop. */
 export function nextStop(index: AirportIndex, ac: Aircraft): Stop {
-  return stopsAhead(index, ac)[0] ?? { kind: 'end', at: ac.track.lengthM };
+  return stopsAhead(index, ac)[0] ?? endStop(ac);
+}
+
+/**
+ * The end of the track; for an open taxi, its clearance limit's stop short of the junction the
+ * path ends at (3D.4), never behind the nose.
+ */
+function endStop(ac: Aircraft): Stop {
+  const clearance = ac.clearance;
+  const destination = clearance?.path.destination;
+  if (!clearance || destination?.kind !== 'limit') return { kind: 'end', at: ac.track.lengthM };
+  // null only with the nose at the junction itself, the track's end: it's there.
+  return { kind: 'end', at: holdPointStop(ac.track, destination.stop, clearance.pathOffset, ac.s) ?? ac.track.lengthM };
 }
 
 /**
@@ -45,18 +60,21 @@ export function nextStop(index: AirportIndex, ac: Aircraft): Stop {
  * the stops at the nearest point (a runway hold line before a clearance hold-short there).
  */
 export function stopsAhead(index: AirportIndex, ac: Aircraft): Stop[] {
-  const end: Stop = { kind: 'end', at: ac.track.lengthM };
+  const end = endStop(ac);
   const clearance = ac.clearance;
   if (!clearance) return [end];
   const { path, pathOffset } = clearance;
-  // In path order; at the same node, a runway hold line comes first.
-  const points: { pathIndex: number; make: (at: number, trackIndex: number) => Stop | null }[] = [];
+  // In track order; at the same point, a runway hold line comes first.
+  const points: { pathIndex: number; at: number; make: (at: number, trackIndex: number) => Stop | null }[] = [];
   // Crossing clearances are used up in path order, so plan on a copy.
   const crossings = copyCrossings(ac.crossings);
   for (const hold of path.holdShorts) {
     if (hold.kind !== 'runway') continue;
+    const at = nodeAt(ac.track, hold.index + pathOffset);
+    if (at < ac.s) continue;
     points.push({
       pathIndex: hold.index,
+      at,
       make: (at, trackIndex) =>
         useCrossing(crossings, hold.runways, crossingTaxiway(index, ac.track, trackIndex))
           ? null
@@ -67,25 +85,29 @@ export function stopsAhead(index: AirportIndex, ac: Aircraft): Stop[] {
     if (target.kind !== 'taxiway') continue;
     for (const point of holdPoints) {
       if (clearance.released.includes(point.index)) continue;
+      const at = holdPointStop(ac.track, point, pathOffset, ac.s);
+      if (at === null) continue;
       points.push({
         pathIndex: point.index,
+        at,
         make: (at, trackIndex) => ({ kind: 'clearance-hold', at, trackIndex, pathIndex: point.index, holdShort: point.holdShort, target }),
       });
     }
   }
-  points.sort((a, b) => a.pathIndex - b.pathIndex);
+  // Stable: at the same point, runway hold lines (pushed first) stay first.
+  points.sort((a, b) => a.at - b.at);
   const stops: Stop[] = [];
-  for (const { pathIndex, make } of points) {
+  for (const { pathIndex, at, make } of points) {
     const trackIndex = pathIndex + pathOffset;
-    const at = nodeAt(ac.track, trackIndex);
-    if (at < ac.s) continue;
     const first = stops[0];
     if (first && at > first.at) break;
     const stop = make(at, trackIndex);
     if (stop) stops.push(stop);
   }
   const first = stops[0];
-  if (!first || end.at <= first.at) stops.push(end);
+  // Only a limit's end can come before a stop on the path (one at its own junction, say).
+  if (!first || end.at < first.at) return [end];
+  if (end.at === first.at) stops.push(end);
   return stops;
 }
 
@@ -113,6 +135,21 @@ export function crossingTaxiway(index: AirportIndex, track: Track, i: number): s
     if (name !== undefined) return name;
   }
   return null;
+}
+
+/**
+ * Where on the track a clearance hold point stops the nose, or null once the nose is past it.
+ * On a hold line (aheadM 0) that's the node itself. Set back from a junction (aheadM > 0, 3D.4),
+ * it's that far along the edge in; a nose already past that point but not yet at the junction
+ * stops where it is, never reversing. (Moving, it can't: the clearance that put the point
+ * there was refused as too close to stop for.)
+ */
+export function holdPointStop(track: Track, point: HoldPoint, pathOffset: number, s: number): number | null {
+  const at = nodeAt(track, point.index + pathOffset);
+  if (point.aheadM === 0) return at < s ? null : at;
+  const junction = nodeAt(track, point.index + pathOffset + 1);
+  if (junction <= s) return null;
+  return Math.max(s, Math.min(at + point.aheadM, junction));
 }
 
 export function copyCrossings(crossings: CrossingClearance[]): CrossingClearance[] {

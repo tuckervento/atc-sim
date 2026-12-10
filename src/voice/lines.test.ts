@@ -70,6 +70,14 @@ describe('readback', () => {
     }
   });
 
+  it('reads back an open taxi with its limit as the last hold-short, and no destination (3D.4)', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const text = readback(command('DAL4 taxi via A B hs D C'), context(seed), null).text;
+      expect(text, text).toMatch(/Alpha.*Bravo.*hold short (of )?Delta(,| and| then).*Charlie/i);
+      expect(text, text).not.toMatch(/ramp|runway|pad/i);
+    }
+  });
+
   it("says every kind of destination by the airport's own name", () => {
     const said: Array<[string, string]> = [
       ['DAL4 taxi ramp T4 via L:B KE', 'Terminal four ramp'],
@@ -104,6 +112,9 @@ const ON_AIR: Array<[SimEvent, RadioLine['speaker'], RegExp]> = [
   [{ tick: 1, type: 'clear-of-runway', callsign: 'BAW175', runwayEnd: '31R', exit: null, exitId: 'x' }, 'pilot', /clear (of )?three one right\.$/],
   [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'runway', runwayEnd: '31L', departureLine: 'x', holdShort: 'h45352539' } }, 'pilot', /^Ground, Delta four, holding short (of )?three one left at Kilo\.$/],
   [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' } }, 'pilot', /^Ground, Delta four, at .*Kilo Golf.*Terminal four ramp|Terminal four ramp, Kilo Golf/],
+  // At an open taxi's limit (3D.4): a taxiway, and a runway's hold line.
+  [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'limit', target: { kind: 'taxiway', name: 'B' }, stop: { index: 3, aheadM: 10, holdShort: null } } }, 'pilot', /^Ground, Delta four, holding short of Bravo\.$/],
+  [{ tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'limit', target: { kind: 'runway', name: '31L' }, stop: { index: 3, aheadM: 0, holdShort: 'h45352539' } } }, 'pilot', /^Ground, Delta four, holding short (of )?three one left at Kilo\.$/],
   [{ tick: 1, type: 'still-holding-short', callsign: 'DAL4', runwayEnd: '31L', holdShort: 'h45352539' }, 'pilot', /^Ground, Delta four, (we're )?still holding short (of )?three one left at Kilo(, ready to go)?\.$/],
   [{ tick: 1, type: 'holding-short', callsign: 'DAL4', node: 'n', holdShort: null, runways: [], target: { kind: 'taxiway', name: 'B' } }, 'pilot', /^Ground, Delta four, holding short of Bravo\.$/],
   [{ tick: 1, type: 'holding-short', callsign: 'DAL4', node: 'n', holdShort: 'h45355718', runways: ['4L/22R'], target: null }, 'pilot', /^Ground, Delta four, holding short of four left at Foxtrot\.$/],

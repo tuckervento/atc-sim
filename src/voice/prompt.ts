@@ -30,6 +30,7 @@ Instruction types:
 - taxi {to, via, holdShort}: a taxi clearance.
   - to: {"kind": "runway", "name": "31L"} for a departure runway. {"kind": "ramp", "name": "T4"} for a terminal's ramp ("the Terminal Four ramp", "to Terminal Four"). {"kind": "ramp", "name": null} for "the ramp" when no terminal is named. {"kind": "pad", "name": null} for "the pad". {"kind": "penalty-box", "name": null} for "the penalty box".
   - to, continued: {"kind": "hardstand", "name": null} for "the hardstand". {"kind": "hangar", "name": null} for "the company hangar", the aircraft's own airline's. A pad, hardstand or hangar the controller names by name ("the Kilo pad", "the Delta hangar") takes the ID listed for it below.
+  - to, with no destination: "taxi via Alpha, Bravo, hold short of Charlie" is {"kind": "limit", "target": {"kind": "taxiway", "name": "C"}}, where it stops and waits. The limit is the last hold-short said, and is not also in holdShort; any said before it go in holdShort.
   - via: the taxiways in the order taxied, e.g. [{"taxiway": "A", "turn": null}, {"taxiway": "KE", "turn": "right"}]. turn is "left" or "right" only when the controller gave a direction for that taxiway ("right on Kilo Echo", "left Alpha", "the next left, Kilo Delta"); otherwise null.
   - holdShort: every hold-short given with this taxi clearance, in spoken order, e.g. [{"kind": "taxiway", "name": "B"}, {"kind": "runway", "name": "31R"}]. A hold-short that follows the route belongs here, not in a separate hold-short instruction.
   - Pulling an aircraft out of the departure line ("exit the line at Kilo Delta, hold on the pad") is a taxi to the pad or penalty box whose first route item is the exit taxiway.
@@ -88,6 +89,7 @@ Instructions:
 - taxi DEST via ROUTE [hs TARGET TARGET ...]: a taxi clearance.
   - DEST: a runway (31L) for a departure runway; ramp T4 for a terminal's ramp ("the Terminal Four ramp", "to Terminal Four"); ramp alone for "the ramp" when no terminal is named; pad for "the pad"; penalty for "the penalty box".
   - DEST, continued: hardstand for "the hardstand"; hangar for "the company hangar", the aircraft's own airline's. A pad, penalty box, hardstand or hangar the controller names by name ("the Kilo pad", "the Delta hangar") is followed by the ID listed for it below: pad KILO, hangar DAL.
+  - No destination ("taxi via Alpha, Bravo, hold short of Charlie"): no DEST, and hs is required. The last hs target is where it stops and waits: taxi via A B hs C
   - ROUTE: the taxiway IDs in the order taxied, separated by spaces. Put L: or R: before a taxiway only when the controller gave a direction for it ("right on Kilo Echo", "left Alpha", "the next left, Kilo Delta"): via A R:KE
   - A direction goes with the taxiway named after it, and a taxiway named just before "left on" or "right on" is its own route item, even with no pause or comma between them: "via Sierra left on Mike, Quebec" is via S L:M Q.
   - hs: every hold-short given with this taxi clearance, in spoken order: hs B 31R. A hold-short that follows the route belongs here, not in a separate hs instruction.
@@ -125,7 +127,7 @@ const TERSE_ANSWER = 'Answer with only the terse command line: no other text, no
 
 const TERSE_CHECKLIST = `## Before you answer, check the syntax
 
-- After "taxi" comes exactly one destination: a runway (31L), ramp, ramp T4, pad or penalty. A terminal is never written alone: "taxi ramp T4", not "taxi T4".
+- After "taxi" comes exactly one destination: a runway (31L), ramp, ramp T4, pad or penalty. A terminal is never written alone: "taxi ramp T4", not "taxi T4". Or, when the controller gave no destination, a hold-short limit: "via" straight after "taxi", and "hs" at the end (taxi via A B hs C).
 - Then "via" and the taxiway IDs separated by single spaces. A turn is written L:A or R:KE, with no space after the colon.
 - Hold-shorts that belong to a taxi clearance go at the end of that taxi instruction (taxi 31L via A KE hs B 31R), with no comma before "hs".
 - Instructions are separated by ", ". Use only the instruction words listed above.

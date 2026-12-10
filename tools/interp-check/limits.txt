@@ -1,0 +1,14 @@
+# 3D.4: open taxis, a clearance limit with no destination, as Nova-3 would write them (lowercase,
+# no punctuation). Expected terse answers are in the comment before each line; the reader's verdict
+# is printed beside the model's answer. A paid run needs Q's go-ahead. Used with:
+#   npm run interp-check -- --variant terse --transcripts tools/interp-check/limits.txt
+# DAL40 taxi via B hs A
+delta forty heavy taxi via bravo hold short of alpha
+# JBU387 taxi via KF B hs D C
+jetblue three eighty seven taxi via kilo foxtrot bravo hold short of delta hold short of charlie
+# UAE202 taxi via KE B hs 4L
+emirates two oh two super taxi via kilo echo bravo hold short of runway four left
+# IBE626 taxi via L:A hs KE
+iberia six twenty six heavy taxi left on alpha hold short of kilo echo
+# DAL40 taxi ramp T4 via B (a destination: not a limit)
+delta forty heavy taxi to the terminal four ramp via bravo

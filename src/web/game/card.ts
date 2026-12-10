@@ -51,6 +51,8 @@ function destination(d: Destination): string {
     case 'penalty-box': return d.name === null ? 'the penalty box' : `penalty box ${d.name}`;
     case 'hardstand': return d.name === null ? 'a hardstand' : `hardstand ${d.name}`;
     case 'hangar': return d.name === null ? 'a hangar' : `hangar ${d.name}`;
+    // An open taxi (3D.4): where it stops and waits.
+    case 'limit': return `hold short ${d.target.kind === 'runway' ? `runway ${d.target.name}` : d.target.name}`;
     default: return d satisfies never;
   }
 }

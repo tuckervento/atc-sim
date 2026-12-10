@@ -6,6 +6,7 @@ import { footprintsOverlap } from './footprint.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { SPACING_M } from './traffic.ts';
 import { addAircraft, applyCommand, createSim, crossingRequests, drainEvents, getAircraft, routeStartOf, stateHash, step, TICK_S, type Sim } from './sim.ts';
+import { stopsAhead } from './stops.ts';
 import { parseTerse } from './terse.ts';
 import eLoop from './__fixtures__/e-loop.overrides.json' with { type: 'json' };
 
@@ -599,6 +600,61 @@ describe('hold position and new clearances', () => {
   });
 });
 
+describe('an open taxi, to a hold-short limit (3D.4)', () => {
+  it('taxis to the limit, stops where holding short of it stops (50 m short of aC), and arrives: awaiting instructions', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    const target = { kind: 'taxiway', name: 'C' } as const;
+    applyCommand(sim, { type: 'transmission', callsign: 'DAL4', instructions: [{ type: 'taxi', to: { kind: 'limit', target }, via: [{ taxiway: 'A', turn: null }], holdShort: [] }] });
+    step(sim, 1200);
+    const here = getAircraft(sim, 'DAL4');
+    expect(here.status).toBe('arrived');
+    expect(here.location).toMatchObject({ kind: 'edge', from: 'aTB', distanceM: expect.closeTo(150, 6) });
+    expect(drainEvents(sim).filter((e) => e.type === 'arrived')).toMatchObject([{ callsign: 'DAL4', destination: { kind: 'limit', target } }]);
+  });
+
+  it('from its limit, a new taxi resolves from the junction ahead and goes on: limit C, then ramp T2 via A', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', terminal: 'T2', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    transmit(sim, 'DAL4 taxi via A hs C');
+    step(sim, 1200);
+    expect(routeStartOf(sim, 'DAL4')).toMatchObject({ node: 'aC', arrivedVia: 'aTB-aC' });
+    drainEvents(sim);
+    transmit(sim, 'DAL4 taxi ramp T2 via A');
+    expect(drainEvents(sim).filter((e) => e.type === 'unable' || e.type === 'ambiguous')).toEqual([]);
+    step(sim, 3000);
+    expect(drainEvents(sim).filter((e) => e.type === 'arrived')).toMatchObject([{ callsign: 'DAL4', destination: { kind: 'ramp', terminal: 'T2' } }]);
+  });
+
+  it('a correction never silently keeps the old kind: "neg hs TB" makes TB the limit; "neg to ramp T2" makes it a ramp taxi', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', terminal: 'T2', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    transmit(sim, 'DAL4 taxi via A hs C');
+    transmit(sim, 'DAL4 neg hs TB');
+    const ac = sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    expect(ac?.clearance?.taxi).toMatchObject({ to: { kind: 'limit', target: { kind: 'taxiway', name: 'TB' } }, holdShort: [] });
+    step(sim, 1200);
+    // 50 m short of aTB, on the 400 m edge in from aD.
+    expect(getAircraft(sim, 'DAL4')).toMatchObject({ status: 'arrived', location: { kind: 'edge', from: 'aD', distanceM: expect.closeTo(350, 6) } });
+
+    transmit(sim, 'DAL4 neg to ramp T2');
+    expect(sim.world.aircraft.find((a) => a.callsign === 'DAL4')?.clearance?.taxi).toMatchObject({ to: { kind: 'ramp', name: 'T2' }, holdShort: [] });
+  });
+
+  it('refuses "continue" at its limit: nothing lies beyond it, so it stays', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    transmit(sim, 'DAL4 taxi via A hs C');
+    step(sim, 1200);
+    const there = getAircraft(sim, 'DAL4').location;
+    drainEvents(sim);
+    transmit(sim, 'DAL4 continue');
+    expect(drainEvents(sim)).toMatchObject([{ type: 'unable', callsign: 'DAL4', reason: 'holding short of C: no further clearance' }]);
+    step(sim, 300);
+    expect(getAircraft(sim, 'DAL4')).toMatchObject({ status: 'arrived', location: there });
+  });
+});
+
 describe("the clearance's hold-shorts", () => {
   it('stops at a taxiway hold-short added to the clearance (A, at dI on D), and continue releases it', () => {
     const sim = createSim(TEST, { seed: 1 });
@@ -621,6 +677,41 @@ describe("the clearance's hold-shorts", () => {
     step(sim, 2000);
     expect(getAircraft(sim, 'DAL4').status).toBe('arrived');
     expect(getAircraft(sim, 'DAL4').location).toEqual({ kind: 'node', node: 'rb7', arrivedVia: 'rb7-a7' });
+  });
+
+  it('with no hold line before the junction, stops 50 m short of it mid-edge (C: 150 m along the 200 m aTB-aC), and continue releases it (3D.4)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    transmit(sim, 'DAL4 taxi 27 via A A9 hs C');
+    step(sim, 1200);
+    const holding = getAircraft(sim, 'DAL4');
+    expect(holding.status).toBe('holding-short');
+    expect(holding.location).toMatchObject({ kind: 'edge', from: 'aTB', distanceM: expect.closeTo(150, 6) });
+    expect(drainEvents(sim).filter((e) => e.type === 'holding-short')).toMatchObject([{ callsign: 'DAL4', holdShort: null, target: { kind: 'taxiway', name: 'C' } }]);
+    transmit(sim, 'DAL4 continue');
+    step(sim, 200);
+    expect(getAircraft(sim, 'DAL4').status).toBe('taxiing');
+  });
+
+  it('told to hold short of C when stopped past the set-back point but short of aC, holds where it is: it never reverses (3D.4)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    transmit(sim, 'DAL4 taxi 27 via A A9');
+    let here = getAircraft(sim, 'DAL4');
+    while (!(here.location.kind === 'edge' && here.location.from === 'aTB' && here.location.distanceM >= 160)) {
+      stepWaiting(sim);
+      here = getAircraft(sim, 'DAL4');
+    }
+    transmit(sim, 'DAL4 hold');
+    step(sim, 600);
+    const stopped = getAircraft(sim, 'DAL4');
+    expect(stopped.location).toMatchObject({ kind: 'edge', from: 'aTB', distanceM: expect.toSatisfy((d: number) => d > 150 && d < 200) });
+    drainEvents(sim);
+    transmit(sim, 'DAL4 hs C');
+    expect(drainEvents(sim).filter((e) => e.type === 'unable')).toEqual([]);
+    const ac = sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    if (!ac) throw new Error('no DAL4');
+    expect(stopsAhead(sim.index, ac).map((s) => [s.kind, s.at])).toEqual([['clearance-hold', ac.s]]);
   });
 
   it('is unable to hold short when too close to stop for it, braking at the hard limit, and keeps its clearance', () => {

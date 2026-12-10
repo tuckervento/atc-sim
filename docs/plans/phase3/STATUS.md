@@ -4,34 +4,95 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-15 of 32 tasks done: 3A.1–3A.13, 3B.1 and 3D.1.
+16 of 32 tasks done: 3A.1–3A.13, 3B.1, 3D.1 and 3D.4.
 
-**3A.13:** tower now sends 31R arrivals off on the terminal side.
-- **The configuration gives a default exit order** (new `RunwayUse.exitOrder`).
-  - Tower takes the first exit in the order that it can stop for and whose way out is clear,
-    the same way it handles the player's list. The player's list (`tower exits …`) still wins.
-  - If no exit in the order is clear, tower falls back to the old random pick. The rng draw is
-    unchanged.
-- **KJFK 31s (my proposal, for Q to adjust):**
-  - 31R: south exits U1790 first, then U2212, V and the rest; the north exits come last.
-  - 31L: MD, MC, PA, then PC to PF.
-- **Exit tally** (10 seeds × 120 min, bot): north-side 31R exits went from 156 of 360 to 0 of
-  359; 354 took U1790.
-- **The soak shows no 31R crossings any more.** Arrivals no longer cross back over 31R.
-  - Takeoffs went 828 → 846. The bot moved departures from 31L to 31R.
-  - Zaps went 15 → 13.
-- **The Phase 1 manual test now lists W first** (`tower exits 31R W`), so its arrival still
-  crosses 31R (Q's pick).
-- **Q's play check is pending**, as is Q's say on the order.
+**3D.4:** ground can clear an aircraft to a limit with no destination.
+- **"Taxi via A, B, hold short of C"** works typed (`taxi via A B hs C`), spoken and drawn.
+  - The aircraft taxis the route and stops where holding short of C stops it. It reports
+    ("holding short of Charlie") and waits.
+  - "Continue" there is refused ("no further clearance"). A new taxi goes on from there.
+  - A runway can be the limit; the aircraft stops on that runway's hold line.
+  - The card shows "hold short C". The strip keeps the flight's own goal.
+- **A drawn route that ends off a destination** is sent up to its last junction, as a limit.
+  The rest of the drawing is faded, with a bar where it will stop.
+- **Hold-shorts at junctions with no hold line now stop 50 m short** of the junction (or at the
+  node before, if that's closer), not at the previous graph node, which was up to 686 m back.
+  Drawn hold-short bars sit where it will stop.
+- **The soak is unchanged:** the sweep's 10 runs are identical to 3A.13's. The bot gives
+  neither hold-shorts nor limits.
+- **Q's play check is pending**, including a feel for the 50 m.
 
 **Checks:**
-- typecheck exit 0; `npm test` 1093 of 1093; KJFK validates (0 errors).
+- typecheck exit 0; `npm test` 1120 of 1120.
 - **Soak 10 of 10.**
 
-3A.12 committed (f35e9e9). 3A.13 not committed. Next: Q orders 3A.14 (4L/4R), 3D.4 (open
-routes) and 3B.2.
+3A.13 committed (0ad1b8e). 3D.4 not committed. Next: 3B.2 (Q, 2026-12-09).
 
 ## Completed
+
+- [x] 3D.4 — Open routes: taxi to a clearance limit — done 2026-12-09 (me, inline on main; not
+  committed). Q's verdict in play **pending**. Decisions in Deviations "3D.4". Verified:
+  - **Stop distance** (`route.ts` `HoldPoint.aheadM`, `HOLD_SHORT_SETBACK_M` = 50,
+    `taxiwayHoldPoint`; `stops.ts` `holdPointStop`):
+    - `route.test.ts` +1: hs C on TEST's 200 m aTB-aC holds with `aheadM` 150. Red (no field),
+      then green.
+    - `sim.test.ts` +2:
+      - DAL4 holds 150 m along aTB-aC, and continue releases it. Red (it stopped at aTB), then
+        green.
+      - Stopped by "hold" past that point, "hs C" holds it where it is. Red ("already past C"
+        from `applyHoldShort`, which now uses `holdPointStop` too), then green.
+    - A last edge shorter than 50 m stops at the node before: KJFK, via U, limit B (32 m edge).
+      `route.test.ts` +1, green when written (the cap was already in).
+  - **Resolving a limit** (`commands.ts` `Destination` kind `limit`; `route.ts` way-in `limit`,
+    `reachesLimit`, `buildPath`): `route.test.ts` +6:
+    - taxiway limit: red (no case), then green;
+    - "doesn't meet": red on the wording, then green;
+    - "meets C on A, before B", runway limit (stops on hAW), ambiguous on the E loop (my left-turn
+      expectation was wrong, not the code), and "same point as an ordinary hs C": green when
+      written.
+  - **At the limit** (`stops.ts` `endStop`; `apply.ts` `applyContinue`): `sim.test.ts` +3:
+    - arrives 150 m along aTB-aC: red (it rolled to aC), then green;
+    - "continue" refused: red, then green;
+    - a new taxi goes on from aC to ramp T2: green when written (`routeStartOf` already gave
+      the node ahead).
+  - **Corrections** (`commands.ts` `correctedEnd`, used by `apply.ts` and `understood.ts`):
+    `sim.test.ts` +1. "neg hs TB" makes TB the limit (it arrives 350 m along aD-aTB); "neg to
+    ramp T2" makes a ramp taxi. Red, then green. `copyTaxi` now copies a limit's target.
+  - **Typed** (`terse.ts` `parseOpenTaxi`): `terse.test.ts` +2, and the "taxi via A" error case
+    re-baselined. All three red, then green. The interpreter round-trip
+    (`interpreter-commands.test.ts`, every terse test input through JSON and back) was red until
+    the voice schema took the command's own shape; then green.
+  - **Voice** (`schema.ts`, `answer.ts`, `prompt.ts`, `context.ts`, `lines.ts`, `names.ts`):
+    - the readback ("Alpha, Bravo, hold short Delta and Charlie") and the context line:
+      `lines.test.ts`, `context.test.ts`, written after the code (the typecheck needed it first),
+      green;
+    - the radio report at the limit: `lines.test.ts` +2 rows, red, then green.
+    - `tools/interp-check/limits.txt`: five transcripts. `npm run interp-check -- --dry-run`
+      (json and terse) and `npm run voice-regression -- --dry-run` clean. No paid run.
+  - **Card, strip, log** (`card.ts`, `destination.ts`, `event-log.ts`): one test each, red,
+    then green.
+  - **Drawn** (`say-route.ts` `pullBack`, `limitsAt`, `SaidRoute.sentTo`; `route-draw.ts`
+    `draftShape` `tail`/`stop`; `draw.ts`):
+    - `say-route.test.ts` +5: on a junction, mid-taxiway, several taxiways, past a runway hold
+      line, no junction. All red, then green.
+    - `route-draw.test.ts` +1 (`tail`, `stop`), red, then green.
+  - **KJFK** (`say-route.test.ts` +2): a 31R arrival off U1790, typed `taxi via W L:B R:DA L:A
+    hs F`, holds on A short of F. "Continue" is refused; `taxi ramp T4 via A R:G` reaches T4 at
+    G. Drawn past F, the route is sent to F (`taxi via W B DA A hs F`), with the same path.
+  - **Re-baselined, each the junction-with-no-hold-line change or the end of "routes must end
+    at a destination":**
+    - `route.test.ts`: three expectations gain `aheadM: 0` (hold lines, unchanged).
+    - `say-route.test.ts`: the aTB mark holds with `aheadM` 150 and the aircraft stops 150 m
+      along aTB-aC, not at aTB. "Can't say a route that ends mid-taxiway" is now "sent whole as
+      limit C".
+    - `route-draw.test.ts`: the can't-say example is now a hold-short marked on the runway at
+      r2A (still index-mapped); the drawn aTB bar sits 150 m along aTB-aC.
+    - `terse.test.ts`: `DAL4 taxi via A` now asks for `hs`.
+  - **Checks:** typecheck exit 0; **`npm test` 1120 of 1120** (123 files).
+  - **Soak:** **`npm run test:soak` 10 of 10.** **Sweep** (`--loads 0.75 --seeds 1-10`): all 10
+    lines identical to 3A.13's sweep (0ad1b8e's code), wall time aside: zaps 13, takeoffs and
+    landings the same. As predicted: the bot gives neither hold-shorts nor limits.
+  - **Not done:** the browser look (optional in the plan). Q's play check carries it.
 
 - [x] 3A.13 — Default exit preferences for 31R — done 2026-12-09 (me, inline on main; not
   committed). Q's verdict in play **pending**. Decisions in Deviations "3A.13". Verified:
@@ -1132,11 +1193,52 @@ routes) and 3B.2.
 - **The manual test lists W** (Q's pick, from: list W / rewrite without the 31R crossing / test
   without the order). It keeps both of the doc's runway crossings and exercises P.19.
 
+### 3D.4 — Open routes (2026-12-09)
+
+- **The set-back is capped at the node before the junction** (the design said "measured back
+  along the track" without saying whether it crosses earlier nodes). So the new point is never
+  further from the junction than the old one, and can't reach back past an earlier junction, a
+  hold line or onto a runway just crossed. A last edge under 50 m stops at the node before, as
+  before.
+- **A point the nose is past, with the junction still ahead, holds it where it is** (the
+  design's "never reverses"). A moving aircraft can't get there: that clearance is refused as
+  too close to stop for (`stopProblem`, unchanged).
+- **The limit ends the path at the junction; the aircraft stops short of it** (`endStop`). A new
+  taxi from there resolves from the junction ahead (`routeStartOf`, unchanged).
+- **The limit must be reached on the route's last taxiway**, after at least one edge of it. The
+  route meeting it earlier is unable ("the route meets C on A, before B"), as the design said.
+- **Corrections:** `neg to <place>` makes a destination taxi, keeping the other hold-shorts;
+  `neg hs …` on an open taxi makes its last target the new limit; otherwise the old end stands.
+  `Correction.to` can't be a limit (`Place` type). One function (`correctedEnd`) serves the sim
+  and the console's "understood" line.
+- **"Continue" at the limit:** the pilot says the existing "unable to continue"; the reason "no
+  further clearance" is in the log. The radio phrase sees only the instruction, not the reason
+  (the design allowed "the closest existing refusal pattern").
+- **Voice schema** (deviation from my plan's `{kind, name}`): the destination is an `anyOf` of
+  the places' `{kind, name}` and `{kind: 'limit', target}`, the command's own shape. The
+  interpreter round-trip test pins that the schema's JSON is the command's; `{kind, name}` broke
+  it. A correction's `to` gets the places only.
+- **Voice regression cases** (deviation from the design): the regression set is Phase 0's 34
+  recordings, pinned by `voice-regression.test.ts`. Limit cases are instead in
+  `tools/interp-check/limits.txt`, with the expected answers in comments, for a paid run with
+  Q's go-ahead.
+- **Drawn hold-short bars now sit where the aircraft will stop** (set back at a junction with no
+  hold line), not at the node clicked. Without that the bar would be 150 m from the stop on
+  TEST's aTB-aC.
+- **The drawn tail is at 0.3 alpha**, the stop a hold-short bar.
+- **The harness** doesn't count a limit as "holding at a pad", and doesn't exempt it from
+  "unmoved": an aircraft forgotten at a limit is the player's (the bot's) to move.
+- **Not done:** the sent path's dashed line ahead still runs to the junction, 50 m past the
+  stop. Cosmetic; for Q's play check.
+
 ## Next Up
 
-- **Q orders the next task** from: 3A.14 (4L/4R configurations; design with Q first), 3D.4 (open
-  routes; design approved) and 3B.2 (tower launches only inside the window).
+- **3B.2 — Tower launches only inside the window** (Q, 2026-12-09: 3D.4 first, then 3B.2). It
+  doesn't depend on 3D.4.
 - **Carry:**
   - **Q's play check of 3A.12:** a miss while drawing keeps the route and logs why.
   - **Q's play check of 3A.13**, and Q's say on 31R's and 31L's exit orders.
-  - The soak's zaps (15 at 3A.10–3A.12, 13 now), still not read one by one.
+  - **Q's play check of 3D.4:** typed, spoken and drawn limits; the 50 m set-back; the faded
+    tail; the dashed line ahead running 50 m past the stop.
+  - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
+  - The soak's zaps (13), still not read one by one.

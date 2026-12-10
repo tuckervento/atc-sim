@@ -1,7 +1,7 @@
 // Where an aircraft's label says it's going (PRD §5: "callsign, type, and where it's going"),
 // from the sim's view of it. Pure.
 
-import type { Destination } from '../../sim/commands.ts';
+import type { Destination, Place } from '../../sim/commands.ts';
 import type { AircraftView } from '../../sim/sim.ts';
 
 /** The parts of the sim's AircraftView this reads (an AircraftView is one). */
@@ -21,22 +21,23 @@ export interface DestinationContext {
 
 export function destinationOf(view: DestinationInput, context: DestinationContext): string {
   const to = view.clearance?.taxi.to;
-  if (to) return clearedTo(to, context);
-  // No clearance: an arrival is going to its terminal (from the runway it's landing on, until
+  // An open taxi's limit (3D.4) is where it waits, not where it's going: the strip keeps the goal.
+  if (to && to.kind !== 'limit') return clearedTo(to, context);
+  // No clearance, or an open one: an arrival is going to its terminal (from the runway it's landing on, until
   // that's known); a departure to the configuration's departure runway.
   if (view.role === 'arrival') return context.terminal ?? view.final?.runwayEnd ?? '';
   return context.departureEnds.join('/');
 }
 
 /** A holding place or hangar: its kind, and its name if the clearance gave one. */
-const PLACE_WORD: Record<Exclude<Destination['kind'], 'runway' | 'ramp'>, string> = {
+const PLACE_WORD: Record<Exclude<Destination['kind'], 'runway' | 'ramp' | 'limit'>, string> = {
   pad: 'PAD',
   'penalty-box': 'PENALTY',
   hardstand: 'HARDSTAND',
   hangar: 'HANGAR',
 };
 
-function clearedTo(to: Destination, context: DestinationContext): string {
+function clearedTo(to: Place, context: DestinationContext): string {
   switch (to.kind) {
     case 'runway':
       return to.name;

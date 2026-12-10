@@ -179,6 +179,14 @@ function arrivedLine(event: Extract<SimEvent, { type: 'arrived' }>, context: Log
     if (!context.entranceName) throw new Error('the log has no entranceName to say which ramp entrance');
     return { kind: 'pilot', text: `${event.callsign} at the ${to.terminal} ramp entrance ${context.entranceName(to.rampHandoff)}` };
   }
+  if (to.kind === 'limit') {
+    // At an open taxi's limit (3D.4), as its pilot reports it.
+    if (to.target.kind === 'taxiway') return { kind: 'pilot', text: `${event.callsign} holding short of ${to.target.name}` };
+    if (to.stop.holdShort === null) return { kind: 'pilot', text: `${event.callsign} holding short of ${to.target.name}` };
+    if (!context.holdLine) throw new Error('the log has no holdLine to say where a holding-short is');
+    const line = context.holdLine(to.stop.holdShort);
+    return { kind: 'pilot', text: `${event.callsign} holding short of ${to.target.name}${line.taxiway === null ? '' : ` at ${line.taxiway}`}` };
+  }
   return null;
 }
 

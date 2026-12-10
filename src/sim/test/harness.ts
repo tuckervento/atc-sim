@@ -138,7 +138,9 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       longest('crossingApproval', life.crossingSince ?? undefined, e.tick);
       life.crossingSince = null;
     }
-    if (e.type === 'arrived' && e.destination.kind !== 'runway' && e.destination.kind !== 'ramp' && !life.holding) {
+    // A holding area or hangar it was sent to; not an open taxi's limit (3D.4), which the bot never
+    // gives: one left there is the player's to move, so it isn't exempt from 'unmoved' below.
+    if (e.type === 'arrived' && e.destination.kind !== 'runway' && e.destination.kind !== 'ramp' && e.destination.kind !== 'limit' && !life.holding) {
       life.holding = true;
       counts.holding += 1;
     }
@@ -212,7 +214,7 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       // area it was sent to for want of a gate (that wait is clear-of-runway to gate's, with a
       // holding area: soak seed 1, CPA8416 at Zulu).
       const destination = ac.clearance?.path.destination.kind;
-      const holding = ac.status === 'arrived' && destination !== undefined && destination !== 'runway' && destination !== 'ramp';
+      const holding = ac.status === 'arrived' && destination !== undefined && destination !== 'runway' && destination !== 'ramp' && destination !== 'limit';
       if (key !== life.still.key || ac.airborne || ac.status === 'parked' || parkedByRamp.has(ac.callsign) || holding) life.still = { key, since: now };
       else if (over(life.still.since, bounds.unmovedS)) flag(ac.callsign, life, 'unmoved', life.still.since, state);
       if (ac.blockedBy === null) life.blocker = null;

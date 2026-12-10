@@ -13,7 +13,7 @@
 import type {
   Command,
   Correction,
-  Destination,
+  Place,
   HoldShortTarget,
   Instruction,
   RouteItem,
@@ -312,6 +312,8 @@ function parseExitPriorities(c: Cursor): Command {
 // Instructions
 
 function parseTaxi(c: Cursor): Instruction {
+  // 'taxi via …' with no destination: an open taxi to a clearance limit (3D.4).
+  if (keyword(c.peek()) === 'via') return parseOpenTaxi(c);
   const to = parseDestination(c, 'taxi');
   const viaTok = c.peek();
   if (keyword(viaTok) !== 'via') {
@@ -331,7 +333,30 @@ function parseTaxi(c: Cursor): Instruction {
   return { type: 'taxi', to, via, holdShort };
 }
 
-function parseDestination(c: Cursor, after: string): Destination {
+/**
+ * 'taxi via ROUTE hs TARGET {TARGET}': 'hs' is required, and its last target is the limit, where
+ * it stops and waits; any before it are ordinary hold-shorts, as spoken ("…hold short of D, hold
+ * short of C").
+ */
+function parseOpenTaxi(c: Cursor): Instruction {
+  c.next();
+  const via = parseRoute(c, 'via');
+  const hsTok = c.peek();
+  if (keyword(hsTok) !== 'hs') {
+    c.fail(`expected 'hs' after '${c.lastText()}': a taxi with no destination ends at the taxiway or runway it holds short of ('taxi via A hs B')`, hsTok);
+  }
+  c.next();
+  const targets = parseTargets(c, 'hs');
+  const again = c.peek();
+  if (keyword(again) === 'hs') {
+    c.fail(`duplicate 'hs' in taxi clearance; list every hold-short after one 'hs' (e.g. 'hs B 31R')`, again);
+  }
+  const target = targets.at(-1);
+  if (!target) throw new Error('parseTargets returned no target');
+  return { type: 'taxi', to: { kind: 'limit', target }, via, holdShort: targets.slice(0, -1) };
+}
+
+function parseDestination(c: Cursor, after: string): Place {
   const tok = c.next();
   const kw = keyword(tok);
   if (kw === 'ramp' || kw === 'pad' || kw === 'penalty' || kw === 'hardstand' || kw === 'hangar') {

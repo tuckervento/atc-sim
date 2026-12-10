@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
+import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport, type AirportIndex } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { validateAirport } from '../airport/validate.ts';
-import type { Taxi } from './commands.ts';
+import type { HoldShortTarget, Taxi } from './commands.ts';
 import { resolveRoute, type RoutePath, type RouteResult, type RouteStart } from './route.ts';
 import { parseTerse } from './terse.ts';
 import connector from './__fixtures__/connector.overrides.json' with { type: 'json' };
@@ -490,18 +492,24 @@ describe("the clearance's hold-shorts", () => {
     const path = pathOf(route('taxi ramp T1 via D A hs A', at('dHN', 'dHN-r1D')));
     expect(path.nodes).toEqual(['dHN', 'dI', 'aD', 'a7', 'rb7']);
     expect(path.holdShorts).toEqual([{ id: 'hDI', kind: 'intermediate', runways: [], index: 1 }]);
-    expect(path.clearanceHolds).toEqual([{ target: { kind: 'taxiway', name: 'A' }, at: [{ index: 1, holdShort: 'hDI' }] }]);
+    expect(path.clearanceHolds).toEqual([{ target: { kind: 'taxiway', name: 'A' }, at: [{ index: 1, aheadM: 0, holdShort: 'hDI' }] }]);
+  });
+
+  it('with no hold line before the junction, holds 50 m short of it on the edge in, not at the node before (3D.4): C, on the 200 m edge aTB-aC', () => {
+    const path = pathOf(route('taxi 27 via #7 A A9 hs C', at('rb7', 'rb7-l7A', 'T1')));
+    expect(path.nodes.slice(3, 5)).toEqual(['aTB', 'aC']);
+    expect(path.clearanceHolds).toEqual([{ target: { kind: 'taxiway', name: 'C' }, at: [{ index: 3, aheadM: expect.closeTo(150, 6), holdShort: null }] }]);
   });
 
   it('holds short of a runway at the hold line(s) on the path protecting it: 36 is runway 18/36, at hAW', () => {
     const path = pathOf(route('taxi 27 via A hs 36', at('aJ', 'aTC-aJ')));
-    expect(path.clearanceHolds).toEqual([{ target: { kind: 'runway', name: '36' }, at: [{ index: 1, holdShort: 'hAW' }] }]);
+    expect(path.clearanceHolds).toEqual([{ target: { kind: 'runway', name: '36' }, at: [{ index: 1, aheadM: 0, holdShort: 'hAW' }] }]);
   });
 
   it('holds short of the departure runway itself at the end of the path, the front hold hA9', () => {
     const path = pathOf(route('taxi 27 via A hs 27', at('aJ', 'aTC-aJ')));
     expect(path.nodes).toHaveLength(9);
-    expect(path.clearanceHolds).toEqual([{ target: { kind: 'runway', name: '27' }, at: [{ index: 8, holdShort: 'hA9' }] }]);
+    expect(path.clearanceHolds).toEqual([{ target: { kind: 'runway', name: '27' }, at: [{ index: 8, aheadM: 0, holdShort: 'hA9' }] }]);
   });
 
   it('is unable when a hold-short target is off the path, or unknown', () => {
@@ -531,5 +539,64 @@ describe('hold-short lines the path passes', () => {
     const path = pathOf(route('taxi ramp T2 via A', at('aP1', 'aP1-aP2')));
     expect(path.nodes).toEqual(['aP1', 'aH2', 'r2A', 'aH1', 'aJ', 'aTC', 'rbTC']);
     expect(path.holdShorts).toEqual([{ id: 'hAE', kind: 'runway', runways: ['18/36'], index: 1 }]);
+  });
+});
+
+describe('an open taxi: to a hold-short limit, with no destination (3D.4)', () => {
+  const C: HoldShortTarget = { kind: 'taxiway', name: 'C' };
+  function open(via: string[], target: HoldShortTarget, holdShort: HoldShortTarget[] = []): Taxi {
+    return { type: 'taxi', to: { kind: 'limit', target }, via: via.map((taxiway) => ({ taxiway, turn: null })), holdShort };
+  }
+
+  it('taxis the route and ends at the first junction with the target, stopping where holding short of it stops: via A, limit C, from aD eastbound', () => {
+    const path = pathOf(resolveRoute(TEST, open(['A'], C), at('aD', 'a7-aD')));
+    expect(path.nodes).toEqual(['aD', 'aTB', 'aC']);
+    expect(path.destination).toEqual({ kind: 'limit', target: C, stop: { index: 1, aheadM: expect.closeTo(150, 6), holdShort: null } });
+    expect(path.clearanceHolds).toEqual([]);
+  });
+
+  it("is unable when the last route item never meets the target: via A, limit B", () => {
+    expect(resolveRoute(TEST, open(['A'], { kind: 'taxiway', name: 'B' }), at('aD', 'a7-aD'))).toEqual({
+      type: 'unable',
+      reason: "hold short of B: taxiway A doesn't meet B in the direction of travel",
+    });
+  });
+
+  it('is unable when the route meets the target before its last item: via A D B, limit C, from aTC westbound (A meets C at aC)', () => {
+    expect(resolveRoute(TEST, open(['A', 'D', 'B'], C), at('aTC', 'aTC-aJ'))).toEqual({
+      type: 'unable',
+      reason: 'hold short of C: the route meets C on A, before B',
+    });
+  });
+
+  it("a runway limit ends on the runway's hold line, facing it: via A, limit 36, stops at hAW (aH1)", () => {
+    const r36: HoldShortTarget = { kind: 'runway', name: '36' };
+    const path = pathOf(resolveRoute(TEST, open(['A'], r36), at('aD', 'a7-aD')));
+    expect(path.nodes).toEqual(['aD', 'aTB', 'aC', 'aTC', 'aJ', 'aH1']);
+    expect(path.destination).toEqual({ kind: 'limit', target: r36, stop: { index: 5, aheadM: 0, holdShort: 'hAW' } });
+  });
+
+  it('is ambiguous when both ways along the last item reach the target, with no turn said: via D B, limit E, on the E loop', () => {
+    // South on D at dHS: west on B meets E at bE1, east at bE2.
+    const E: HoldShortTarget = { kind: 'taxiway', name: 'E' };
+    expect(resolveRoute(E_LOOP, open(['D', 'B'], E), at('dHS', 'r1D-dHS'))).toEqual({ type: 'ambiguous', node: 'bD', taxiway: 'B', edges: ['bE1-bD', 'bD-bC'] });
+    const left = pathOf(resolveRoute(E_LOOP, { ...open(['D', 'B'], E), via: [{ taxiway: 'D', turn: null }, { taxiway: 'B', turn: 'left' }] }, at('dHS', 'r1D-dHS')));
+    // South on D, left is east: on past C at bC to E at bE2.
+    expect(left.nodes.slice(-3)).toEqual(['bD', 'bC', 'bE2']);
+  });
+
+  it('stops at the same point as an ordinary hold-short of the same junction on a longer route: limit C via A, and "taxi 27 via A A9 hs C"', () => {
+    const limit = pathOf(resolveRoute(TEST, open(['A'], C), at('aD', 'a7-aD')));
+    const ordinary = pathOf(route('taxi 27 via A A9 hs C', at('aD', 'a7-aD')));
+    if (limit.destination.kind !== 'limit') throw new Error('not a limit');
+    expect(ordinary.clearanceHolds[0]?.at).toEqual([limit.destination.stop]);
+  });
+
+  it('with a last edge shorter than the set-back, stops at the node before the junction, never further back: KJFK, via U, limit B (32 m edge in, no hold line)', () => {
+    const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+    const B: HoldShortTarget = { kind: 'taxiway', name: 'B' };
+    const path = pathOf(resolveRoute(KJFK, open(['U'], B), at('n8025529415', 'w5784731-n9328929621-n8025529415')));
+    expect(path.nodes).toEqual(['n8025529415', 'n9328929610', 'n45294124']);
+    expect(path.destination).toEqual({ kind: 'limit', target: B, stop: { index: 1, aheadM: 0, holdShort: null } });
   });
 });

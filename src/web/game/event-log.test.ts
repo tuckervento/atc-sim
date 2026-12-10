@@ -32,6 +32,16 @@ describe('logEvents: the pilots calling ground', () => {
   });
 });
 
+describe('logEvents: at an open taxi\'s limit (3D.4)', () => {
+  it('the pilot reports holding short of the limit: a taxiway, or a runway at its hold line', () => {
+    const taxiway: SimEvent = { tick: 10, type: 'arrived', callsign: 'DAL4', destination: { kind: 'limit', target: { kind: 'taxiway', name: 'B' }, stop: { index: 3, aheadM: 10, holdShort: null } } };
+    expect(lines(taxiway)).toEqual([{ tick: 10, time: '0:01', kind: 'pilot', callsign: 'DAL4', text: 'DAL4 holding short of B' }]);
+    const runway: SimEvent = { tick: 10, type: 'arrived', callsign: 'DAL4', destination: { kind: 'limit', target: { kind: 'runway', name: '4L' }, stop: { index: 3, aheadM: 0, holdShort: 'h1' } } };
+    const context: LogContext = { ...CONTEXT, holdLine: (id) => (id === 'h1' ? { runways: ['4L'], taxiway: 'B' } : { runways: [], taxiway: null }) };
+    expect(logEvents(initialLog(), [runway], context).lines.map((l) => l.text)).toEqual(['DAL4 holding short of 4L at B']);
+  });
+});
+
 describe('logEvents: what happened', () => {
   it('arrived at its gate, as the gate reads; took off; went around, with the reason', () => {
     expect(

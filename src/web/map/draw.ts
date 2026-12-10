@@ -13,6 +13,8 @@ import { worldToScreen, type Viewport } from './view.ts';
 /** Box padding around label text, px. */
 /** Where a drawn route can't be said (3A.2). */
 const DRAFT_FAIL_COLOR = '#ff4d4d';
+/** A draft's tail past the junction it's sent to (3D.4): faint, so the sent part reads as the route. */
+const DRAFT_TAIL_ALPHA = 0.3;
 
 const PAD_X = 4;
 const PAD_Y = 2;
@@ -49,10 +51,15 @@ export interface MapPath {
 /**
  * A route being drawn with the mouse (3A.2, game/route-draw.ts): a solid line in the aircraft's
  * selection color, a bar at each hold-short, a ring at each crossing, a red cross where it can't
- * be said.
+ * be said. Drawn on past the junction it's sent to (3D.4), the rest is faded, with a bar where it
+ * stops at its limit.
  */
 export interface MapDraft {
   line: Point[];
+  /** Past the junction it's sent to: drawn faded. Empty when all of it is sent. */
+  tail: Point[];
+  /** Where it stops at its clearance limit: a bar, as a hold-short. null for a destination. */
+  stop: Point | null;
   color: string;
   holdShorts: Point[];
   crossings: Point[];
@@ -271,6 +278,14 @@ function drawDraft(ctx: CanvasRenderingContext2D, view: Viewport, draft: MapDraf
     path(ctx, draft.line.map(px), false);
     ctx.stroke();
   }
+  if (draft.tail.length > 1) {
+    // Not sent: drawn, but only as a hint of where the player was heading.
+    ctx.save();
+    ctx.globalAlpha = DRAFT_TAIL_ALPHA;
+    path(ctx, draft.tail.map(px), false);
+    ctx.stroke();
+    ctx.restore();
+  }
   const [sx, sy] = px(draft.line[0] ?? [0, 0]);
   ctx.beginPath();
   ctx.arc(sx, sy, 4, 0, 2 * Math.PI);
@@ -278,7 +293,7 @@ function drawDraft(ctx: CanvasRenderingContext2D, view: Viewport, draft: MapDraf
   // A hold-short: a bar across the line. A crossing: a ring.
   ctx.lineWidth = 3;
   // The bar is outlined in the background color: on a line of its own color it would vanish.
-  for (const p of draft.holdShorts) {
+  for (const p of draft.stop === null ? draft.holdShorts : [...draft.holdShorts, draft.stop]) {
     const [x, y] = px(p);
     ctx.save();
     ctx.lineWidth = 2;

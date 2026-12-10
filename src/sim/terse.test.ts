@@ -154,6 +154,28 @@ describe('C1/C2/C6 taxi', () => {
   });
 });
 
+describe('an open taxi: a clearance limit, no destination (3D.4)', () => {
+  it("'taxi via … hs …': the last target is the limit, and any before it are ordinary hold-shorts", () => {
+    expect(instructions('DAL4 taxi via A B hs D C', 'DAL4')).toEqual([
+      {
+        type: 'taxi',
+        to: { kind: 'limit', target: { kind: 'taxiway', name: 'C' } },
+        via: [
+          { taxiway: 'A', turn: null },
+          { taxiway: 'B', turn: null },
+        ],
+        holdShort: [{ kind: 'taxiway', name: 'D' }],
+      },
+    ]);
+  });
+
+  it('a runway limit', () => {
+    expect(instructions('DAL4 taxi via B hs 4L', 'DAL4')).toEqual([
+      { type: 'taxi', to: { kind: 'limit', target: { kind: 'runway', name: '4L' } }, via: [{ taxiway: 'B', turn: null }], holdShort: [] },
+    ]);
+  });
+});
+
 describe('hardstands and hangars (PLAN 1.5 stage b)', () => {
   it('taxi to the hardstand, unnamed or named', () => {
     expect(instructions('N123AB taxi hardstand via Q Q5', 'N123AB')).toEqual([
@@ -471,7 +493,8 @@ describe('malformed input gives a specific error', () => {
     ['DAL4 cross 31R at', "expected taxiway after 'at', got end of input"],
     ['DAL4 cross 31R at KE hs B', "expected ',' before 'hs' (separate instructions with commas)"],
     ['DAL4 taxi 31L A R:KE', "expected 'via' after '31L', got 'A'"],
-    ['DAL4 taxi via A', "expected runway, 'ramp', 'pad', 'penalty', 'hardstand' or 'hangar' after 'taxi', got 'via'"],
+    // 3D.4: 'taxi via' is an open taxi, which must end at a limit.
+    ['DAL4 taxi via A', "expected 'hs' after 'A': a taxi with no destination ends at the taxiway or runway it holds short of ('taxi via A hs B')"],
     [
       'DAL4 taxi hangar 17 via A',
       "expected hangar name after 'hangar', got '17' (a bare number is a runway; write a name that starts with a digit as '#17')",

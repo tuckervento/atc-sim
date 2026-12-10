@@ -37,6 +37,15 @@ describe('cardLines', () => {
     expect(card.header).toContain('→ ramp T2');
   });
 
+  it('an open taxi shows its limit in the header, and at the limit awaits instructions (TEST, taxi via A hs C; 3D.4)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    transmit(sim, 'DAL4 taxi via A hs C');
+    expect(cardOf(sim, 'DAL4').header).toContain('→ hold short C');
+    step(sim, 1200);
+    expect(cardOf(sim, 'DAL4').lines.join('\n')).toContain('awaiting instructions');
+  });
+
   it('on an edge it names the taxiway and the junction ahead (TEST, on A toward A/TC)', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });

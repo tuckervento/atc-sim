@@ -15,7 +15,7 @@
 // Otherwise it's null, and "station calling Ground" says it.
 
 import type { Airport } from '../airport/types.ts';
-import type { Destination, HoldShortTarget, Instruction, RouteItem, Transmission, TurnFix } from '../sim/commands.ts';
+import type { Destination, HoldShortTarget, Instruction, Place, RouteItem, Transmission, TurnFix } from '../sim/commands.ts';
 import { KEYWORDS, parseTerse } from '../sim/terse.ts';
 import { checkRouteNames } from './route-names.ts';
 
@@ -93,7 +93,18 @@ function target(v: unknown, path: string): HoldShortTarget {
   return fail(`${path}.kind`, `expected taxiway or runway, got ${JSON.stringify(o.kind)}`);
 }
 
+/** A correction's new destination: a clearance limit is given by its holdShort instead (3D.4). */
+function place(v: unknown, path: string): Place {
+  const d = destination(v, path);
+  return d.kind === 'limit' ? fail(`${path}.kind`, "a correction gives a clearance limit as its holdShort's last target, not as 'to'") : d;
+}
+
 function destination(v: unknown, path: string): Destination {
+  // An open taxi (3D.4): { kind: 'limit', target }, the command's own shape.
+  if (isObj(v) && v.kind === 'limit') {
+    const o = keys(v, path, ['kind', 'target']);
+    return { kind: 'limit', target: target(o.target, `${path}.target`) };
+  }
   const o = keys(v, path, ['kind', 'name']);
   const n = (x: unknown) => name(x, `${path}.name`);
   switch (o.kind) {
@@ -145,7 +156,7 @@ function instruction(v: unknown, path: string): Instruction {
     }
     case 'correction': {
       const o = keys(v, path, ['type', 'to', 'via', 'turns', 'holdShort', 'cross']);
-      const to = nullOr(o.to, (x) => destination(x, `${path}.to`));
+      const to = nullOr(o.to, (x) => place(x, `${path}.to`));
       const via = nullOr(o.via, (x) => list(x, `${path}.via`, routeItem, 1));
       const turns = list(o.turns, `${path}.turns`, (x, p): TurnFix => {
         const ti = keys(x, p, ['taxiway', 'turn']);
@@ -271,7 +282,7 @@ const nm = (n: string) => (/^\d/.test(n) || KEYWORDS.has(n.toLowerCase()) ? `#${
 const item = (r: RouteItem) => `${r.turn === 'left' ? 'L:' : r.turn === 'right' ? 'R:' : ''}${nm(r.taxiway)}`;
 const tgt = (t: HoldShortTarget) => (t.kind === 'runway' ? t.name : nm(t.name));
 
-function dest(d: Destination): string {
+function dest(d: Place): string {
   if (d.kind === 'runway') return d.name;
   const word = d.kind === 'penalty-box' ? 'penalty' : d.kind;
   return d.name === null ? word : `${word} ${nm(d.name)}`;
@@ -279,7 +290,12 @@ function dest(d: Destination): string {
 
 function instrTerse(i: Instruction): string {
   switch (i.type) {
-    case 'taxi': return `taxi ${dest(i.to)} via ${i.via.map(item).join(' ')}${i.holdShort.length ? ` hs ${i.holdShort.map(tgt).join(' ')}` : ''}`;
+    case 'taxi': {
+      const via = `via ${i.via.map(item).join(' ')}`;
+      // An open taxi (3D.4): no destination, and the limit is the last hold-short.
+      if (i.to.kind === 'limit') return `taxi ${via} hs ${[...i.holdShort, i.to.target].map(tgt).join(' ')}`;
+      return `taxi ${dest(i.to)} ${via}${i.holdShort.length ? ` hs ${i.holdShort.map(tgt).join(' ')}` : ''}`;
+    }
     case 'hold-short': return `hs ${tgt(i.target)}`;
     case 'hold-position': return 'hold';
     case 'continue': return 'continue';

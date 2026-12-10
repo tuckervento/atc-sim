@@ -18,6 +18,7 @@ Every object shown below was printed by the parser itself.
 |---|---|---|
 | C1 | Taxi to a runway | `DAL4 taxi 31L via A R:KE hs B` |
 | C2 | Taxi to a ramp / terminal | `UAE202 taxi ramp T4 via L:B KE` |
+| — | Taxi to a clearance limit, no destination (3D.4) | `DAL40 taxi via B hs A`, `JBU387 taxi via KF B hs D C` |
 | C3 | Hold short | `ASA93 hs 4R` |
 | C4 | Hold position / continue | `JBU1123 hold`, `IBE626 continue` |
 | C5 | Cross runway(s) | `DAL4 cross 31R at KE` |
@@ -163,6 +164,7 @@ command       = callsign transmission
 transmission  = instruction { "," instruction }
 
 instruction   = "taxi" destination "via" route [ "hs" target { target } ]
+              | "taxi" "via" route "hs" target { target }  (open: the last target is the limit)
               | "hs" target { target }                 (one hold-short per target)
               | "hold" | "continue"
               | "cross" runway { runway } [ "at" name ]
@@ -200,7 +202,8 @@ Lists of names, runways and targets end at the next keyword, comma or end of inp
 
 ### C1, C2, C6: taxi
 
-`taxi <destination> via <route> [hs <targets>]`
+`taxi <destination> via <route> [hs <targets>]`, or with no destination,
+`taxi via <route> hs <targets>` (an open taxi, below)
 
 The destination is one of:
 
@@ -265,6 +268,33 @@ AFR23 taxi pad via L:KD
 No separate "exit" field exists. An aircraft in a departure line that gets a taxi clearance
 leaves the line at the route's first taxiway, which must be one of the line's exits (PRD
 §4.4: never along the runway). If that taxiway isn't an exit, the pilot is unable.
+
+**An open taxi: to a clearance limit (3D.4).** "Delta forty, taxi via Bravo, hold short of Alpha"
+names no destination: the hold-short is the clearance limit. Typed, `taxi` is followed straight
+by `via`, and `hs` is required. The **last** target is the limit; any before it are ordinary
+hold-shorts, as spoken ("…hold short of Delta, hold short of Charlie" stops at Delta first, and
+`continue` there goes on to Charlie). The limit is not also in `holdShort`.
+
+```
+DAL40 taxi via B hs A
+→ {"type":"taxi","to":{"kind":"limit","target":{"kind":"taxiway","name":"A"}},
+   "via":[{"taxiway":"B","turn":null}],"holdShort":[]}
+
+JBU387 taxi via KF B hs D 4L
+→ {"type":"taxi","to":{"kind":"limit","target":{"kind":"runway","name":"4L"}},
+   "via":[{"taxiway":"KF","turn":null},{"taxiway":"B","turn":null}],
+   "holdShort":[{"kind":"taxiway","name":"D"}]}
+```
+
+- The aircraft taxis the route and stops at the **first junction with the limit on the route's
+  last taxiway**, where holding short of it would stop it (see "How the sim applies commands").
+  A runway limit stops on that runway's hold line. It reports ("holding short of Alpha") and
+  waits for instructions. Nothing past the limit is planned.
+- Unable when the last taxiway never meets the limit in the direction of travel, or when the
+  route meets the limit **before** its last taxiway ("the route meets A on B, before C").
+- `continue` at the limit is unable ("no further clearance"). A new `taxi` goes on from there.
+- The strip still shows the flight's own goal (its terminal or runway); the card shows
+  "hold short A".
 
 ### C3: hold short
 
@@ -416,10 +446,10 @@ it doesn't give stand.**
 
 | Part | Field | Effect |
 |---|---|---|
-| `to <destination>` | `to` | Replaces the taxi destination. |
+| `to <destination>` | `to` | Replaces the taxi destination. On an open taxi it makes it a taxi to that destination; its other hold-shorts stand. |
 | `via <route>` | `via` | Replaces the whole route. |
 | `turn <L:/R: items>` | `turns` | Sets the turn on the first route item with that taxiway. The rest of the route is unchanged. If the route has no such taxiway, the pilot is unable. |
-| `hs <targets>` | `holdShort` | Replaces the whole hold-short list. **To keep a hold-short, restate it.** |
+| `hs <targets>` | `holdShort` | Replaces the whole hold-short list. **To keep a hold-short, restate it.** On an open taxi (with no `to`), the last target is the new limit, as typed. |
 | `cross <runways> [at <taxiway>]` | `cross` | Replaces the most recent crossing clearance. |
 
 A correction has at least one part. `via` and `turn` are never used together; put the turns in
@@ -469,6 +499,11 @@ one needs to change it, update this section and note it in STATUS.
   where the route meets it, so `cross 31R at KE, taxi 31L via K` works.
 - **`hold-short`** adds one target to the hold-short list. The aircraft stops at the next
   point where its route meets that taxiway or runway.
+  - **Where, for a taxiway (3D.4):** on the airport's hold line before the junction, if it has
+    one. Otherwise 50 m before the junction on the edge in (`HOLD_SHORT_SETBACK_M`,
+    `src/sim/route.ts`), or at the node before it if that edge is shorter. A stop point the
+    stopped aircraft is already past holds it where it is: it never reverses. A clearance limit
+    stops at the same point.
 - Aircraft **always** stop at a runway hold-short unless they have a crossing clearance for
   that runway (PRD §4.5). A runway hold-short in a clearance is then redundant for the sim,
   but it is still recorded, because it's what the pilot reads back.

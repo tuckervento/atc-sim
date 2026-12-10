@@ -55,7 +55,16 @@ export type Destination =
    * A hangar, e.g. 'DAL' or '17'. null: "the company hangar", the aircraft's own company's,
    * which is how it's usually said (Q, 2026-11-15).
    */
-  | { kind: 'hangar'; name: string | null };
+  | { kind: 'hangar'; name: string | null }
+  /**
+   * A clearance limit, with no destination: "taxi via A, B, hold short of C" (3D.4). It taxis the
+   * route, stops where holding short of `target` stops it, and awaits instructions there. The
+   * limit isn't also in `Taxi.holdShort`; that keeps the ordinary hold-shorts along the way.
+   */
+  | { kind: 'limit'; target: HoldShortTarget };
+
+/** A destination proper: where a taxi ends other than at a clearance limit. */
+export type Place = Exclude<Destination, { kind: 'limit' }>;
 
 /**
  * C1, C2, C6: taxi to a destination via a route.
@@ -134,12 +143,14 @@ export interface TurnFix {
  * - `via` replaces the whole route.
  * - `turns` sets the turn on the first route item with that taxiway, leaving the rest of the
  *   route alone.
- * - `holdShort` replaces the whole hold-short list. To keep a hold-short, restate it.
+ * - `holdShort` replaces the whole hold-short list. To keep a hold-short, restate it. On an open
+ *   taxi (a clearance limit, 3D.4) its last target is the new limit, as typed: `neg hs D C`.
  * - `cross` replaces the most recent crossing clearance.
  */
 export interface Correction {
   type: 'correction';
-  to: Destination | null;
+  /** A new destination proper. A limit is given by `holdShort`, never here. */
+  to: Place | null;
   via: RouteItem[] | null;
   turns: TurnFix[];
   holdShort: HoldShortTarget[] | null;
@@ -260,3 +271,21 @@ export interface ExitPriorities {
 
 /** Everything the player can do: talk to an aircraft, request a crossing for it, call a tug for it, or set tower's exit priorities. */
 export type Command = Transmission | CrossingRequest | TowRequest | ExitPriorities;
+
+/**
+ * Where a corrected taxi ends, and its hold-shorts (3D.4): it never keeps the old kind silently.
+ * - A new destination (`to`) makes it a taxi there; the ordinary hold-shorts stay unless the
+ *   correction replaces them (an open taxi's old limit goes with it).
+ * - New hold-shorts on an open taxi: the last is the new limit, as typed (`neg hs D C`).
+ * - Otherwise the old end stands, and new hold-shorts replace the old.
+ * Shared by the sim (apply.ts) and the console's "understood" line (understood.ts).
+ */
+export function correctedEnd(base: Taxi, c: Correction): Pick<Taxi, 'to' | 'holdShort'> {
+  if (c.to !== null) return { to: c.to, holdShort: c.holdShort ?? base.holdShort };
+  if (base.to.kind === 'limit' && c.holdShort !== null) {
+    const limit = c.holdShort.at(-1);
+    if (!limit) throw new Error('a correction with an empty hold-short list');
+    return { to: { kind: 'limit', target: limit }, holdShort: c.holdShort.slice(0, -1) };
+  }
+  return { to: base.to, holdShort: c.holdShort ?? base.holdShort };
+}

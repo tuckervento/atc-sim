@@ -11,8 +11,8 @@ import { configurationIdOf, holdingAreaNames } from '../airport/graph.ts';
 import type { Airport, HoldingArea } from '../airport/types.ts';
 import type { Destination } from '../sim/commands.ts';
 
-/** A destination other than a runway: the ones that have a display name. */
-export type NamedPlace = Exclude<Destination, { kind: 'runway' }>;
+/** A destination other than a runway or a clearance limit: the ones that have a display name. */
+export type NamedPlace = Exclude<Destination, { kind: 'runway' | 'limit' }>;
 
 export interface RadioNames {
   /** A runway by id ('13R/31L'), as tower says it: '31L'. */

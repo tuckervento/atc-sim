@@ -12,7 +12,7 @@
 // refused taxi is kept aside for one transmission, as apply.ts keeps `refusedTaxi`, so a
 // correction right after it corrects that taxi (P.20).
 
-import type { Command, Correction, Handoff, Taxi } from '../../sim/commands.ts';
+import { correctedEnd, type Command, type Correction, type Handoff, type Taxi } from '../../sim/commands.ts';
 import type { SimEvent } from '../../sim/sim.ts';
 
 export interface Understood {
@@ -86,5 +86,5 @@ function corrects(base: Taxi, c: Correction): Taxi {
     const i = via.findIndex((item) => item.taxiway === fix.taxiway);
     if (i >= 0) via = via.map((item, k) => (k === i ? { ...item, turn: fix.turn } : item));
   }
-  return structuredClone({ type: 'taxi', to: c.to ?? base.to, via, holdShort: c.holdShort ?? base.holdShort });
+  return structuredClone({ type: 'taxi', via, ...correctedEnd(base, c) });
 }

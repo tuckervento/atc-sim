@@ -43,6 +43,7 @@ const DESTINATION_KINDS: Readonly<Record<Destination['kind'], true>> = {
   'penalty-box': true,
   hardstand: true,
   hangar: true,
+  limit: true,
 };
 
 const turn: Json = { enum: ['left', 'right', null], description: 'Turn onto this taxiway, only when the controller said one' };
@@ -53,12 +54,18 @@ const target = obj({
   name: str('Taxiway ID or runway'),
 });
 const holdShortList: Json = { type: 'array', items: target };
-const destination = obj({
-  kind: { type: 'string', enum: Object.keys(DESTINATION_KINDS) },
+const place = obj({
+  kind: { type: 'string', enum: Object.keys(DESTINATION_KINDS).filter((k) => k !== 'limit') },
   name: nullableStr(
     "Runway for kind runway; terminal ramp ID ('T4') or null for ramp; null for pad, penalty-box, hardstand and hangar unless named",
   ),
 });
+/** An open taxi (3D.4), the command's own shape: { kind: 'limit', target }. */
+const limit = obj(
+  { kind: tag('limit'), target },
+  '"Taxi via A, B, hold short of C" with no destination: C, where it stops and waits, is the limit (the last hold-short said)',
+);
+const destination: Json = { anyOf: [place, limit] };
 const crossPart = obj({ runways: { type: 'array', items: str(RUNWAY_DESC) }, at: nullableStr('Taxiway where it crosses, or null') });
 
 const INSTRUCTIONS: Readonly<Record<Instruction['type'], Json>> = {
@@ -79,7 +86,7 @@ const INSTRUCTIONS: Readonly<Record<Instruction['type'], Json>> = {
   }),
   correction: obj({
     type: tag('correction'),
-    to: orNull(destination),
+    to: orNull(place),
     via: orNull(route),
     turns: { type: 'array', items: obj({ taxiway: str(NAME_DESC), turn: { type: 'string', enum: ['left', 'right'] } }) },
     holdShort: orNull(holdShortList),

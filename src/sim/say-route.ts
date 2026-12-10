@@ -42,7 +42,11 @@ export interface RouteMarks {
 }
 
 export type SaidRoute =
-  | { ok: true; instructions: Instruction[]; taxi: Taxi; path: RoutePath }
+  /**
+   * `sentTo`: the drawn node index the said route ends at: the last, unless the drawn path ends
+   * off a destination and was pulled back to a clearance limit (3D.4).
+   */
+  | { ok: true; instructions: Instruction[]; taxi: Taxi; path: RoutePath; sentTo: number }
   /** `at`: the path node index where it can't be said. */
   | { ok: false; reason: string; at: number };
 
@@ -58,7 +62,47 @@ const DESTINATION_WORDS: ReadonlySet<string> = new Set(['RAMP', 'PAD', 'PENALTY'
 export function sayRoute(index: AirportIndex, start: RouteStart, drawn: DrawnPath, marks: RouteMarks = { holdShorts: [], crossings: [] }): SaidRoute {
   checkDrawn(index, start, drawn);
   const to = destinationOf(index, start, drawn);
-  if (typeof to === 'string') return { ok: false, reason: to, at: drawn.nodes.length - 1 };
+  if (typeof to !== 'string') return sayTo(index, start, drawn, to, marks);
+  return pullBack(index, start, drawn, marks);
+}
+
+/**
+ * A drawn path that ends off a destination (3D.4, Q 2026-12-08): from its end back toward the
+ * aircraft, the first junction where holding short of a named taxiway or runway there says the
+ * path up to it exactly, as an open taxi to that limit. Marks beyond it are dropped. Taxiways the
+ * path was drawn onto are tried first, then the rest in name order; a runway's hold line too.
+ */
+function pullBack(index: AirportIndex, start: RouteStart, drawn: DrawnPath, marks: RouteMarks): SaidRoute {
+  for (let m = drawn.nodes.length - 1; m >= 1; m--) {
+    const targets = limitsAt(index, drawn, m);
+    if (targets.length === 0) continue;
+    const prefix: DrawnPath = { nodes: drawn.nodes.slice(0, m + 1), edges: drawn.edges.slice(0, m) };
+    const before = (ms: number[]) => ms.filter((i) => i < m);
+    for (const target of targets) {
+      const said = sayTo(index, start, prefix, { kind: 'limit', target }, { holdShorts: before(marks.holdShorts), crossings: before(marks.crossings) });
+      if (said.ok) return said;
+    }
+  }
+  return { ok: false, reason: 'no named taxiway or runway to hold short of on this route', at: drawn.nodes.length - 1 };
+}
+
+/** What can be held short of at drawn node `m`, arrived at by `edges[m - 1]`: the named taxiways there but that one, and the runways whose hold lines there face away from it. */
+function limitsAt(index: AirportIndex, drawn: DrawnPath, m: number): HoldShortTarget[] {
+  const node = drawn.nodes[m];
+  const arrivedBy = drawn.edges[m - 1];
+  if (node === undefined || arrivedBy === undefined) return [];
+  const here = index.edges.get(arrivedBy)?.name;
+  const onto = index.edges.get(drawn.edges[m] ?? '')?.name;
+  const names = [...new Set(edgesAt(index, node).flatMap((e) => (e.kind === 'runway' || e.name === undefined || e.name === here ? [] : [e.name])))];
+  names.sort((a, b) => Number(b === onto) - Number(a === onto) || a.localeCompare(b));
+  const runways = index.airport.holdShorts
+    .filter((h) => h.node === node && h.kind === 'runway' && h.towardEdge !== arrivedBy)
+    .flatMap((h) => h.runways.map((r) => designatorOf(index, r)));
+  return [...names.map((name) => ({ kind: 'taxiway' as const, name })), ...[...new Set(runways)].map((name) => ({ kind: 'runway' as const, name }))];
+}
+
+/** `drawn` said as a taxi to `to`, with `marks`; or why it can't be. */
+function sayTo(index: AirportIndex, start: RouteStart, drawn: DrawnPath, to: Destination, marks: RouteMarks): SaidRoute {
   const said = itemsOf(index, drawn);
   if (said.items.length === 0) return { ok: false, reason: 'a route names at least one taxiway, and this one is on none', at: 0 };
 
@@ -71,7 +115,7 @@ export function sayRoute(index: AirportIndex, start: RouteStart, drawn: DrawnPat
   const crossings = crossingsFor(index, drawn, holds.path, holds.taxi, marks.crossings);
   if (!crossings.ok) return crossings;
 
-  return { ok: true, instructions: [holds.taxi, ...crossings.crossings], taxi: holds.taxi, path: holds.path };
+  return { ok: true, instructions: [holds.taxi, ...crossings.crossings], taxi: holds.taxi, path: holds.path, sentTo: drawn.nodes.length - 1 };
 }
 
 // ---- the drawn path --------------------------------------------------------------------------

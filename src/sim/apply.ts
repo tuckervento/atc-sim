@@ -13,9 +13,9 @@
 import { junctionName } from '../airport/graph.ts';
 import type { EdgeId, NodeId, RunwayId } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
-import type { Command, Continue, Correction, Cross, HoldShort, HoldShortTarget, Instruction, Taxi } from './commands.ts';
+import { correctedEnd, type Command, type Continue, type Correction, type Cross, type HoldShort, type HoldShortTarget, type Instruction, type Taxi } from './commands.ts';
 import { resolveRoute, type RouteAmbiguous, type RoutePath, type RouteStart, type RouteUnable } from './route.ts';
-import { copyCrossings, nextStop, nodeAt, stopsAhead } from './stops.ts';
+import { copyCrossings, holdPointStop, nextStop, nodeAt, stopsAhead } from './stops.ts';
 import { callTow, towOf } from './tow.ts';
 import { requestCrossing, setExitPriorities } from './tower.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
@@ -158,7 +158,8 @@ function applyCross(sim: Sim, ac: Aircraft, cross: Cross): void {
 /**
  * `continue`: releases a hold-position, and the clearance's taxiway hold-shorts it's stopped
  * at (commands.ts). A hold-short it's only slowing for isn't released. It never releases a
- * runway hold line: with nothing else to release there, it's unable.
+ * runway hold line: with nothing else to release there, it's unable. Nor an open taxi's limit
+ * (3D.4): stopped there with nothing else to release, it's unable.
  */
 function applyContinue(sim: Sim, ac: Aircraft, instruction: Continue): void {
   const clearance = ac.clearance;
@@ -169,6 +170,12 @@ function applyContinue(sim: Sim, ac: Aircraft, instruction: Continue): void {
     const runways = runwayHold.runways.join(' and ');
     const at = junctionName(sim.index, nodeOf(ac.track, runwayHold.trackIndex));
     return unable(sim, ac, instruction, `holding short of runway ${runways} at ${at}: crossing it takes a crossing clearance`);
+  }
+  // At an open taxi's limit (3D.4) with nothing else to release: nothing lies beyond it.
+  const limit = clearance?.path.destination;
+  if (!ac.holdPosition && taxiwayHolds.length === 0 && limit?.kind === 'limit' && here.some((stop) => stop.kind === 'end')) {
+    const target = limit.target.kind === 'runway' ? `runway ${limit.target.name}` : limit.target.name;
+    return unable(sim, ac, instruction, `holding short of ${target}: no further clearance`);
   }
   ac.holdPosition = false;
   clearance?.released.push(...taxiwayHolds);
@@ -193,7 +200,7 @@ function applyHoldShort(sim: Sim, ac: Aircraft, instruction: HoldShort): void {
     throw new Error(`${ac.callsign}: adding a hold-short changed the resolved route`);
   }
   const points = result.clearanceHolds.at(-1)?.at ?? [];
-  if (!points.some((p) => nodeAt(ac.track, p.index + clearance.pathOffset) >= ac.s)) {
+  if (!points.some((p) => holdPointStop(ac.track, p, clearance.pathOffset, ac.s) !== null)) {
     return unable(sim, ac, instruction, `already past ${describeTarget(target)}`);
   }
   const updated: Aircraft = {
@@ -245,8 +252,7 @@ function applyCorrection(sim: Sim, ac: Aircraft, correction: Correction): void {
     if (i < 0) return unable(sim, ac, correction, `the route has no taxiway ${fix.taxiway} to turn ${fix.turn} onto`);
     via = via.map((item, k) => (k === i ? { ...item, turn: fix.turn } : item));
   }
-  const holdShort = correction.holdShort ?? base.holdShort;
-  const taxi: Taxi = copyTaxi({ type: 'taxi', to: correction.to ?? base.to, via, holdShort });
+  const taxi: Taxi = copyTaxi({ type: 'taxi', via, ...correctedEnd(base, correction) });
   for (const target of correction.holdShort ?? []) {
     if (target.kind === 'runway') crossings = withdrawCrossing(sim, crossings, target.name);
   }
@@ -411,7 +417,7 @@ function runwayIds(sim: Sim, designators: string[]): RunwayId[] | string {
 function copyTaxi(taxi: Taxi): Taxi {
   return {
     type: 'taxi',
-    to: { ...taxi.to },
+    to: taxi.to.kind === 'limit' ? { kind: 'limit', target: { ...taxi.to.target } } : { ...taxi.to },
     via: taxi.via.map((item) => ({ ...item })),
     holdShort: taxi.holdShort.map((target) => ({ ...target })),
   };

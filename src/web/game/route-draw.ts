@@ -6,7 +6,7 @@
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
 import type { EdgeId, NodeId, Point } from '../../airport/types.ts';
-import type { RouteStart } from '../../sim/route.ts';
+import type { HoldPoint, RouteStart } from '../../sim/route.ts';
 import { sayRoute, type DrawnPath, type RouteMarks } from '../../sim/say-route.ts';
 import { toTerse } from '../../voice/answer.ts';
 
@@ -161,29 +161,81 @@ export function sendText(index: AirportIndex, draft: Draft, now: RouteStart): Se
 
 /** A draft as the map draws it (draw.ts MapDraft, less its color): world points. */
 export interface DraftShape {
-  /** Along the drawn edges, first node to last. One point for a draft with no edges yet. */
+  /** Along the drawn edges, first node to the last one sent. One point for a draft with no edges yet. */
   line: Point[];
+  /**
+   * Along the drawn edges past the junction a draft ending off a destination is sent to (3D.4),
+   * to its last node: drawn faded. Empty when all of it is sent.
+   */
+  tail: Point[];
+  /** Where the sent route stops at its clearance limit (3D.4); null for one to a destination. */
+  stop: Point | null;
+  /** Where each hold-short holds it: on the hold line, or set back from a junction with none (3D.4). */
   holdShorts: Point[];
   crossings: Point[];
   failAt: Point | null;
 }
 
+/**
+ * What the map draws for `draft`, said from where drawing began (`sayRoute`, as `sendText` says
+ * it from where the aircraft is now): how much of it is sent, and where it stops. A draft that
+ * can't be said is drawn whole, its marks at their nodes.
+ */
 export function draftShape(index: AirportIndex, draft: Draft): DraftShape {
   const point = (node: NodeId | undefined): Point => {
     const n = node === undefined ? undefined : index.nodes.get(node);
     if (!n) throw new Error(`${draft.callsign}: draft node "${node}" isn't in the airport`);
     return [n.x, n.y];
   };
-  const line: Point[] = [point(draft.nodes[0])];
-  draft.edges.forEach((id, i) => {
-    const edge = index.edges.get(id);
+  const polylineOf = (i: number): Point[] => {
+    const id = draft.edges[i];
+    const edge = id === undefined ? undefined : index.edges.get(id);
     if (!edge) throw new Error(`${draft.callsign}: draft edge "${id}" isn't in the airport`);
     const points = edgePolyline(index, edge);
     if (edge.from !== draft.nodes[i]) points.reverse();
-    line.push(...points.slice(1));
-  });
-  const at = (marks: readonly number[]) => marks.map((m) => point(draft.nodes[m]));
-  return { line, holdShorts: at(draft.holdShorts), crossings: at(draft.crossings), failAt: draft.failAt === null ? null : point(draft.nodes[draft.failAt]) };
+    return points;
+  };
+  const lineOf = (from: number, to: number): Point[] => {
+    const line: Point[] = [point(draft.nodes[from])];
+    for (let i = from; i < to; i++) line.push(...polylineOf(i).slice(1));
+    return line;
+  };
+  /** A hold point (route.ts): `aheadM` along edge `index` from its node. */
+  const holdAt = (p: HoldPoint): Point => (p.aheadM === 0 ? point(draft.nodes[p.index]) : pointAlong(polylineOf(p.index), p.aheadM));
+
+  const last = draft.nodes.length - 1;
+  const said = draft.edges.length === 0 ? null : sayRoute(index, draft.start, { nodes: [...draft.nodes], edges: [...draft.edges] }, { holdShorts: [...draft.holdShorts], crossings: [...draft.crossings] });
+  const ok = said?.ok ? said : null;
+  const sentTo = ok?.sentTo ?? last;
+  const destination = ok?.path.destination;
+  const holds = ok?.path.clearanceHolds.flatMap((c) => c.at) ?? [];
+  const holdShortAt = (m: number): Point => {
+    const held = holds.find((p) => p.index === m);
+    return held ? holdAt(held) : point(draft.nodes[m]);
+  };
+  return {
+    line: lineOf(0, sentTo),
+    tail: sentTo < last ? lineOf(sentTo, last) : [],
+    stop: destination?.kind === 'limit' ? holdAt(destination.stop) : null,
+    holdShorts: draft.holdShorts.map(holdShortAt),
+    crossings: draft.crossings.map((m) => point(draft.nodes[m])),
+    failAt: draft.failAt === null ? null : point(draft.nodes[draft.failAt]),
+  };
+}
+
+/** The point `m` metres along `polyline` from its start; its end if it's shorter. */
+function pointAlong(polyline: Point[], m: number): Point {
+  let left = m;
+  for (let k = 1; k < polyline.length; k++) {
+    const [p, q] = [polyline[k - 1], polyline[k]];
+    if (!p || !q) break;
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (left <= len && len > 0) return [p[0] + ((q[0] - p[0]) * left) / len, p[1] + ((q[1] - p[1]) * left) / len];
+    left -= len;
+  }
+  const end = polyline.at(-1);
+  if (!end) throw new Error('pointAlong: an empty polyline');
+  return end;
 }
 
 /** Where a leg search is on the named taxiways: the last one it was on, and whether it's on unnamed edges since. */

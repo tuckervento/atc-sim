@@ -38,4 +38,10 @@ describe('destinationOf', () => {
     expect(destinationOf(atGate, { terminal: 'T4', departureEnds: ['31L', '4L'] })).toBe('31L/4L');
     expect(destinationOf(atGate, { terminal: 'T4', departureEnds: [] })).toBe('');
   });
+
+  it("with an open taxi (a clearance limit, 3D.4), the flight's real goal, as with no clearance: an arrival's terminal, a departure's runway", () => {
+    const limit: Destination = { kind: 'limit', target: { kind: 'taxiway', name: 'B' } };
+    expect(destinationOf(cleared(limit, 'arrival'), { terminal: 'T4', departureEnds: ['31L'] })).toBe('T4');
+    expect(destinationOf(cleared(limit, 'departure'), { terminal: 'T4', departureEnds: ['31L'] })).toBe('31L');
+  });
 });
