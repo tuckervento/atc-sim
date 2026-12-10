@@ -327,9 +327,13 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     counted. The soak 10 of 10.
 
 - [ ] **3B.3 — Out of the departure line**
-  - Scope: "exit the line at J, hold on the pad" (C6) works for an aircraft in `line31L` /
-    `line31R`, including one already handed off: early (a stored handoff) or accepted by tower at
-    the front. Those behind close up. The bot uses it for an aircraft whose window is too far off.
+  - Scope (shrunk 2026-12-10, Q: 3D.4's open routes cover sending a plane ground controls
+    anywhere). What's left, for an aircraft in a departure line:
+    - **Accepted by tower at the front:** ground can get it back (the open question below).
+    - **Handed off early (a stored handoff):** a taxi out of the line drops the handoff, so it
+      isn't tower's again the next time it reaches a front hold.
+    - **The bot** pulls out an aircraft whose release window is too far off, instead of letting
+      it block the line (3B.2's JBU1460).
   - Depends on: none
   - Acceptance: KJFK tests: the third aircraft in line31L exits at J to quebec, and the one
     behind moves up; a test for the front aircraft, per the open question's answer. The soak 10
