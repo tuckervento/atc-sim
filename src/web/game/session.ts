@@ -21,7 +21,7 @@ import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
-import { SESSION_START_MIN } from './time-of-day.ts';
+import { SESSION_START_MIN, timeOfDay } from './time-of-day.ts';
 
 /** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
 export const MAX_TICKS_PER_FRAME = 8;
@@ -193,7 +193,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     controls: { speed: 1, paused: false },
     clock: initialClock(),
     log: initialLog(),
-    logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), endLine: (ended) => sessionEnd(ended, endContext).log, gridlockLine: (g) => gridlockLine(g, endContext) },
+    logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), clock: (tick) => timeOfDay(SESSION_START_MIN, tick), endLine: (ended) => sessionEnd(ended, endContext).log, gridlockLine: (g) => gridlockLine(g, endContext) },
     endContext,
     previous: [],
     current: [],

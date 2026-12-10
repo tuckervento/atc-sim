@@ -121,6 +121,7 @@ describe('cardLines: waiting', () => {
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: null, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'behind', callsign: 'UAL1' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: behind UAL1 in the queue'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'beat' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: tower has just taken it'],
+    [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'release', opensTick: 9000 }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: waiting for its release window'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'runway-occupied', callsign: 'UAL1' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: UAL1 on the runway'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'too-close-ahead', callsign: 'UAL1' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: UAL1 departed just ahead'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'crossing-approved' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: a crossing is approved over the runway'],

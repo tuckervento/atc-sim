@@ -42,6 +42,16 @@ describe('logEvents: at an open taxi\'s limit (3D.4)', () => {
   });
 });
 
+describe('logEvents: a missed release window (3B.2)', () => {
+  it('says the new release as a time of day', () => {
+    const context: LogContext = { ...CONTEXT, clock: (tick) => (tick === 7200 ? '15:07' : '?') };
+    const event: SimEvent = { tick: 3000, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200 };
+    expect(logEvents(initialLog(), [event], context).lines).toEqual([
+      { tick: 3000, time: '5:00', kind: 'info', callsign: 'DAL4', text: 'DAL4 missed its release window: new release 15:07' },
+    ]);
+  });
+});
+
 describe('logEvents: what happened', () => {
   it('arrived at its gate, as the gate reads; took off; went around, with the reason', () => {
     expect(

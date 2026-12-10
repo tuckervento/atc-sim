@@ -398,6 +398,9 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'tow-refused':
     case 'tow-started':
     case 'tow-finished':
+    // A missed release window (3B.2): the event log says it; telling the pilot the new time is the
+    // player's (C12, "release time one five zero seven").
+    case 'release-missed':
       return null;
     default:
       return event satisfies never;

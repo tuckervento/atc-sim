@@ -43,6 +43,7 @@ import type { EdgeId, HoldingArea, HoldingAreaId, NodeId, RampHandoff, RunwayEnd
 import { applyCommand } from '../apply.ts';
 import { bodySpans } from '../occupancy.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
+import { releaseWindow } from '../release.ts';
 import { parseTerse } from '../terse.ts';
 import { placeOf, pointOf } from '../track.ts';
 import type { Aircraft, Sim, SimEvent } from '../world.ts';
@@ -84,6 +85,12 @@ export interface Bot {
 }
 
 export const TAXI_MPS = 8;
+/**
+ * A departure with a release window still to open is handed to tower this long before it opens
+ * (3B.2), seconds: about a line-up. Earlier, tower would only hold it at the front (PRD §4.4); the
+ * bot doesn't hand off early.
+ */
+export const HANDOFF_LEAD_S = 60;
 /** Seconds between takeoffs at the peak (1.14a: 31 and 22 an hour beside 15 and 25 arrivals). */
 export const HEADWAY_S: Readonly<Record<string, number>> = { '31L': 116, '31R': 164 };
 export const MAX_31R_UNACCEPTED = 5;
@@ -116,8 +123,11 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
   const said: string[] = [];
   /** Waiting for a clearance, oldest first. */
   const waiting = new Map<string, Waiting>();
-  /** Departures cleared, by callsign: their runway end, and whether tower has them yet. */
-  const departures = new Map<string, { end: RunwayEndDesignator; accepted: boolean }>();
+  /**
+   * Departures cleared, by callsign: their runway end, whether tower has them yet, and whether
+   * the handoff is still to say (a release window to open: handOffDue, 3B.2).
+   */
+  const departures = new Map<string, { end: RunwayEndDesignator; accepted: boolean; handoffDue: boolean }>();
   /** Arrivals cleared to a ramp entrance, not yet ramp's: the entrance. */
   const arrivalsTo = new Map<string, string>();
   /** Open crossing requests. */
@@ -322,9 +332,24 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     }
     const pick = choices.find((c) => !opposed(index, c.route.path, uses));
     if (!pick) return false;
-    say(`${ac.callsign} taxi ${pick.end} via ${pick.route.via}, monitor tower`);
-    departures.set(ac.callsign, { end: pick.end, accepted: false });
+    // A release window that opens after it would reach the runway: no handoff yet (3B.2).
+    const reachTick = sim.world.tick + (pick.route.lengthM / TAXI_MPS) * 10;
+    const later = ac.release !== null && releaseWindow(ac.release).opensTick - HANDOFF_LEAD_S * 10 > reachTick;
+    say(`${ac.callsign} taxi ${pick.end} via ${pick.route.via}${later ? '' : ', monitor tower'}`);
+    departures.set(ac.callsign, { end: pick.end, accepted: false, handoffDue: later });
     return true;
+  }
+
+  /** Departures cleared without a handoff for a release window (clearDeparture): handed to tower HANDOFF_LEAD_S before it opens. */
+  function handOffDue(): void {
+    for (const [callsign, d] of departures) {
+      if (!d.handoffDue) continue;
+      const ac = aircraft(callsign);
+      if (!ac) continue;
+      if (ac.release !== null && sim.world.tick < releaseWindow(ac.release).opensTick - HANDOFF_LEAD_S * 10) continue;
+      say(`${callsign} monitor tower`);
+      d.handoffDue = false;
+    }
   }
 
   /**
@@ -418,6 +443,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       rerouteArrivals();
       recheckHolding();
       clearWaiting();
+      handOffDue();
     },
   };
 }

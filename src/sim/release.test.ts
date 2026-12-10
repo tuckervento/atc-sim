@@ -6,7 +6,7 @@ import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { KNOT_MPS, TAXI_SPEED_KT } from './movement.ts';
-import { drawRelease, expectedTaxiOutS, RELEASE_WINDOW_S } from './release.ts';
+import { drawRelease, expectedTaxiOutS, RELEASE_WINDOW_S, releaseWindow, retimedReleaseTick } from './release.ts';
 import { createRng } from './rng.ts';
 import { resolveRoute } from './route.ts';
 import { addAircraft, createSim, drainEvents, step, TICK_HZ } from './sim.ts';
@@ -83,5 +83,17 @@ describe('release times', () => {
     expect(none.ac.release).toBeNull();
     // Release times have their own generator: drawing one moves nothing else.
     expect(none.event.tick).toBe(event.tick);
+  });
+});
+
+describe('the release window (3B.2)', () => {
+  it('opens RELEASE_WINDOW_S before the release and closes as long after', () => {
+    expect(releaseWindow({ tick: 6000 })).toEqual({ opensTick: 6000 - RELEASE_WINDOW_S * TICK_HZ, closesTick: 6000 + RELEASE_WINDOW_S * TICK_HZ });
+  });
+
+  it('a missed window gets the first whole minute at least 10 minutes after the miss', () => {
+    // 600 ticks a minute: 9000 + 6000 is on one; 9001 + 6000 rounds up to the next.
+    expect(retimedReleaseTick(9000)).toBe(15000);
+    expect(retimedReleaseTick(9001)).toBe(15600);
   });
 });

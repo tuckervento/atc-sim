@@ -22,6 +22,7 @@ import { createBot, type Bot, type BotStats } from '../../sim/test/bot.ts';
 import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.ts';
 import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
+import type { ReleaseOptions } from '../../sim/release.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
 
 export interface RunOptions {
@@ -34,6 +35,11 @@ export interface RunOptions {
   bounds?: StuckBounds;
   /** Zap stuck aircraft and go on (the header), instead of stopping at the first. Default false. */
   zapStuck?: boolean;
+  /**
+   * Release times for a share of departures (3B.1, 3B.2), for trying the bot with them
+   * (`soak-sweep --releases`). Default none: the soak itself has none until 3B.7.
+   */
+  releases?: ReleaseOptions;
 }
 
 /** A handoff the bot gave (to tower with a departure's taxi, to ramp with an arrival's), and the tick it was scored: took off, or at its gate. */
@@ -74,7 +80,7 @@ export function runSession(options: RunOptions): RunResult {
   const started = Date.now();
   const index = indexAirport(options.airport);
   const traffic = soakTraffic(options.airport, options.seed, options.rates, createSim(index, { seed: options.seed }));
-  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround });
+  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}) });
   const flows = options.flows === null ? null : flowRules(index, options.flows, configuredExits(index));
   const bot = createBot(sim, { flows });
   const harness = createHarness(sim, options.bounds ?? DEFAULT_BOUNDS);

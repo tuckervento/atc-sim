@@ -7,12 +7,13 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { edgePolyline, indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, getMissedReleases, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { APPROACH_SPEED_MPS, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
 import { KNOT_MPS, TICK_HZ } from './movement.ts';
+import { RELEASE_RETIME_S, RELEASE_WINDOW_S } from './release.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -282,6 +283,109 @@ describe('departures', () => {
       expect(ticksBetween(events, 'JBU11', 'arrived', 'took-off'), type).toBeLessThanOrEqual(120 * 10);
       expect(sim.world.aircraft, type).toEqual([]);
     }
+  });
+});
+
+describe('release windows (3B.2; PRD §4.4: tower launches only inside the window)', () => {
+  /** LEAD1 at the front of 27's line with a release at `releaseTick`, FOLL2 behind it, both handed off. */
+  function withRelease(releaseTick: number): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'FOLL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+    if (!lead) throw new Error('no LEAD1');
+    lead.release = { tick: releaseTick };
+    transmit(sim, 'LEAD1 taxi 27 via A, monitor tower');
+    transmit(sim, 'FOLL2 taxi 27 via A, monitor tower');
+    return sim;
+  }
+
+  it('an early one at the front holds for its window, and the line behind it waits', () => {
+    // Release 20:00 in: the window opens at 15:00 (tick 9000).
+    const sim = withRelease(12000);
+    step(sim, 3000);
+    expect(drainEvents(sim).filter((e) => e.type === 'takeoff-roll' || e.type === 'lining-up')).toEqual([]);
+    expect(sim.world.tower.departures.map((d) => [d.callsign, d.hold])).toEqual([['LEAD1', { kind: 'release', opensTick: 9000 }]]);
+    // FOLL2 is still ground's, in line behind it (tower takes only the one at the front hold).
+    expect(getAircraft(sim, 'FOLL2')).toMatchObject({ speedMps: 0, airborne: false });
+  });
+});
+
+describe('release windows, launching (3B.2)', () => {
+  it('launches it inside its window, then the one behind', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'FOLL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+    if (!lead) throw new Error('no LEAD1');
+    lead.release = { tick: 12000 };
+    transmit(sim, 'LEAD1 taxi 27 via A, monitor tower');
+    transmit(sim, 'FOLL2 taxi 27 via A, monitor tower');
+    const rolls: { tick: number; callsign: string }[] = [];
+    for (let t = 0; t < 20000 && rolls.length < 2; t++) {
+      step(sim, 1);
+      for (const e of drainEvents(sim)) if (e.type === 'takeoff-roll') rolls.push(e);
+    }
+    expect(rolls.map((r) => r.callsign)).toEqual(['LEAD1', 'FOLL2']);
+    const leadRoll = rolls[0]?.tick ?? -1;
+    expect(leadRoll).toBeGreaterThanOrEqual(9000);
+    expect(leadRoll).toBeLessThanOrEqual(15000);
+  });
+});
+
+describe('release windows, missed (3B.2; PRD §4.4: a plane that misses its window gets a new, later time)', () => {
+  function front(release: { tick: number } | null): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+    if (!lead) throw new Error('no LEAD1');
+    lead.release = release;
+    transmit(sim, 'LEAD1 taxi 27 via A, monitor tower');
+    return sim;
+  }
+
+  it("at the front, it's retimed when tower's estimate of its roll is past the window's close: a new time 10 min on, a whole minute, counted, and it holds for it", () => {
+    // When it lines up with no release: tick L.
+    const free = front(null);
+    const lineUp = runUntil(free, (e) => e.type === 'lining-up', 6000).find((e) => e.type === 'lining-up')?.tick ?? -1;
+    expect(lineUp).toBeGreaterThan(0);
+    // Its window closes 5 ticks after that: the roll would come after it.
+    const sim = front({ tick: lineUp + 5 - RELEASE_WINDOW_S * TICK_HZ });
+    const events = runUntil(sim, (e) => e.type === 'release-missed', lineUp + 10);
+    const missed = events.find((e) => e.type === 'release-missed');
+    expect(missed).toMatchObject({ tick: lineUp, callsign: 'LEAD1', releaseTick: lineUp + 5 - RELEASE_WINDOW_S * TICK_HZ });
+    if (missed?.type !== 'release-missed') throw new Error('no release-missed');
+    expect(missed.newReleaseTick % (60 * TICK_HZ)).toBe(0);
+    expect(missed.newReleaseTick).toBeGreaterThanOrEqual(lineUp + RELEASE_RETIME_S * TICK_HZ);
+    expect(getAircraft(sim, 'LEAD1').release).toEqual({ tick: missed.newReleaseTick });
+    expect(getMissedReleases(sim)).toEqual([{ tick: lineUp, callsign: 'LEAD1', releaseTick: missed.releaseTick, newReleaseTick: missed.newReleaseTick }]);
+    expect(events.filter((e) => e.type === 'lining-up')).toEqual([]);
+    step(sim, 1);
+    expect(sim.world.tower.departures[0]?.hold).toEqual({ kind: 'release', opensTick: missed.newReleaseTick - RELEASE_WINDOW_S * TICK_HZ });
+  });
+});
+
+describe('release windows, missed anywhere (3B.2; PRD §4.3: always detected)', () => {
+  it("still taxiing when its window closes, it's retimed and counted; once lined up, it isn't", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aD', arrivedVia: 'a7-aD' } });
+    const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+    if (!lead) throw new Error('no LEAD1');
+    // Its window closes at tick 100, long before it can reach 27.
+    lead.release = { tick: 100 - RELEASE_WINDOW_S * TICK_HZ };
+    transmit(sim, 'LEAD1 taxi 27 via A, cross 36, monitor tower');
+    step(sim, 100);
+    expect(getMissedReleases(sim)).toEqual([]);
+    step(sim, 1);
+    expect(getMissedReleases(sim)).toMatchObject([{ tick: 101, callsign: 'LEAD1', releaseTick: 100 - RELEASE_WINDOW_S * TICK_HZ }]);
+    expect(getAircraft(sim, 'LEAD1').status).toBe('taxiing');
+
+    // Lined up: tower has committed it. A release moved into the past now isn't a miss.
+    runUntil(sim, (e) => e.type === 'lining-up', 20000);
+    lead.release = { tick: sim.world.tick - RELEASE_WINDOW_S * TICK_HZ - 1 };
+    const events = runUntil(sim, (e) => e.type === 'took-off', 3000);
+    expect(events.filter((e) => e.type === 'release-missed')).toEqual([]);
+    expect(getMissedReleases(sim)).toHaveLength(1);
   });
 });
 

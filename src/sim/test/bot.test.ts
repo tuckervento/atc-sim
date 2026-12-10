@@ -70,6 +70,25 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
+  it('a T4 departure with a release whose window opens later: taxied with no handoff, handed to tower a minute before the window, off inside it (3B.2)', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
+    // Release 30 min in: the window opens at 25 min (tick 15000).
+    const ac = sim.world.aircraft.find((a) => a.callsign === 'DAL1');
+    if (!ac) throw new Error('no DAL1');
+    ac.release = { tick: 18000 };
+    const bot = createBot(sim, { flows: RULES });
+    const events = play(sim, bot, (e) => e.type === 'took-off', 40);
+    console.info('T4 departure with a release:', bot.said.join(' | '));
+    expect(bot.said[0]).toMatch(/^DAL1 taxi 31[LR] via [^,]+$/);
+    const handoff = events.find((e) => e.type === 'command-applied' && e.callsign === 'DAL1' && e.instruction.type === 'handoff');
+    expect(handoff?.tick).toBeGreaterThanOrEqual(15000 - 600);
+    const off = events.find((e) => e.type === 'took-off');
+    expect(off?.tick).toBeGreaterThanOrEqual(15000);
+    expect(off?.tick).toBeLessThanOrEqual(21000);
+    expect(sim.world.rules.missedReleases).toEqual([]);
+  });
+
   it("a T7 departure out by VA: the flows' one exception (21 m of A the wrong way), then off", () => {
     const sim = createSim(KJFK, { seed: 1 });
     addAircraft(sim, { callsign: 'ANA2', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T7', 'A320', 'rhVA') } });

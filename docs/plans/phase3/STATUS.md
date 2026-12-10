@@ -4,31 +4,84 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-16 of 32 tasks done: 3A.1–3A.13, 3B.1, 3D.1 and 3D.4.
+17 of 32 tasks done: 3A.1–3A.13, 3B.1, 3B.2, 3D.1 and 3D.4.
 
-**3D.4:** ground can clear an aircraft to a limit with no destination.
-- **"Taxi via A, B, hold short of C"** works typed (`taxi via A B hs C`), spoken and drawn.
-  - The aircraft taxis the route and stops where holding short of C stops it. It reports
-    ("holding short of Charlie") and waits.
-  - "Continue" there is refused ("no further clearance"). A new taxi goes on from there.
-  - A runway can be the limit; the aircraft stops on that runway's hold line.
-  - The card shows "hold short C". The strip keeps the flight's own goal.
-- **A drawn route that ends off a destination** is sent up to its last junction, as a limit.
-  The rest of the drawing is faded, with a bar where it will stop.
-- **Hold-shorts at junctions with no hold line now stop 50 m short** of the junction (or at the
-  node before, if that's closer), not at the previous graph node, which was up to 686 m back.
-  Drawn hold-short bars sit where it will stop.
-- **The soak is unchanged:** the sweep's 10 runs are identical to 3A.13's. The bot gives
-  neither hold-shorts nor limits.
-- **Q's play check is pending**, including a feel for the 50 m.
+**3B.2:** tower launches a departure with a release time only inside its ±5-minute window.
+- **Early at the front, it holds,** and the line behind it waits ("waiting for its release
+  window" on the card).
+- **A miss gets a new time,** the first whole minute at least 10 minutes on, wherever it is:
+  taxiing, in line, or at the front when tower's estimate of its roll is past the close. The strip
+  shows the new `REL`. The log says "DAL4 missed its release window: new release 15:07". The
+  miss is recorded for the report; whose fault it is comes in 3B.6.
+- **The bot doesn't hand off early:** a departure whose window opens later is taxied without
+  "monitor tower", and handed off a minute before it opens.
+- **The soak has no releases** (until 3B.7), so it and the sweep are unchanged. With releases
+  switched on (`soak-sweep --releases 0.3`): 10 of 10 ran 180 min with no failure, 18 missed
+  windows, 15 fewer takeoffs (846 → 831), 12 zaps (13 without). One zap is a release departure
+  waiting 10 min at the front for its window (the PRD's cost of an early plane; the bot has no
+  pad strategy yet).
+- **Q's play check is pending.**
 
 **Checks:**
-- typecheck exit 0; `npm test` 1120 of 1120.
+- typecheck exit 0; `npm test` 1129 of 1129.
 - **Soak 10 of 10.**
 
-3A.13 committed (0ad1b8e). 3D.4 not committed. Next: 3B.2 (Q, 2026-12-09).
+3D.4 committed (a6dc463). 3B.2 not committed. Next: Q orders.
 
 ## Completed
+
+- [x] 3B.2 — Tower launches only inside the window — done 2026-12-09 (me, inline on main; not
+  committed). Q's verdict in play **pending**. Decisions in Deviations "3B.2". Verified:
+  - **The window** (`release.ts`):
+    - `releaseWindow`, `RELEASE_RETIME_S` 600, `retimedReleaseTick`, `retimeRelease`.
+    - The miss goes to `rules.missedReleases` (`getMissedReleases`), and the `release-missed`
+      event fires.
+    - `release.test.ts` +2, red (not functions), then green.
+  - **Tower** (`tower.ts`), `tower.test.ts` +4:
+    - Early at the front: LEAD1 holds `{release, opensTick 9000}`; FOLL2, still ground's, waits
+      behind it. Red (it lined up), then green. My first expectation had FOLL2 held `behind` by
+      tower, but tower only takes the one at the front hold.
+    - Inside the window: LEAD1 rolls in [9000, 15000], then FOLL2.
+      - Red: it rolled at 8966, 3.4 s early. `lineUp`'s estimate pads the line-up 10%, so the
+        real roll came sooner.
+      - Fixed in `startRoll`, which now also won't roll before the window opens: lined up, it
+        waits out the few seconds. Then green.
+    - Missed at line-up: the window closes 5 ticks after the tick it would line up without one.
+      `release-missed` at that tick, a new time ≥ 10 min on, a whole minute, counted, no line-up,
+      and it holds for the new window. Red (it lined up), then green.
+    - Missed while taxiing (`checkReleases`, every tick): retimed at tick 101 when its window
+      closed at 100. Once lined up, a release moved into the past isn't a miss, and it takes off.
+      - Red, then green.
+      - My first setup gave no crossing clearance for 18/36, so it never reached the line. That
+        was the test's mistake; I added `cross 36`.
+  - **Seen by the player:**
+    - card `holdText` "waiting for its release window" (`card.test.ts` +1, red, then green);
+    - log "… missed its release window: new release 15:07" (`LogContext.clock`, passed by the
+      session; `event-log.test.ts` +1, red, then green);
+    - radio: off the air (`lines.test.ts` silent list +1).
+  - **Bot** (`bot.ts` `HANDOFF_LEAD_S` 60, `handOffDue`): `bot.test.ts` +1. A T4 departure with
+    its window opening at 25 min is taxied with no "monitor tower", handed off at or after 24 min,
+    and off inside the window, with no miss. Red (the handoff came with the taxi), then green.
+  - **Soak, opt-in** (`RunOptions.releases`; `soak-sweep --releases <share>`, which adds
+    `releases {share, missed, flights}` to each run's line only when given).
+  - **Checks:** typecheck exit 0; **`npm test` 1129 of 1129** (123 files).
+  - **Soak:**
+    - **`npm run test:soak` 10 of 10.**
+    - **Sweep** (`--loads 0.75 --seeds 1-10`): all 10 lines identical to 3D.4's, wall time aside,
+      as predicted: no releases in the soak.
+    - **Sweep with releases** (`--releases 0.3`, busy's share): 10 of 10, 180 min, no failure.
+      - Takeoffs 846 → 831; landings 884 both; go-arounds 0 both.
+      - 18 missed windows (18 flights, 0–4 a seed).
+      - Zaps 12 against 13. I traced the two kinds not seen before:
+        - **JBU1460** (seed 5): release 71400, window opening 68400. The bot taxied it with no
+          handoff. It reached the front at 62441 and waited there; the bot handed off at 67800.
+          The harness's unmoved bound zapped it at 68442. It's the PRD's cost of an early plane
+          at the front. The bot has no pad strategy (3B.3, 3B.7). Not a sim fault.
+        - **QTR1569** (seed 7): an arrival the bot hadn't cleared off 31R, stopped for traffic.
+          The same kind as the baseline's arrival zaps, a different flight because traffic
+          shifted.
+        - The rest are the baseline's kinds.
+  - **Not done:** a browser look. Q's play check carries it.
 
 - [x] 3D.4 — Open routes: taxi to a clearance limit — done 2026-12-09 (me, inline on main; not
   committed). Q's verdict in play **pending**. Decisions in Deviations "3D.4". Verified:
@@ -1231,14 +1284,36 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 - **Not done:** the sent path's dashed line ahead still runs to the junction, 50 m past the
   stop. Cosmetic; for Q's play check.
 
+### 3B.2 — Tower launches only inside the window (2026-12-09)
+
+- **Tower judges the window when it lines one up, by its own estimate of the roll** (`lineUp`'s
+  `rollStart`). If the estimate is early it holds; if it's past the close, that's a miss.
+  - Once lined up, a departure is committed: it isn't retimed, and it rolls.
+  - `startRoll` also waits for the window to open. The estimate pads the line-up, and the real
+    roll came 3.4 s early in the test. That's a small addition inside the approved approach.
+- **A miss is detected wherever the aircraft is** (PRD §4.3: "always detected"): a departure with
+  a release, not lined up, past its close.
+- **The new time is the first whole minute at least 10 minutes after the miss**
+  (`RELEASE_RETIME_S`, [Builder]: the PRD doesn't say how much later). Q tunes it at playtest B.
+- **The miss is recorded (`rules.missedReleases`), not yet reported:** PLAN gives the report's row
+  and the "yours" count to 3B.6.
+- **The radio is silent on a miss.** Telling the pilot the new time is the player's C12.
+- **The bot's handoff lead is 60 s.** Its estimate of reaching the runway is the route at its own
+  `TAXI_MPS` (8 m/s), not `expectedTaxiOutS`. It's only used to decide whether to defer.
+- **The soak stays release-free:** turning releases on for the scored soak is 3B.7. The opt-in
+  sweep shows the bot's path at scale, not as a gate.
+
 ## Next Up
 
-- **3B.2 — Tower launches only inside the window** (Q, 2026-12-09: 3D.4 first, then 3B.2). It
-  doesn't depend on 3D.4.
+- **Q orders the next task.** Eligible by PLAN:
+  - 3B.3 (out of the departure line; it has an open question to settle in its plan);
+  - 3B.4 (ramp metering);
+  - 3B.5 (the traffic manager; needs 3B.1 and 3B.2, both done);
+  - 3A.14 (4L/4R; design with Q first);
+  - 3D.2 and 3D.3.
 - **Carry:**
-  - **Q's play check of 3A.12:** a miss while drawing keeps the route and logs why.
-  - **Q's play check of 3A.13**, and Q's say on 31R's and 31L's exit orders.
-  - **Q's play check of 3D.4:** typed, spoken and drawn limits; the 50 m set-back; the faded
-    tail; the dashed line ahead running 50 m past the stop.
+  - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
+    say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
+    running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (13), still not read one by one.

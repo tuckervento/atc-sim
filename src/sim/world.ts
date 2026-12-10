@@ -154,6 +154,16 @@ export interface RulesState {
   gridlocks: Gridlock[];
   /** Every tug the player called (tow.ts, 3A.8), counted when called, in order. Refused ones aren't. */
   tows: { tick: number; callsign: string }[];
+  /** Every missed release window (release.ts, 3B.2), in order, for the report (3B.6 says whose). */
+  missedReleases: MissedRelease[];
+}
+
+/** A departure's release window missed at `tick`: its release was `releaseTick`, and is now `newReleaseTick`. */
+export interface MissedRelease {
+  tick: number;
+  callsign: string;
+  releaseTick: number;
+  newReleaseTick: number;
 }
 
 /** The player's crossing clearance took an aircraft past a runway hold line without tower's approval for it. */
@@ -342,7 +352,9 @@ export type DepartureHold =
   /** An arrival on final it doesn't fit ahead of. */
   | { kind: 'arrival'; callsign: string }
   /** Lined up, in the pause before the roll. */
-  | { kind: 'rolling' };
+  | { kind: 'rolling' }
+  /** At the front before its release window opens at `opensTick` (3B.2; PRD §4.4). */
+  | { kind: 'release'; opensTick: number };
 
 /** Where a crossing request is for: the hold line it's at, or will next stop at. */
 export interface CrossingTarget {
@@ -678,6 +690,8 @@ export type SimEvent =
   | (AircraftEvent & { type: 'unauthorized-crossing'; holdShort: HoldShortId; runways: RunwayId[] })
   /** A collision ended the session (rules.ts). Emitted once. The aircraft are in `cause`. */
   | { tick: number; type: 'session-ended'; callsign: null; cause: SessionEndCause }
+  /** It missed its release window (3B.2): its new release is `newReleaseTick` (release.ts). */
+  | (AircraftEvent & { type: 'release-missed'; releaseTick: number; newReleaseTick: number })
   /** The player called a tug for it (tow.ts, 3A.8): it arrives at `dueTick`. */
   | (AircraftEvent & { type: 'tow-called'; dueTick: number })
   /** The player's tug call wasn't taken, and nothing changed: `reason` says why. */

@@ -44,6 +44,8 @@ export interface LogContext {
   holdLine?: (holdShortId: string) => { runways: string[]; taxiway: string | null };
   /** A ramp entrance's name, e.g. "KG". Needed for an arrival at an entrance; a log without it throws on one. */
   entranceName?: (rampHandoffId: string) => string;
+  /** A sim tick as the session's time of day, "15:07" (time-of-day.ts). Needed for a missed release window; a log without it throws on one. */
+  clock?: (tick: number) => string;
   /** The line for the session's end (session-end.ts). Needed for session-ended; a log without it throws on one. */
   endLine?: (ended: { tick: number; cause: Extract<SimEvent, { type: 'session-ended' }>['cause'] }) => string;
   /** The line for a gridlock (session-end.ts, 3A.8). Needed for gridlock; a log without it throws on one. */
@@ -126,6 +128,10 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     case 'session-ended':
       if (!context.endLine) throw new Error('the log has no endLine to say how the session ended');
       return { kind: 'info', text: context.endLine({ tick: event.tick, cause: event.cause }) };
+    case 'release-missed': {
+      if (!context.clock) throw new Error('the log has no clock to say a new release time');
+      return { kind: 'info', text: `${event.callsign} missed its release window: new release ${context.clock(event.newReleaseTick)}` };
+    }
     case 'tow-called':
       return { kind: 'info', text: `${event.callsign}: tug called, here in about ${Math.round((event.dueTick - event.tick) / context.tickHz / 60)} min` };
     case 'tow-refused':

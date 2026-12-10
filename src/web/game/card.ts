@@ -159,6 +159,7 @@ function holdText(h: DepartureHold): string {
     case 'spacing': return 'departure or wake spacing behind the last roll';
     case 'arrival': return `arrival ${h.callsign} on final`;
     case 'rolling': return 'lined up, about to roll';
+    case 'release': return 'waiting for its release window';
     default: return h satisfies never;
   }
 }

@@ -120,6 +120,7 @@ import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOutEnding } from './exit-guards.ts';
 import { ACCEL_MPS2, DECEL_MPS2, KNOT_MPS, LOOKAHEAD_M, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S, turnSpeedMps } from './movement.ts';
+import { releaseWindow, retimeRelease } from './release.ts';
 import { bodySpans } from './occupancy.ts';
 import { nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
@@ -410,9 +411,25 @@ export function towerDecide(sim: Sim): void {
   for (const arrival of [...sim.world.tower.arrivals]) {
     if (!arrival.committed) decideLanding(sim, arrival);
   }
+  checkReleases(sim);
   acceptDepartures(sim);
   decideDepartures(sim);
   answerRequests(sim);
+}
+
+/** Tower's committed departures: lining up or later. Their release windows are no longer checked. */
+const COMMITTED: ReadonlySet<Aircraft['status']> = new Set(['lining-up', 'lined-up', 'taking-off']);
+
+/**
+ * A departure whose release window has closed before tower lined it up missed it, wherever it is
+ * (PRD §4.3: always detected): taxiing, in line, or at the front. It gets a new, later time
+ * (retimeRelease). One tower has lined up is committed and rolls (lineUp checks the window first).
+ */
+function checkReleases(sim: Sim): void {
+  for (const ac of sim.world.aircraft) {
+    if (ac.release === null || ac.airborne || COMMITTED.has(ac.status)) continue;
+    if (sim.world.tick > releaseWindow(ac.release).closesTick) retimeRelease(sim, ac);
+  }
 }
 
 /** Approvals: entered, used up (body off every runway), or cancelled unused after the timeout. */
@@ -622,6 +639,21 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const rollStart = Math.max(sim.world.tick + (lineupS + ROLL_DELAY_S) * TICK_HZ, spacingTick(sim, end.runway, ac), ...arrivalsClear);
   const airborneBy = Math.ceil(rollStart + (perf.liftoffMps / perf.accelMps2) * TICK_HZ);
   const clearBy = rollStart + thresholdClearFromS(end, perf, lineupCenterlineAt, 0) * TICK_HZ;
+  // Only inside its release window (3B.2; PRD §4.4), by this estimate of its roll: early, it holds
+  // at the front, and the line behind it waits.
+  if (ac.release !== null) {
+    const window = releaseWindow(ac.release);
+    if (rollStart < window.opensTick) {
+      d.hold = { kind: 'release', opensTick: window.opensTick };
+      return;
+    }
+    // It would roll after the window closes: that's a miss now, and it waits for the new time.
+    if (rollStart > window.closesTick) {
+      retimeRelease(sim, ac);
+      d.hold = { kind: 'release', opensTick: releaseWindow(ac.release).opensTick };
+      return;
+    }
+  }
   for (const a of sim.world.tower.arrivals) {
     if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, [...areas], rollStart, airborneBy, clearBy)) {
       d.hold = { kind: 'arrival', callsign: a.callsign };
@@ -670,6 +702,12 @@ function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const spacing = spacingTick(sim, end.runway, ac);
   if (sim.world.tick < spacing) {
     d.hold = { kind: 'spacing', untilTick: spacing };
+    return;
+  }
+  // lineUp let it line up by an estimate of its roll; never roll before the window opens (3B.2).
+  const opens = ac.release === null ? null : releaseWindow(ac.release).opensTick;
+  if (opens !== null && sim.world.tick < opens) {
+    d.hold = { kind: 'release', opensTick: opens };
     return;
   }
   const areas = movementAreas(sim, ac);
