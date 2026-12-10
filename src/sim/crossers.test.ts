@@ -93,7 +93,7 @@ describe('crossers (3D.1): only runway crossings change', () => {
     if (!config) throw new Error('KJFK has no configuration');
     const [l, r] = config.runways;
     if (!l || !r) throw new Error('the 31s have two runways');
-    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-V'] }] }] } };
+    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-V'], exitOrder: undefined }] }] } };
     const sim = createSim(indexAirport(loadAirport(kjfkBase, overrides)), { seed: 1 });
     addAircraft(sim, { callsign: 'JBU1', type: 'A320', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
     const bv = KJFK.nodes.get('n1744034740');

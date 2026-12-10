@@ -461,9 +461,10 @@ function decodeConfiguration(f: Fields): RunwayConfiguration {
 }
 
 function decodeRunwayUse(f: Fields): RunwayUse {
-  f.checkKeys(['end', 'roles', 'arrivalExits', 'arrivalPriority']);
+  f.checkKeys(['end', 'roles', 'arrivalExits', 'exitOrder', 'arrivalPriority']);
   const use: RunwayUse = { end: f.str('end'), roles: f.oneOfArray('roles', RUNWAY_ROLES) };
   setIfDefined(use, 'arrivalExits', f.optStrArray('arrivalExits'));
+  setIfDefined(use, 'exitOrder', f.optStrArray('exitOrder'));
   setIfDefined(use, 'arrivalPriority', f.optBool('arrivalPriority'));
   return use;
 }

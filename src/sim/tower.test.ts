@@ -142,10 +142,14 @@ describe('arrivals', () => {
     expect(after.some((e) => e.type === 'go-around')).toBe(false);
   });
 
-  it('are sent only to exits reached braking between 1.2 and 3.5 m/s², so they clear 31L within a minute of the threshold (KJFK)', () => {
+  it('with no exit order, are drawn only from exits reached braking between 1.2 and 3.5 m/s², so they clear 31L within a minute of the threshold (KJFK)', () => {
+    // The draw is the fallback where the configuration orders its exits (3A.13), so without the order.
+    const [config] = kjfkOverrides.configurations.add;
+    if (!config) throw new Error('KJFK has no configuration');
+    const unordered = indexAirport(loadAirport(kjfkBase, { ...kjfkOverrides, configurations: { add: [{ ...config, runways: config.runways.map((r) => ({ ...r, exitOrder: undefined })) }] } }));
     const used = new Set<string>();
     for (let seed = 1; seed <= 40; seed++) {
-      const sim = createSim(KJFK, { seed });
+      const sim = createSim(unordered, { seed });
       addAircraft(sim, { callsign: 'AAL100', type: 'A321', at: { kind: 'final', runwayEnd: '31L', distanceM: 2000 } });
       const events = runUntil(sim, (e) => e.type === 'clear-of-runway', 3000);
       const call = events.find((e) => e.type === 'clear-of-runway');
@@ -634,7 +638,7 @@ describe("a committed arrival's way out (1.14a)", () => {
     if (!config) throw new Error('KJFK has no configuration');
     const [l, r] = config.runways;
     if (!l || !r) throw new Error('the 31s have two runways');
-    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-U1790'] }] }] } };
+    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-U1790'], exitOrder: undefined }] }] } };
     const sim = createSim(indexAirport(loadAirport(kjfkBase, overrides)), { seed: 1 });
     addAircraft(sim, { callsign: 'BAW1', type: 'B77W', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
     runUntil(sim, (e) => e.type === 'clear-of-runway', 3000);
@@ -677,7 +681,7 @@ describe("a committed arrival's way out (1.14a)", () => {
     if (!config) throw new Error('KJFK has no configuration');
     const [l, r] = config.runways;
     if (!l || !r) throw new Error('the 31s have two runways');
-    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: [exit] }] }] } };
+    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: [exit], exitOrder: undefined }] }] } };
     return createSim(indexAirport(loadAirport(kjfkBase, overrides)), { seed: 1 });
   }
 
@@ -721,7 +725,7 @@ describe("an exit guard's hold point out of the arrival's path (1.14, C3 seed 2 
     if (!config) throw new Error('KJFK has no configuration');
     const [l, r] = config.runways;
     if (!l || !r) throw new Error('the 31s have two runways');
-    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-WW'] }] }] } };
+    const overrides = { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: ['x31R-WW'], exitOrder: undefined }] }] } };
     const sim = createSim(indexAirport(loadAirport(kjfkBase, overrides)), { seed: 1 });
     addAircraft(sim, { callsign: 'SIA6295', type: 'A359', at: { kind: 'final', runwayEnd: '31R', distanceM: 3000 } });
     for (let t = 0; t < 600 && !sim.world.tower.arrivals.some((a) => a.committed); t++) step(sim, 1);
@@ -881,6 +885,18 @@ describe("tower's exit priorities (playtest P.19; Q: tower always takes a listed
 
   it('always takes the first listed exit when it is usable and clear (31R U2, seeds 1–5)', () => {
     for (const seed of [1, 2, 3, 4, 5]) expect(committedExit(seed, ['tower exits 31R U2']), `seed ${seed}`).toBe('x31R-U2');
+  });
+
+  it("with no list, takes the configuration's exit order: its first usable, clear exit (31R U1790, seeds 1–5; 3A.13)", () => {
+    for (const seed of [1, 2, 3, 4, 5]) expect(committedExit(seed, []), `seed ${seed}`).toBe('x31R-U1790');
+  });
+
+  it("skips the order's first exit when its way out is occupied for the next (31R U1790 blocked on W: U2212; 3A.13)", () => {
+    const blockU1790 = (sim: Sim) => {
+      addAircraft(sim, { callsign: 'DAL9', type: 'B738', at: { kind: 'node', node: 'n2994352438', arrivedVia: 'w1256904562-n2994352438-n8025529401' } });
+      expect(sim.world.aircraft.find((a) => a.callsign === 'DAL9')?.runways).toEqual([]);
+    };
+    for (const seed of [1, 2, 3]) expect(committedExit(seed, [], 'A320', blockU1790), `seed ${seed}`).toBe('x31R-U2212');
   });
 
   it('with no list, picks as before: a list set and then cleared leaves the whole state as if never set (31R, seeds 1–5)', () => {

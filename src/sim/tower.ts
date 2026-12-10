@@ -79,6 +79,9 @@
 //   that default pool because they're slow: on 31L, PC to PF take about 74–84 s from threshold to
 //   clear, against 49–58 s for MC to PA, and the next arrival's decision point comes 80 s after
 //   the last one's threshold. (TEST's 36 takes F, 1,300 m in, since Q had 18/36 lengthened.)
+//   That draw is only the fallback where the configuration gives an exit order (3A.13, Q:
+//   "hard code the correct preferences"; KJFK's 31s): tower takes the order's first clear exit
+//   it can stop for, as with the player's list (P.19), which comes first.
 // - EXIT_SPEEDS_KT: 40 kt through an exit turning 30° or less off the centerline, 30 kt at
 //   45°, 10 kt at 90°, linear between; sharper than 90° uses movement.ts's taxi turn speeds.
 //   Mine: rapid exits are taken at about 30–50 kt, right-angle turn-offs at taxi-turn speed.
@@ -236,6 +239,8 @@ export interface RunwayEndSetup {
   thresholdM: number;
   /** The exits tower sends arrivals to. */
   exits: RunwayExit[];
+  /** The configuration's default exit order (RunwayUse.exitOrder), some of `exits`; [] = none. */
+  exitOrder: RunwayExit[];
   /** Every runway whose area the centerline passes through, sorted. */
   areas: RunwayId[];
 }
@@ -265,6 +270,11 @@ export function towerSetup(index: AirportIndex, areas: ReadonlyMap<EdgeId, Runwa
     const exits = arrivals
       ? index.airport.runwayExits.filter((x) => x.runwayEnd === use.end && (use.arrivalExits === undefined || use.arrivalExits.includes(x.id)))
       : [];
+    const exitOrder = (use.exitOrder ?? []).map((xid) => {
+      const x = exits.find((e) => e.id === xid);
+      if (!x) throw new Error(`configuration ${id}: runway ${use.end}'s exitOrder lists ${xid}, which isn't an exit tower uses there (${exits.map((e) => e.id).join(', ') || 'none'})`);
+      return x;
+    });
     const runwaysIn = new Set<RunwayId>(edges.flatMap((e) => areas.get(e) ?? []));
     ends.set(use.end, {
       end: use.end,
@@ -277,6 +287,7 @@ export function towerSetup(index: AirportIndex, areas: ReadonlyMap<EdgeId, Runwa
       nodeAt: track.nodeAt,
       thresholdM: ref.end.displacedThresholdM ?? 0,
       exits,
+      exitOrder,
       areas: [...runwaysIn].sort(),
     });
   }
@@ -480,7 +491,9 @@ function decideLanding(sim: Sim, arrival: TowerArrival): void {
   const preferred = listed
     .map((name) => clear.filter((p) => p.exit.taxiway === name).sort((a, b) => a.planned.nodeAt - b.planned.nodeAt)[0])
     .find((p) => p !== undefined);
-  const pick = preferred ?? options[Math.floor(draw * options.length)];
+  // Failing that, the configuration's default order (3A.13), the same way.
+  const byDefault = end.exitOrder.map((x) => clear.find((p) => p.exit.id === x.id)).find((p) => p !== undefined);
+  const pick = preferred ?? byDefault ?? options[Math.floor(draw * options.length)];
   if (!pick) throw new Error('exit pick out of range');
   const i = end.nodes.indexOf(pick.exit.node);
   ac.track = buildTrack(sim.index, [...end.nodes.slice(0, i + 1), ...pick.nodes.slice(1)], [...end.edges.slice(0, i), ...pick.edges]);

@@ -91,6 +91,9 @@ export type IssueCode =
   | 'configuration-exits-without-arrivals'
   | 'configuration-priority-without-both-roles'
   | 'configuration-exit-wrong-end'
+  | 'configuration-exit-order-without-arrivals'
+  | 'configuration-exit-order-unused'
+  | 'configuration-exit-order-repeated'
   | 'configuration-arrival-end-without-exits'
   | 'configuration-departure-end-without-line'
   | 'configuration-incomplete'
@@ -871,6 +874,20 @@ class Validator {
               this.error('configuration-exit-wrong-end', `${uOwner}: arrival exit "${id}" serves runway ${x.runwayEnd}, not ${use.end}`, [c.id, id]);
             }
           }
+        }
+        if (use.exitOrder !== undefined) {
+          if (!arrivals) {
+            this.error('configuration-exit-order-without-arrivals', `${uOwner} gives an exitOrder but doesn't take arrivals`, [c.id]);
+          }
+          const used = use.arrivalExits ?? this.a.runwayExits.filter((x) => x.runwayEnd === use.end).map((x) => x.id);
+          use.exitOrder.forEach((id, i) => {
+            if (!this.ref(exits.has(id), uOwner, 'runway exit', id, c.id)) return;
+            if (use.exitOrder?.indexOf(id) !== i) {
+              this.error('configuration-exit-order-repeated', `${uOwner}: exitOrder lists "${id}" twice`, [c.id, id]);
+            } else if (arrivals && !used.includes(id)) {
+              this.error('configuration-exit-order-unused', `${uOwner}: exitOrder lists "${id}", which isn't one of the exits tower uses on ${use.end} (${used.join(', ') || 'none'})`, [c.id, id]);
+            }
+          });
         }
         if (arrivals && end) {
           const available = use.arrivalExits ?? this.a.runwayExits.filter((x) => x.runwayEnd === use.end).map((x) => x.id);

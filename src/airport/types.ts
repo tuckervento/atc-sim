@@ -408,6 +408,12 @@ export interface RunwayUse {
    * `arrivals` role. Omitted = every exit of the end.
    */
   arrivalExits?: RunwayExitId[];
+  /**
+   * Tower's default exit order (3A.13): it sends an arrival to the first of these it can stop for
+   * whose way out is clear, as with the player's list (P.19), which still wins. None clear, or
+   * omitted: a random pick, as before. Ids of exits tower uses on this end; only with `arrivals`.
+   */
+  exitOrder?: RunwayExitId[];
 }
 
 /** A tower position. Runways name the position that owns them. */

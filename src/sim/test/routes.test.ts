@@ -62,7 +62,7 @@ describe('KJFK departure routes, keeping the flows', () => {
 function arrivalStart(exit: RunwayExit, type: 'B77W' | 'A320'): RouteStart | null {
   const [config] = kjfkOverrides.configurations.add;
   if (!config) throw new Error('KJFK has no configuration');
-  const runways = config.runways.map((r) => (r.end === exit.runwayEnd ? { ...r, arrivalExits: [exit.id] } : r));
+  const runways = config.runways.map((r) => (r.end === exit.runwayEnd ? { ...r, arrivalExits: [exit.id], exitOrder: undefined } : r));
   const sim = createSim(indexAirport(loadAirport(kjfkBase, { ...kjfkOverrides, configurations: { add: [{ ...config, runways }] } })), { seed: 1 });
   try {
     addAircraft(sim, { callsign: 'ARR1', type, at: { kind: 'final', runwayEnd: exit.runwayEnd, distanceM: 3000 } });

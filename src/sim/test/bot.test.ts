@@ -53,7 +53,7 @@ function only31RExit(exit: string): AirportIndex {
   const [config] = kjfkOverrides.configurations.add;
   const [l, r] = config?.runways ?? [];
   if (!config || !l || !r) throw new Error('the 31s have two runways');
-  return indexAirport(loadAirport(kjfkBase, { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: [exit] }] }] } }));
+  return indexAirport(loadAirport(kjfkBase, { ...kjfkOverrides, configurations: { add: [{ ...config, runways: [l, { ...r, arrivalExits: [exit], exitOrder: undefined }] }] } }));
 }
 
 describe('the bot at KJFK, one flight at a time', () => {

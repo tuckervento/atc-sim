@@ -151,6 +151,19 @@ describe('checks (one change to TEST each)', () => {
     expect(codes(unknown.errors)).toEqual(['unknown-reference']);
   });
 
+  it("rejects an exit order on an end not landing arrivals, naming an exit tower doesn't use there, or naming one twice; accepts one that's right (3A.13)", () => {
+    const west = (r27: object, peak: object = {}) => check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', ...r27 }, { end: '36', roles: ['arrivals'], arrivalExits: ['x36F'] }], ...peak }] } });
+    const both = { roles: ['arrivals', 'departures'], arrivalExits: ['x27C', 'x27DN', 'x27DS'] };
+    // Its peak traffic follows the runways (3A.3): 27 no longer lands.
+    const departing = { peakTraffic: { arrivalsPerHour: { '36': 8 }, departuresPerHour: 24 } };
+    expect(codes(west({ roles: ['departures'], exitOrder: ['x27C'] }, departing).errors)).toEqual(['configuration-exit-order-without-arrivals']);
+    // x27J is 27's, but not one of the exits tower uses there; x36F is 36's.
+    expect(codes(west({ ...both, exitOrder: ['x27C', 'x27J', 'x36F'] }).errors)).toEqual(['configuration-exit-order-unused', 'configuration-exit-order-unused']);
+    expect(codes(west({ ...both, exitOrder: ['x27C', 'xNONE'] }).errors)).toEqual(['unknown-reference']);
+    expect(codes(west({ ...both, exitOrder: ['x27C', 'x27DN', 'x27C'] }).errors)).toEqual(['configuration-exit-order-repeated']);
+    expect(codes(west({ ...both, exitOrder: ['x27DN', 'x27C'] }).errors)).toEqual([]);
+  });
+
   it('rejects arrival priority on a runway without both roles, and accepts it with both (1.14a)', () => {
     const one = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'] }, { end: '36', roles: ['arrivals'], arrivalPriority: true }] }] } });
     expect(codes(one.errors)).toEqual(['configuration-priority-without-both-roles']);

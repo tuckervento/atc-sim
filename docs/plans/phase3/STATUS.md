@@ -1,31 +1,93 @@
 # STATUS
 
-_Last updated: 2026-12-09 (3A.12 done, Q's play check pending; next: Q orders 3A.13, 3A.14, 3D.4, 3B.2)_
+_Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A.14, 3D.4, 3B.2)_
 
 ## Snapshot
 
-14 of 32 tasks done: 3A.1–3A.12, 3B.1 and 3D.1.
+15 of 32 tasks done: 3A.1–3A.13, 3B.1 and 3D.1.
 
-**3A.12:** a miss while drawing a route no longer throws the route away.
-- **The cause** (`investigations/click-route-ramps.md`): a click with no taxiway node within 12
-  px deselected, and deselecting drops the route.
-  - Gates, ramps and mid-taxiway points never snap. At KJFK, 33 of T8's 39 gates are more than
-    91 m from a snappable node.
-  - The highlighted gates of a selected arrival sit inside the ramp.
-- **Q picked F1 only.** While a route is drawn, a miss (Option-click too) keeps it and the log
-  says "no taxiway there (Esc drops the route)". With no route, a miss deselects as before.
-- **Q's play check is pending** (Q away 8 h). The browser check passed (headless Chrome, real clicks).
+**3A.13:** tower now sends 31R arrivals off on the terminal side.
+- **The configuration gives a default exit order** (new `RunwayUse.exitOrder`).
+  - Tower takes the first exit in the order that it can stop for and whose way out is clear,
+    the same way it handles the player's list. The player's list (`tower exits …`) still wins.
+  - If no exit in the order is clear, tower falls back to the old random pick. The rng draw is
+    unchanged.
+- **KJFK 31s (my proposal, for Q to adjust):**
+  - 31R: south exits U1790 first, then U2212, V and the rest; the north exits come last.
+  - 31L: MD, MC, PA, then PC to PF.
+- **Exit tally** (10 seeds × 120 min, bot): north-side 31R exits went from 156 of 360 to 0 of
+  359; 354 took U1790.
+- **The soak shows no 31R crossings any more.** Arrivals no longer cross back over 31R.
+  - Takeoffs went 828 → 846. The bot moved departures from 31L to 31R.
+  - Zaps went 15 → 13.
+- **The Phase 1 manual test now lists W first** (`tower exits 31R W`), so its arrival still
+  crosses 31R (Q's pick).
+- **Q's play check is pending**, as is Q's say on the order.
 
 **Checks:**
-- typecheck exit 0; `npm test` 1090 of 1090.
-- No sim change, so the soak and hashes aren't needed.
+- typecheck exit 0; `npm test` 1093 of 1093; KJFK validates (0 errors).
+- **Soak 10 of 10.**
 
-3A.11 committed (12f1a10). 3A.12 not committed. Next: Q orders 3A.13 (31R default exits), 3A.14
-(4L/4R), 3D.4 (open routes) and 3B.2.
+3A.12 committed (f35e9e9). 3A.13 not committed. Next: Q orders 3A.14 (4L/4R), 3D.4 (open
+routes) and 3B.2.
 
 ## Completed
 
-- [x] 3A.12 — Click-routing to ramps — done 2026-12-09 (me, inline on main; not committed). Q's
+- [x] 3A.13 — Default exit preferences for 31R — done 2026-12-09 (me, inline on main; not
+  committed). Q's verdict in play **pending**. Decisions in Deviations "3A.13". Verified:
+  - **Before:** the soak sweep at f35e9e9 (load 0.75, seeds 1–10): 10 of 10 ran 180 min with
+    no failure, 15 zaps. Exit tally (scratch, soak traffic plus the bot, no harness, 10 seeds ×
+    120 min): 31R 360 landings, 156 north (D2, U1787, W, C5, C3); 31L MC 68, MD 74, PA 73.
+  - **Data:** `RunwayUse.exitOrder` (`types.ts`; read by `load.ts`).
+    - `validate.ts` raises three errors: an order with no arrivals role, an exit tower doesn't
+      use on that end, an exit listed twice. Test: `validate.test.ts` +1, red then green. The
+      first red was the peak-traffic check, not mine, so I fixed the test case; the second red
+      was the intended one.
+    - KJFK 31s: 31R `U1790, U2212, V, WW, U2311, D1, U3, U2, U1787, D2, W, C5, C3`; 31L `MD,
+      MC, PA, PC, PD, PE, PF`.
+  - **Tower** (`tower.ts`):
+    - `RunwayEndSetup.exitOrder` is resolved in `towerSetup`. An id that isn't one of the end's
+      exits throws.
+    - `decideLanding` picks the player's list, else the order's first usable, clear exit, else
+      the old draw. The draw is still made every time.
+    - Tests (`tower.test.ts` +2):
+      - "with no list, takes the configuration's exit order…": red (seed 1 took `x31R-D1`), then
+        green.
+      - "skips the order's first exit when its way out is occupied…": DAL9 parked on W south
+        sends seeds 1–3 to `x31R-U2212`. It was green when written, since the fallthrough was
+        already in place; without the blocker the same seeds take U1790.
+  - **Tests changed:**
+    - Six sites restrict 31R or 31L to one exit. Each now also drops `exitOrder`:
+      - `tower.test.ts`: three sites;
+      - `crossers.test.ts`, `test/bot.test.ts`, `test/routes.test.ts`: one each.
+    - The braking-pool test ("…drawn only from exits reached braking between 1.2 and 3.5…") now
+      runs with the order removed. The draw is the fallback now. Its assertion is unchanged.
+    - The Phase 1 manual test (`manual-test.test.ts` and `docs/phase1-manual-test.md`) failed:
+      JBU7953 had left 31R north at the unnamed U1787 and crossed back at W.
+      - Per Q, step 1 now types `tower exits 31R W`. JBU7953 leaves at W itself, 140 m on, and
+        its line reads `clear of 31R at W`.
+      - JBU7953's five steps are 15 s later (gate at 12:29), and the doc is re-timed from the
+        scripted run. WJA3571's steps are unchanged.
+  - **Checks:** typecheck exit 0; **`npm test` 1093 of 1093** (123 files); `npm run
+    validate-airport -- KJFK` 0 errors (3 old hold-short warnings).
+  - **Soak:**
+    - **`npm run test:soak` 10 of 10.**
+    - **Sweep after** (same arguments): 10 of 10, 180 min, no failure. Zaps 15 → 13 (a
+      different set: unmoved and gridlock, the same kinds as before; not read one by one).
+    - Go-arounds 0 → 0. Landed 886 → 884.
+    - Takeoffs 828 → 846 (steady 28.6 → 29.3/h): 31L 524 → 435, 31R 304 → 411.
+    - 31R crossings: some (longest wait 337 s) → none. Longest 4L crossing wait: 549 → 184 s.
+    - The bot: re-routes 647 → 517, opposing holds 111 → 88.
+    - **Why the split moved:** the bot sends a departure to whichever end scores quicker, and
+      skips 31R while a 31R crossing is held (`bot.ts` `departureChoices`). With no arrivals
+      crossing 31R, 31R isn't skipped and drains faster. The mechanism is read from the code;
+      its size isn't measured.
+    - **Exit tally after:** 31R 359 landings, 0 north (U1790 354, U2212 5). 31L: MD 200, MC 6,
+      PA 3, PC–PF 6 (the slow ones, when the first three were blocked).
+  - **Not done:** the optional browser look (skipped; the tally and soak cover it) and Q's play
+    check. Both carried.
+
+- [x] 3A.12 — Click-routing to ramps — done 2026-12-09 (me, inline on main; committed f35e9e9). Q's
   verdict in play **pending** (Q away). Decisions in Deviations "3A.12". Verified:
   - **Cause first** (PLAN): `investigations/click-route-ramps.md`.
     - `main.ts` `pick`: a plain click with no snappable node within `SNAP_PX / scale` (12 px) ran
@@ -1053,11 +1115,28 @@ _Last updated: 2026-12-09 (3A.12 done, Q's play check pending; next: Q orders 3A
 - **A refactor came first:** `pick`'s decision moved into `map-click.ts`, so it could be tested
   without the DOM. That's a new module, not in PLAN's file list.
 
+### 3A.13 — Default exit order for 31R (2026-12-09)
+
+- **A new field, not a reordered `arrivalExits`.** `arrivalExits` stays a filter, so KLGA and
+  TEST are unchanged: with no order, the draw works as before.
+- **The order works like the player's list:** the first exit tower can stop for (at most 3.5
+  m/s²) whose way out is clear, at any distance. There's no 1.2 m/s² floor; where an exit sits
+  in the order decides instead.
+- **The orders are mine, from the geometry** (side of the runway, angle, braking, time on the
+  runway, where the exit leads). They don't come from JFK's real operations, which I don't
+  know. Q adjusts them in `KJFK.overrides.json`.
+- **North exits are listed last rather than dropped,** so a crowded south side still has an
+  out before the random fallback.
+- **The panel's "Tower exits" line still shows only the player's list;** the default isn't
+  shown.
+- **The manual test lists W** (Q's pick, from: list W / rewrite without the 31R crossing / test
+  without the order). It keeps both of the doc's runway crossings and exercises P.19.
+
 ## Next Up
 
-- **Q orders the next task** from: 3A.13 (31R default exits), 3A.14 (4L/4R configurations; design
-  with Q first), 3D.4 (open routes; design approved) and 3B.2 (tower launches only inside the
-  window).
+- **Q orders the next task** from: 3A.14 (4L/4R configurations; design with Q first), 3D.4 (open
+  routes; design approved) and 3B.2 (tower launches only inside the window).
 - **Carry:**
   - **Q's play check of 3A.12:** a miss while drawing keeps the route and logs why.
-  - The soak's zaps 12 → 15 from 3A.10, still unexplained.
+  - **Q's play check of 3A.13**, and Q's say on 31R's and 31L's exit orders.
+  - The soak's zaps (15 at 3A.10–3A.12, 13 now), still not read one by one.
