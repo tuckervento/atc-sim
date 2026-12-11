@@ -30,14 +30,15 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
   | 0.75, busy's | 840 → 831 | 14 → 24 |
   | load 1, peak's | 1029 → 939 | 62 → 112 |
 
-- **Found by these runs, not this task's:** the collision fix (1a22d03) can cause a standoff at a
-  turn-in (seed 10 of the ground-stop sweep). Q: fix it next.
+- **Found by these runs, not this task's:** the collision fix (1a22d03) could cause a standoff at a
+  turn-in (seed 10 of the ground-stop sweep). Fixed 2026-12-11: Deviations, "The turn-in standoff".
 - **Q's play check is pending,** for both.
 
 **Checks:** typecheck exit 0; `npm test` 1166 of 1166; **soak 10 of 10**; the 0.75 and load-1
 sweeps identical to before either task.
 
-The collision fix committed (1a22d03), and 3B.3's shrink (4c7af76). Next: the standoff (Q).
+**After 3B.5:** the turn-in standoff fixed. Typecheck exit 0; `npm test` 1167 of 1167 (82 s); soak
+seeds 1–3, 3 of 3; load 1 with peak's releases and new times, 10 of 10. Next: Q orders.
 
 ## Completed
 
@@ -1435,6 +1436,18 @@ The collision fix committed (1a22d03), and 3B.3's shrink (4c7af76). Next: the st
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### The turn-in standoff (2026-12-11; after 3B.5, not a PLAN task)
+
+- **The collision fix's doing** (below): it held traffic off only the part of a turn-in ramp had granted
+  so far. One that stopped inside the rest blocked it, and neither moved.
+- **Now all of the turn-in** counts, as a pushback does (`traffic.ts` `turnInBodiesOf`). Test red then
+  green. A scan of 244 passes of T8 32F: standoffs 10 → 0, no contacts. The full story:
+  `investigations/load1-seed5-gate-turn-collision.md`.
+- **Seed 10** (busy with ground stops) now runs 180 min with no gridlock.
+- **Load 1** (`--releases 0.4 --traffic-manager peak`), before → after: takeoffs 939 → 955, zaps 112 →
+  109, no failure. Gridlocks zapped 1 → 3: the two new ones are one head-on, on P at MD (the bot sends
+  a 777 west to Quebec, into one coming off MD to the east). None of the four was ever held for a turn-in.
+
 ### The load-1 collision (2026-12-10; after 3B.4, not a PLAN task)
 
 - **See-and-avoid counts an aircraft taxiing in to its gate as the ground it holds**
@@ -1480,7 +1493,7 @@ The collision fix committed (1a22d03), and 3B.3's shrink (4c7af76). Next: the st
   - 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
 - **For 3B.7:** at load 1, check-in releases take zaps from 29 to 62, and new release times to 112. The
   bot leaves held departures at the front, and the harness's 10 min "unmoved" and "same blocker"
-  bounds zap them and the line behind.
+  bounds zap them and the line behind. Its penalty-box trips also jam head-on on P at MD.
 - **Carry:**
   - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
     say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead

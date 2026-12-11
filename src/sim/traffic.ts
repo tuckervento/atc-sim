@@ -102,10 +102,15 @@
 //   its tow stops: a pilot sees the tug too.
 // - Giving way to a turn-in (load 1 seed 5, 2026-12-10; investigations/
 //   load1-seed5-gate-turn-collision.md): an aircraft ramp is taxiing in to its gate counts, besides
-//   its body, as the ground it holds ahead (reservations.ts, about 40 m of its way). On a tight
+//   its body, as the ground it has still to sweep to where it parks, as a pushback does. On a tight
 //   lead-in its tail swings out sideways: at T8's 32F a B77W's comes out over A, and an A359 passing
 //   at 20 kt planned against where its body was. A pilot sees it turning in, and holds off. Ramp's
 //   own movements skip it, as they skip every body the reservations hold.
+//   - All of it, not only what ramp has granted so far (hard mode, 0.75 seed 10): one that held off
+//     just that stopped inside the rest. Ramp then wouldn't grant the rest, and neither could move.
+//   - One already in that ground when the turn-in starts isn't stopped for it (already overlapping,
+//     above), and drives on out. So what ramp has granted counts by itself too: it keeps that one off
+//     the part the turning aircraft may enter.
 // It plans to stop there at the planned braking rate. A body ahead never moves back (no
 // reversing), except a pushback or a tow, and a turn-in's tail, which the rules above cover, so
 // planning against where it is now is safe. (An aircraft turning elsewhere swings its tail too:
@@ -218,8 +223,9 @@ export function occupancyOf(sim: Sim): Occupancy {
     // On final or after takeoff: no one's traffic (world.ts).
     if (ac.airborne) continue;
     bodies.push(bodyOf(ac));
-    const moving = pushBodyOf(sim, ac) ?? turnInBodyOf(sim, ac);
-    if (moving) bodies.push(moving);
+    const push = pushBodyOf(sim, ac);
+    if (push) bodies.push(push);
+    bodies.push(...turnInBodiesOf(sim, ac));
     const { nodes, edges, nodeAt } = ac.track;
     const spans = bodySpans(ac);
     if (spans.length === 0) {
@@ -306,16 +312,26 @@ function pushBodyOf(sim: Sim, ac: Aircraft): Body | null {
   return { callsign: ac.callsign, shape, box: boxOf(shape) };
 }
 
+/** A taxi-in's stretches (turnInBodiesOf), for the track they were built for. */
+const turnInCache = new WeakMap<Aircraft, { track: Track; stretches: { near: number; far: number; hull: Point[] }[] }>();
+
 /**
- * An aircraft ramp is taxiing in to its gate: the ground it holds ahead (reservations.ts; the
- * header's "Giving way to a turn-in"). Only what it has been granted, so no one holds off ground
- * it's still waiting for, perhaps on them. null for anything else.
+ * An aircraft ramp is taxiing in to its gate (the header's "Giving way to a turn-in"): the ground its
+ * body has still to sweep, all the way to where it parks; and, apart, the ground it holds ahead
+ * (reservations.ts). None for anything else.
  */
-function turnInBodyOf(sim: Sim, ac: Aircraft): Body | null {
-  if (ac.controller !== 'ramp') return null;
-  if (sim.world.ramp.aircraft.find((x) => x.callsign === ac.callsign)?.phase !== 'taxi-in') return null;
-  const shape = heldGround(sim, ac.callsign);
-  return shape && { callsign: ac.callsign, shape, box: boxOf(shape) };
+function turnInBodiesOf(sim: Sim, ac: Aircraft): Body[] {
+  if (ac.controller !== 'ramp') return [];
+  if (sim.world.ramp.aircraft.find((x) => x.callsign === ac.callsign)?.phase !== 'taxi-in') return [];
+  let cached = turnInCache.get(ac);
+  if (!cached || cached.track !== ac.track) {
+    cached = { track: ac.track, stretches: sweptStretches(ac, ac.s, ac.track.lengthM) };
+    turnInCache.set(ac, cached);
+  }
+  const { stretches } = cached;
+  const way = shapeOf(stretches.filter((x) => x.far > ac.s).map((x) => x.hull));
+  const held = heldGround(sim, ac.callsign);
+  return [way, held].flatMap((shape) => (shape && shape.length > 0 ? [{ callsign: ac.callsign, shape, box: boxOf(shape) }] : []));
 }
 
 /** Where an aircraft moving backward stops, on its track: its push's end (ramp.ts) or its tow's (tow.ts). */

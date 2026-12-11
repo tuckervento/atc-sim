@@ -1,6 +1,6 @@
 # Load-1 seed 5's collision: a 777's tail, turning in to its gate (tick 86112, 143.5 min)
 
-**Fixed 2026-12-10 (P1, Q): see "The fix" at the end.**
+**Fixed 2026-12-10 (P1, Q), and the fix corrected 2026-12-11: see the last two sections.**
 
 _2026-12-10. HEAD 26adc89, before the fix. Reproduce there with
 `npm run soak-sweep -- --loads 1 --seeds 5`. It's there before 3B.4 too (d5cc647), identically. The
@@ -94,3 +94,21 @@ P3. **Leave it.** 3B.7 can't pass at load 1.0 with seed 5 as it is.
 - Load 1 then runs 10 of 10 seeds for 180 min. Seed 3's gridlock (AFR5231 and JBU4257, tick 46751)
   went too, and was the same thing: JBU4257 now holds off while AFR5231 turns in and parks.
 - STATUS, Deviations, "The load-1 collision" has the sweeps.
+
+## The standoff the fix caused (2026-12-11)
+
+- **Found** in an opt-in sweep (0.75, `--releases 0.3 --traffic-manager busy --ground-stops on`), seed
+  10, tick 102269. CPA365 (B77W) was turning in to T8 32F (`g1011515879`); CPA6859 (A359), northbound
+  on A, had stopped for it. Each waited for the other.
+- **Why:** the fix counted only the ground ramp had granted **so far**, which is the first risk P1
+  names. An aircraft that held off just that could stop inside the next part; ramp then wouldn't
+  grant that part, since it was occupied.
+- **Not hard mode's doing.** Nothing in it needs a ground stop.
+- **The fix** (`traffic.ts` `turnInBodiesOf`): a turn-in counts as all the ground it has still to
+  sweep to where it parks, as a pushback does. What ramp has granted counts by itself too: one
+  already inside the turn when it starts isn't stopped for it, and drives on out, but not into the
+  part the turning aircraft may enter.
+- **Measured** by a scan of 244 passes of that gate (4 speeds and distances, every 0.8 s): standoffs
+  10 → 0, contacts 0 → 0. A coarser scan is the test (`traffic.test.ts`). Seed 10 now runs 180 min with
+  no gridlock.
+- **Not covered:** P1's other risk stands. Ramp can still grant the turn with a passer too close to stop.
