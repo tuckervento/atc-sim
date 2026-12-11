@@ -35,6 +35,16 @@ describe('the understood record (3A.6): what the game understood the player to s
     expect(session.understood.get('DAL4')).toEqual({ taxi: taxiOf('DAL4 taxi 27 via #7 A A9'), handoff: null, refused: null });
   });
 
+  it('a handoff stands through a re-route to a runway, and is dropped by a taxi elsewhere, as the sim drops it (3B.3)', () => {
+    const session = atC();
+    send(session, 'DAL4 taxi 27 via A, monitor tower');
+    send(session, 'DAL4 taxi 27 via A');
+    expect(session.understood.get('DAL4')?.handoff).toEqual({ mode: 'monitor', facility: 'tower' });
+    send(session, 'DAL4 taxi ramp T2 via A');
+    expect(session.understood.get('DAL4')?.handoff).toBeNull();
+    expect(getAircraft(session.sim, 'DAL4').advisories.handoff).toBeNull();
+  });
+
   it('a correction replaces the parts it gives; the rest stands, and it matches the clearance the pilot flies (no mistakes before 3C)', () => {
     const session = atC();
     send(session, 'DAL4 taxi ramp T2 via A');

@@ -13,11 +13,11 @@
 import { junctionName } from '../airport/graph.ts';
 import type { EdgeId, NodeId, RunwayId } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
-import { correctedEnd, type Command, type Continue, type Correction, type Cross, type HoldShort, type HoldShortTarget, type Instruction, type Taxi } from './commands.ts';
+import { correctedEnd, handoffStands, type Command, type Continue, type Correction, type Cross, type HoldShort, type HoldShortTarget, type Instruction, type Taxi } from './commands.ts';
 import { resolveRoute, type RouteAmbiguous, type RoutePath, type RouteStart, type RouteUnable } from './route.ts';
 import { copyCrossings, holdPointStop, nextStop, nodeAt, stopsAhead } from './stops.ts';
 import { callTow, towOf } from './tow.ts';
-import { requestCrossing, setExitPriorities } from './tower.ts';
+import { recallable, recallDeparture, requestCrossing, setExitPriorities } from './tower.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { emit, type Aircraft, type Clearance, type CrossingClearance, type Sim } from './world.ts';
 
@@ -43,9 +43,23 @@ export function applyCommand(sim: Sim, command: Command): void {
     return;
   }
   if (ac.controller !== 'ground') {
-    // On tower's (or ramp's) frequency: the pilot doesn't hear ground. No reply, no effect.
-    emit(sim, { tick: sim.world.tick, callsign: ac.callsign, type: 'not-on-frequency', controller: ac.controller });
-    return;
+    const taxi = command.type === 'transmission' && recallable(sim, ac) ? command.instructions.find((i) => i.type === 'taxi') : undefined;
+    if (command.type !== 'transmission' || !taxi) {
+      // On tower's (or ramp's) frequency: the pilot doesn't hear ground. No reply, no effect.
+      emit(sim, { tick: sim.world.tick, callsign: ac.callsign, type: 'not-on-frequency', controller: ac.controller });
+      return;
+    }
+    // A taxi takes back a departure waiting for tower at the front of its line (Q, 3B.3): if the
+    // pilot can follow it. If not (31R's front has no way out), it stays tower's, in its place.
+    const reroute = rerouteFromHere(sim, ac, taxi, ac.crossings);
+    if (reroute.kind !== 'ok') {
+      for (const instruction of command.instructions) {
+        if (instruction === taxi) settle(sim, ac, instruction, reroute);
+        else unable(sim, ac, instruction, "still with tower: it can't follow the taxi");
+      }
+      return;
+    }
+    recallDeparture(sim, ac);
   }
   if (command.type === 'tow') {
     // The player calling a tug (3A.8, PRD §8.7), not the pilot: ground's aircraft only.
@@ -295,6 +309,8 @@ function settle(sim: Sim, ac: Aircraft, instruction: Instruction, reroute: Rerou
   }
   const { track, s, clearance, crossings } = reroute.updated;
   Object.assign(ac, { track, s, clearance, crossings });
+  const { handoff } = ac.advisories;
+  if (handoff && clearance && !handoffStands(handoff.facility, clearance.taxi.to)) ac.advisories.handoff = null;
   applied(sim, ac, instruction);
   return true;
 }

@@ -41,7 +41,7 @@ import type { Taxi } from './commands.ts';
 import { bodyAxisOf } from './footprint.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
-import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
+import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, recallable, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
 import { dropTow, towDecide, towMove } from './tow.ts';
 import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, startWarmTurnaround, WARM_FULL_MISSES, warmStartAt, type RampOptions, type WarmStart } from './ramp.ts';
 import { checkRules, initialRulesState } from './rules.ts';
@@ -445,6 +445,8 @@ export interface AircraftView {
   /** Its terminal: a departure's, or the one an arrival is bound for. null: none known. */
   terminal: TerminalId | null;
   controller: Controller;
+  /** Tower's, waiting at the front of its line: a taxi from ground takes it back (tower.ts `recallable`, 3B.3). */
+  recallable: boolean;
   /** On final or after takeoff (world.ts). */
   airborne: boolean;
   /**
@@ -594,6 +596,7 @@ function view(sim: Sim, ac: Aircraft): AircraftView {
     release: ac.release && { ...ac.release },
     terminal: ac.terminal,
     controller: ac.controller,
+    recallable: recallable(sim, ac),
     airborne: ac.airborne,
     final: finalOf(sim, ac),
     status: ac.status,

@@ -223,10 +223,12 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   function pick(callsign: string | null, clicked: { shift: boolean; alt: boolean; world: [number, number]; view: { scale: number } }): void {
     const lead = primary(selection);
     const index = session.sim.index;
+    const leader = lead === null ? null : getAircraft(session.sim, lead);
     const action = mapClick({
       selection,
       drawing: draft !== null,
-      primaryOnGround: lead !== null && getAircraft(session.sim, lead).controller === 'ground',
+      // Or tower's at the front of its line, which a taxi takes back (3B.3).
+      primaryOnGround: leader !== null && (leader.controller === 'ground' || leader.recallable),
       callsign,
       shift: clicked.shift,
       alt: clicked.alt,

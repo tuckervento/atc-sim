@@ -18,13 +18,16 @@ import { radioNames, type RadioNames } from './names.ts';
  * What the live context reads of an aircraft: an `AircraftView` fits, and so does a situation
  * written by hand (tools/voice-regression), whose clearance has no path.
  */
-export type ContextAircraft = Pick<AircraftView, 'callsign' | 'type' | 'role' | 'controller' | 'status' | 'location' | 'crossings' | 'holdPosition'> & {
+export type ContextAircraft = Pick<AircraftView, 'callsign' | 'type' | 'role' | 'controller' | 'recallable' | 'status' | 'location' | 'crossings' | 'holdPosition'> & {
   clearance: { taxi: Taxi } | null;
 };
 
-/** The aircraft the player can talk to: those on ground's frequency. */
-export function onFrequency(aircraft: readonly Pick<AircraftView, 'callsign' | 'controller'>[]): Set<string> {
-  return new Set(aircraft.filter((a) => a.controller === 'ground').map((a) => a.callsign));
+/** Whether the player can talk to it: on ground's frequency, or tower's at the front of its line, which a taxi takes back (3B.3). */
+const reachable = (a: Pick<AircraftView, 'controller' | 'recallable'>): boolean => a.controller === 'ground' || a.recallable;
+
+/** The aircraft the player can talk to (`reachable`). */
+export function onFrequency(aircraft: readonly Pick<AircraftView, 'callsign' | 'controller' | 'recallable'>[]): Set<string> {
+  return new Set(aircraft.filter(reachable).map((a) => a.callsign));
 }
 
 const STATUS: Readonly<Record<AircraftStatus, string>> = {
@@ -92,6 +95,7 @@ function flightLine(view: ContextAircraft, edges: ReadonlyMap<string, Edge>, nam
     parts.push(`Cleared to cross ${c.runways.map((r) => `runway ${names.runway(r)}`).join(' and ')}${c.at === null ? '' : ` at ${c.at}`}.`);
   }
   if (view.holdPosition) parts.push('Told to hold position.');
+  if (view.recallable) parts.push('With tower, waiting to line up: only a taxi clearance takes it back.');
   if (lastLine !== undefined) parts.push(`Last pilot transmission: "${lastLine}"`);
   return `- ${parts.join(' ')}`;
 }
@@ -107,7 +111,7 @@ export function liveContext(aircraft: readonly ContextAircraft[], airport: Airpo
   const config = airport.configurations.find((c) => c.id === configId);
   if (config === undefined) throw new Error(`no runway configuration at ${airport.id}`);
   const flights = aircraft
-    .filter((a) => a.controller === 'ground')
+    .filter(reachable)
     .sort((a, b) => (a.callsign < b.callsign ? -1 : a.callsign > b.callsign ? 1 : 0))
     .map((a) => flightLine(a, edges, names, lastLines.get(a.callsign)));
   return [`Runway configuration: ${config.name}.`, '', 'Flights on frequency:', ...(flights.length > 0 ? flights : ['(none)'])].join('\n');

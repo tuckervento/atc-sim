@@ -69,6 +69,8 @@ export interface BotStats {
   reroutes: number;
   /** Arrivals sent to a holding area for want of a gate. */
   holdingUses: number;
+  /** Departures parked at a holding area until they can take off (3B.3). */
+  parks: number;
 }
 
 export interface Bot {
@@ -91,6 +93,8 @@ export const TAXI_MPS = 8;
  * bot doesn't hand off early.
  */
 export const HANDOFF_LEAD_S = 60;
+/** A departure that would wait longer than this at the front, seconds, is parked out of the way instead (3B.3). */
+export const PARK_OVER_S = 300;
 /** Seconds between takeoffs at the peak (1.14a: 31 and 22 an hour beside 15 and 25 arrivals). */
 export const HEADWAY_S: Readonly<Record<string, number>> = { '31L': 116, '31R': 164 };
 export const MAX_31R_UNACCEPTED = 5;
@@ -119,7 +123,7 @@ interface Request {
 
 export function createBot(sim: Sim, options: BotOptions): Bot {
   const index = sim.index;
-  const stats: BotStats = { clearances: 0, opposingHolds: 0, maxOpposingWaitS: 0, crossingRequests: {}, maxCrossingWaitS: {}, cancelledCrossings: 0, reroutes: 0, holdingUses: 0 };
+  const stats: BotStats = { clearances: 0, opposingHolds: 0, maxOpposingWaitS: 0, crossingRequests: {}, maxCrossingWaitS: {}, cancelledCrossings: 0, reroutes: 0, holdingUses: 0, parks: 0 };
   const said: string[] = [];
   /** Waiting for a clearance, oldest first. */
   const waiting = new Map<string, Waiting>();
@@ -138,6 +142,8 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
   const stopped = new Set<string>();
   /** Arrivals sent to a holding area for want of a gate, until they're sent on to one. */
   const holdingTo = new Map<string, HoldingAreaId>();
+  /** Departures sent to a holding area until they can take off (3B.3), until they're sent on to a runway. */
+  const parkedAt = new Map<string, HoldingAreaId>();
 
   const aircraft = (callsign: string): Aircraft | undefined => sim.world.aircraft.find((a) => a.callsign === callsign);
 
@@ -330,11 +336,15 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     if (choices.length === 0 && waiting.get(ac.callsign)?.heldSince === null && [...sim.tower.ends.values()].every((s) => !s.departures || findRoute(index, routeStart(ac), { kind: 'runway', end: s.end }, options.flows) === null)) {
       throw new Error(`bot: no route for departure ${ac.callsign} from ${routeStart(ac).node}`);
     }
+    const nearest = choices[0];
+    if (nearest && !parkedAt.has(ac.callsign) && park(ac, sim.world.tick + taxiTicks(nearest.route.lengthM), uses)) return true;
     const pick = choices.find((c) => !opposed(index, c.route.path, uses));
     if (!pick) return false;
     // A release window that opens after it would reach the runway: no handoff yet (3B.2).
-    const reachTick = sim.world.tick + (pick.route.lengthM / TAXI_MPS) * 10;
-    const later = ac.release !== null && releaseWindow(ac.release).opensTick - HANDOFF_LEAD_S * 10 > reachTick;
+    const reachTick = sim.world.tick + taxiTicks(pick.route.lengthM);
+    const go = goTick(ac);
+    const later = go !== null && go - HANDOFF_LEAD_S * 10 > reachTick;
+    parkedAt.delete(ac.callsign);
     say(`${ac.callsign} taxi ${pick.end} via ${pick.route.via}${later ? '' : ', monitor tower'}`);
     departures.set(ac.callsign, { end: pick.end, accepted: false, handoffDue: later });
     return true;
@@ -346,9 +356,72 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       if (!d.handoffDue) continue;
       const ac = aircraft(callsign);
       if (!ac) continue;
-      if (ac.release !== null && sim.world.tick < releaseWindow(ac.release).opensTick - HANDOFF_LEAD_S * 10) continue;
+      const go = goTick(ac);
+      if (go !== null && sim.world.tick < go - HANDOFF_LEAD_S * 10) continue;
       say(`${callsign} monitor tower`);
       d.handoffDue = false;
+    }
+  }
+
+  // ---- Parking a departure that can't go yet (3B.3) ----
+
+  const taxiTicks = (lengthM: number): number => (lengthM / TAXI_MPS) * 10;
+
+  /** The first tick it may take off: its release window's opening. null: any time. */
+  function goTick(ac: Aircraft): number | null {
+    return ac.release === null ? null : releaseWindow(ac.release).opensTick;
+  }
+
+  /**
+   * Sends a departure that would reach its runway at `reachTick` with more than PARK_OVER_S to
+   * wait to the nearest free holding area instead: one with a way back to every departing end (not
+   * KJFK's Zulu pad), from which it can be back in time. False: nothing to wait for, or nowhere.
+   */
+  function park(ac: Aircraft, reachTick: number, uses: Uses): boolean {
+    const go = goTick(ac);
+    if (go === null || go - reachTick <= PARK_OVER_S * 10) return false;
+    const ends = [...sim.tower.ends.values()].filter((e) => e.departures).map((e) => e.end);
+    const choices: { route: FoundRoute; goal: RouteGoal; area: HoldingArea }[] = [];
+    for (const area of index.airport.holdingAreas) {
+      if (!holdingFree(area, ac.callsign)) continue;
+      const goal: RouteGoal = { kind: 'holding', area: area.id };
+      const route = findRoute(index, routeStart(ac), goal, options.flows);
+      const [node, arrivedVia] = [route?.path.nodes.at(-1), route?.path.edges.at(-1)];
+      if (!route || node === undefined || arrivedVia === undefined) continue;
+      const back = ends.map((end) => findRoute(index, { node, arrivedVia, terminal: ac.terminal }, { kind: 'runway', end }, options.flows));
+      if (back.some((r) => r === null)) continue;
+      // In time by the nearest end's way back: it takes whichever suits (departureChoices).
+      const nearest = Math.min(...back.map((r) => r?.lengthM ?? Infinity));
+      if (sim.world.tick + taxiTicks(route.lengthM + nearest) + HANDOFF_LEAD_S * 10 <= go) choices.push({ route, goal, area });
+    }
+    const pick = choices.sort((a, b) => a.route.lengthM - b.route.lengthM).find((c) => !opposed(index, c.route.path, uses));
+    if (!pick) return false;
+    say(`${ac.callsign} taxi ${goalText(index, pick.goal)} via ${pick.route.via}`);
+    parkedAt.set(ac.callsign, pick.area.id);
+    departures.delete(ac.callsign);
+    stats.parks += 1;
+    return true;
+  }
+
+  /** Every GATE_RECHECK_S: departures already cleared that now have long to wait (retimed) are parked; parked ones due back are cleared to a runway. */
+  function recheckParking(): void {
+    if (sim.world.tick % (GATE_RECHECK_S * 10) !== 0) return;
+    for (const [callsign, d] of [...departures]) {
+      const ac = aircraft(callsign);
+      if (!ac || d.accepted || ac.controller !== 'ground') continue;
+      // Not one at, or cleared over, a runway crossing, nor too near its line's front to turn off.
+      if (requests.has(callsign) || holdingAt.has(callsign) || stopped.has(callsign) || ac.crossings.length > 0) continue;
+      const leftM = ac.track.lengthM - ac.s;
+      if (leftM >= REROUTE_MIN_M) park(ac, sim.world.tick + taxiTicks(leftM), usesBy(sim, callsign, options.flows));
+    }
+    for (const callsign of [...parkedAt.keys()]) {
+      const ac = aircraft(callsign);
+      if (!ac || ac.status !== 'arrived' || waiting.has(callsign)) continue;
+      const go = goTick(ac);
+      const [first] = departureChoices(ac);
+      if (first && (go === null || sim.world.tick + taxiTicks(first.route.lengthM) + 2 * HANDOFF_LEAD_S * 10 >= go)) {
+        waiting.set(callsign, { callsign, role: 'departure', since: sim.world.tick, heldSince: null });
+      }
     }
   }
 
@@ -404,7 +477,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
 
   /** No other aircraft is on one of the area's spots or sent there by the bot. */
   function holdingFree(area: HoldingArea, self: string): boolean {
-    if ([...holdingTo].some(([cs, id]) => cs !== self && id === area.id)) return false;
+    if ([...holdingTo, ...parkedAt].some(([cs, id]) => cs !== self && id === area.id)) return false;
     return !area.spots.some((spot) => {
       const node = index.nodes.get(spot);
       if (!node) throw new Error(`no node ${spot}`);
@@ -434,7 +507,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     stats,
     said,
     forget(callsign) {
-      for (const m of [waiting, departures, arrivalsTo, requests, holdingAt, holdingTo]) m.delete(callsign);
+      for (const m of [waiting, departures, arrivalsTo, requests, holdingAt, holdingTo, parkedAt]) m.delete(callsign);
       stopped.delete(callsign);
     },
     step(events) {
@@ -442,6 +515,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       sweepHolds();
       rerouteArrivals();
       recheckHolding();
+      recheckParking();
       clearWaiting();
       handOffDue();
     },

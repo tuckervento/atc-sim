@@ -35,11 +35,15 @@ export const PLAYER_WAIT_S = 30;
 /** The ramp phases of a departure that has left its gate (or is asking to). */
 const OUT: ReadonlySet<RampAircraft['phase']> = new Set(['ready', 'pushback', 'pushed', 'taxi-out']);
 
-/** Departures out of their gates (or asking to push) and not yet airborne, in the sim's order. */
+/** Where a departure is parked out of the way, waiting (PRD §4.4): at the end of a taxi there, it isn't part of the backup. */
+const PARKED: ReadonlySet<string> = new Set(['pad', 'penalty-box', 'hardstand']);
+
+/** Departures out of their gates (or asking to push) and not yet airborne, in the sim's order. One parked on a pad isn't out (3B.3). */
 export function departureDemand(sim: Sim): Aircraft[] {
   const phases = new Map(sim.world.ramp.aircraft.map((r) => [r.callsign, r.phase]));
   return sim.world.aircraft.filter((a) => {
     if (a.role !== 'departure' || a.airborne) return false;
+    if (a.status === 'arrived' && PARKED.has(a.clearance?.path.destination.kind ?? '')) return false;
     const phase = phases.get(a.callsign);
     return phase === undefined || OUT.has(phase);
   });

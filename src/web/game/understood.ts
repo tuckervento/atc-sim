@@ -12,7 +12,7 @@
 // refused taxi is kept aside for one transmission, as apply.ts keeps `refusedTaxi`, so a
 // correction right after it corrects that taxi (P.20).
 
-import { correctedEnd, type Command, type Correction, type Handoff, type Taxi } from '../../sim/commands.ts';
+import { correctedEnd, handoffStands, type Command, type Correction, type Handoff, type Taxi } from '../../sim/commands.ts';
 import type { SimEvent } from '../../sim/sim.ts';
 
 export interface Understood {
@@ -49,13 +49,13 @@ export function understand(prev: Understood | undefined, command: Command, event
     const taken = outcomes[i]?.type === 'command-applied';
     switch (instruction.type) {
       case 'taxi':
-        rec = taken ? { ...rec, taxi: structuredClone(instruction), refused: null } : { ...rec, refused: structuredClone(instruction) };
+        rec = taken ? retaxied(rec, structuredClone(instruction)) : { ...rec, refused: structuredClone(instruction) };
         return;
       case 'correction': {
         const base = rec.refused ?? rec.taxi;
         if (!changesRoute(instruction) || base === null) return;
         const corrected = corrects(base, instruction);
-        if (taken) rec = { ...rec, taxi: corrected, refused: null };
+        if (taken) rec = retaxied(rec, corrected);
         else if (rec.refused !== null) rec = { ...rec, refused: corrected };
         return;
       }
@@ -73,6 +73,12 @@ export function understand(prev: Understood | undefined, command: Command, event
   const onlySayAgain = command.instructions.every((i) => i.type === 'say-again');
   if (rec.refused === kept && !onlySayAgain) rec = { ...rec, refused: null };
   return rec;
+}
+
+/** The record with `taxi` taken: a handoff that isn't for where it now goes is dropped, as the sim drops it (3B.3). */
+function retaxied(rec: Understood, taxi: Taxi): Understood {
+  const handoff = rec.handoff && handoffStands(rec.handoff.facility, taxi.to) ? rec.handoff : null;
+  return { ...rec, taxi, handoff, refused: null };
 }
 
 function changesRoute(c: Correction): boolean {

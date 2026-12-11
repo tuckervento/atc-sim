@@ -47,6 +47,21 @@ describe('liveContext', () => {
     expect(liveContext(views.filter((v) => v.controller !== 'ground'), airport)).toMatch(/Flights on frequency:\n\(none\)$/);
   });
 
+  it("lists a departure waiting for tower at the front of its line, which a taxi takes back, and not one lining up (3B.3)", () => {
+    const sim = createSim(indexAirport(airport), { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    transmit(sim, 'DAL4 taxi 27 via A, monitor tower');
+    const dal4 = () => listAircraft(sim).find((v) => v.callsign === 'DAL4');
+    for (let t = 0; t < 2000 && dal4()?.controller !== 'tower'; t++) step(sim, 1);
+    expect(dal4()).toMatchObject({ controller: 'tower', recallable: true });
+    expect([...onFrequency(listAircraft(sim))]).toEqual(['DAL4']);
+    expect(liveContext(listAircraft(sim), airport)).toContain('With tower, waiting to line up: only a taxi clearance takes it back.');
+    for (let t = 0; t < 2000 && dal4()?.status !== 'lining-up'; t++) step(sim, 1);
+    expect(dal4()).toMatchObject({ status: 'lining-up', recallable: false });
+    expect([...onFrequency(listAircraft(sim))]).toEqual([]);
+    expect(liveContext(listAircraft(sim), airport)).toMatch(/Flights on frequency:\n\(none\)$/);
+  });
+
   it('says turns, hold-shorts and named or unnamed destinations in words', () => {
     const [dal4] = listAircraft(scene()).filter((v) => v.callsign === 'DAL4');
     if (dal4?.clearance == null) throw new Error('DAL4 has no clearance');

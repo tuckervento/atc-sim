@@ -70,22 +70,65 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(sim.world.rules.gridlocks).toEqual([]);
   });
 
-  it('a T4 departure with a release whose window opens later: taxied with no handoff, handed to tower a minute before the window, off inside it (3B.2)', () => {
-    const sim = createSim(KJFK, { seed: 1 });
-    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
-    // Release 30 min in: the window opens at 25 min (tick 15000).
+  it('a T4 departure with a release whose window opens a little after it would get there: taxied with no handoff, handed to tower a minute before the window, off inside it (3B.2)', () => {
+    /** A T4 departure, DAL1, at its gate. */
+    const atGate = () => {
+      const sim = createSim(KJFK, { seed: 1 });
+      addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
+      return sim;
+    };
+    // When it reaches its line with nothing to wait for: its window opens 90 s after that, too
+    // soon to park for (PARK_OVER_S).
+    const free = atGate();
+    const reached = play(free, createBot(free, { flows: RULES }), (e) => e.type === 'arrived', 15).find((e) => e.type === 'arrived')?.tick ?? -1;
+    const opens = reached + 900;
+    const sim = atGate();
     const ac = sim.world.aircraft.find((a) => a.callsign === 'DAL1');
     if (!ac) throw new Error('no DAL1');
-    ac.release = { tick: 18000 };
+    ac.release = { tick: opens + 3000 };
     const bot = createBot(sim, { flows: RULES });
     const events = play(sim, bot, (e) => e.type === 'took-off', 40);
     console.info('T4 departure with a release:', bot.said.join(' | '));
     expect(bot.said[0]).toMatch(/^DAL1 taxi 31[LR] via [^,]+$/);
     const handoff = events.find((e) => e.type === 'command-applied' && e.callsign === 'DAL1' && e.instruction.type === 'handoff');
-    expect(handoff?.tick).toBeGreaterThanOrEqual(15000 - 600);
+    expect(handoff?.tick).toBeGreaterThanOrEqual(opens - 600);
     const off = events.find((e) => e.type === 'took-off');
-    expect(off?.tick).toBeGreaterThanOrEqual(15000);
-    expect(off?.tick).toBeLessThanOrEqual(21000);
+    expect(off?.tick).toBeGreaterThanOrEqual(opens);
+    expect(off?.tick).toBeLessThanOrEqual(opens + 6000);
+    expect(sim.world.rules.missedReleases).toEqual([]);
+  });
+
+  it('a T4 departure whose window is far off: parked out of the way, brought back in time, off inside it (3B.3)', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
+    const ac = sim.world.aircraft.find((a) => a.callsign === 'DAL1');
+    if (!ac) throw new Error('no DAL1');
+    // Release 45 min in: the window opens at 40 min (tick 24000).
+    ac.release = { tick: 27000 };
+    const bot = createBot(sim, { flows: RULES });
+    const events = play(sim, bot, (e) => e.type === 'took-off', 60);
+    console.info('T4 departure parked for its release:', bot.said.join(' | '));
+    expect(bot.said[0]).toMatch(/^DAL1 taxi (pad|penalty) \w+ via /);
+    expect(bot.stats.parks).toBe(1);
+    expect(events.filter((e) => e.type === 'arrived').map((e) => e.type === 'arrived' && e.destination.kind)).toEqual([expect.stringMatching(/^(pad|penalty-box)$/), 'runway']);
+    const off = events.find((e) => e.type === 'took-off');
+    expect(off?.tick).toBeGreaterThanOrEqual(24000);
+    expect(off?.tick).toBeLessThanOrEqual(30000);
+    expect(sim.world.rules.missedReleases).toEqual([]);
+  });
+
+  it('one already taxiing, retimed far off before it reaches its line, is pulled out and parked (3B.3)', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
+    const bot = createBot(sim, { flows: RULES });
+    play(sim, bot, (e) => e.type === 'crossed-runway', 15);
+    const ac = sim.world.aircraft.find((a) => a.callsign === 'DAL1');
+    if (!ac) throw new Error('no DAL1');
+    ac.release = { tick: sim.world.tick + 24000 };
+    const events = play(sim, bot, (e) => e.type === 'took-off', 60);
+    console.info('T4 departure pulled out:', bot.said.join(' | '));
+    expect(bot.stats.parks).toBe(1);
+    expect(events.some((e) => e.type === 'arrived' && (e.destination.kind === 'pad' || e.destination.kind === 'penalty-box'))).toBe(true);
     expect(sim.world.rules.missedReleases).toEqual([]);
   });
 

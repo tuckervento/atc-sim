@@ -573,6 +573,21 @@ function acceptDepartures(sim: Sim): void {
   }
 }
 
+/**
+ * Whether a taxi from ground can take `ac` back from tower (Q, 3B.3): a departure tower has
+ * accepted and not begun to line up. Nothing else reaches it: it's on tower's frequency.
+ */
+export function recallable(sim: Sim, ac: Aircraft): boolean {
+  return ac.controller === 'tower' && sim.world.tower.departures.some((d) => d.callsign === ac.callsign && d.lineupAt === null);
+}
+
+/** Tower gives a departure back to ground (`recallable`), its handoff with it: to be tower's again, it's handed off again. */
+export function recallDeparture(sim: Sim, ac: Aircraft): void {
+  sim.world.tower.departures = sim.world.tower.departures.filter((d) => d.callsign !== ac.callsign);
+  ac.controller = 'ground';
+  ac.advisories.handoff = null;
+}
+
 function decideDepartures(sim: Sim): void {
   // Each runway end's first waiting departure: the only one that may line up.
   const heads = new Map<RunwayEndDesignator, string>();

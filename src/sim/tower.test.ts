@@ -855,22 +855,21 @@ describe("an exit guard's hold point out of the arrival's path (1.14, C3 seed 2 
 });
 
 describe("the player's transmissions to tower's aircraft", () => {
-  it('get no reply and change nothing: on final, rolling out, waiting at the hold, lined up (TEST 27)', () => {
+  it('get no reply and change nothing: on final, rolling out, lined up; waiting at the hold, all but a taxi, which the pilot refuses if they cannot follow it (3B.3) (TEST 27)', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } });
     addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aP2', arrivedVia: 'aP1-aP2' } });
     transmit(sim, 'DAL4 taxi 27 via A, monitor tower');
     drainEvents(sim);
-    const tryAll = (callsign: string) => {
+    const tryAll = (callsign: string, atHold = false) => {
       drainEvents(sim);
       const before = sim.world.aircraft.find((a) => a.callsign === callsign);
       const copy = JSON.stringify(before);
       transmit(sim, `${callsign} hold`);
       transmit(sim, `${callsign} taxi ramp T1 via C A, cross 27`);
-      expect(drainEvents(sim), callsign).toEqual([
-        { type: 'not-on-frequency', tick: sim.world.tick, callsign, controller: 'tower' },
-        { type: 'not-on-frequency', tick: sim.world.tick, callsign, controller: 'tower' },
-      ]);
+      const unheard = { type: 'not-on-frequency', tick: sim.world.tick, callsign, controller: 'tower' };
+      const unable = { type: 'unable', tick: sim.world.tick, callsign };
+      expect(drainEvents(sim), callsign).toMatchObject(atHold ? [unheard, unable, unable] : [unheard, unheard]);
       expect(JSON.stringify(sim.world.aircraft.find((a) => a.callsign === callsign)), callsign).toBe(copy);
     };
     const at = (callsign: string, status: string) => () => getAircraft(sim, callsign).status === status && getAircraft(sim, callsign).controller === 'tower';
@@ -878,7 +877,7 @@ describe("the player's transmissions to tower's aircraft", () => {
     // DAL4 reaches the hold before BAW175 touches down, and lines up and waits behind it once
     // it has landed past the line-up spot.
     stepUntil(sim, at('DAL4', 'arrived'), 2000);
-    tryAll('DAL4'); // waiting at the hold
+    tryAll('DAL4', true); // waiting at the hold
     stepUntil(sim, at('BAW175', 'landing'), 1000);
     tryAll('BAW175'); // rolling out
     stepUntil(sim, at('DAL4', 'lining-up'), 2000);

@@ -17,7 +17,7 @@ export interface MapClickInput {
   selection: Selection;
   /** A route is being drawn (for the primary). */
   drawing: boolean;
-  /** The primary aircraft is on ground's frequency: only then do clicks route it. */
+  /** The primary aircraft is on ground's frequency, or one a taxi takes back from tower (3B.3): only then do clicks route it. */
   primaryOnGround: boolean;
   /** The aircraft the click hit (hit.ts, as `pickable` allows), or null. */
   callsign: string | null;

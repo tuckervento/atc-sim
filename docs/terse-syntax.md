@@ -497,6 +497,9 @@ one needs to change it, update this section and note it in STATUS.
 - **`taxi`** replaces the aircraft's destination, route and hold-short list, and releases a
   hold-position. Crossing clearances already given still stand. They name a runway and apply
   where the route meets it, so `cross 31R at KE, taxi 31L via K` works.
+  A handoff already given stands if the taxi goes where that facility takes over (a runway for
+  tower, a ramp for ramp), so a re-route needn't repeat it. A taxi anywhere else (a pad, a hangar,
+  a limit) drops it (3B.3).
 - **`hold-short`** adds one target to the hold-short list. The aircraft stops at the next
   point where its route meets that taxiway or runway.
   - **Where, for a taxiway (3D.4):** on the airport's hold line before the junction, if it has
@@ -586,9 +589,11 @@ A crossing request for it is answered `crossing-unable`. Once tower hands an arr
 (`clear-of-runway`), or ramp hands a departure to ground (`check-in`), the player's
 transmissions apply as usual. An arrival waiting at a ramp entrance for ramp is still ground's.
 
-There's no way for the player to take a departure back from tower once it's been taken at the
-hold (it would be a phone call to tower, not a radio call). An aircraft that's been handed off
-but hasn't reached the hold yet is still ground's.
+**The one exception: a taxi takes back a departure waiting for tower at the front of its line**
+(Q, 3B.3), until tower starts to line it up. It's ground's again, its handoff dropped. If the pilot
+can't follow the taxi, they say unable, and it stays tower's, in its place: from KJFK's 31R front
+there's no way out, and from 31L's only across the runway (`taxi pad ZULU via Z`, and a crossing).
+An aircraft that's been handed off but hasn't reached the hold yet is still ground's.
 
 ## Errors
 

@@ -289,3 +289,14 @@ export function correctedEnd(base: Taxi, c: Correction): Pick<Taxi, 'to' | 'hold
   }
   return { to: base.to, holdShort: c.holdShort ?? base.holdShort };
 }
+
+/**
+ * Whether a handoff already given still stands after a taxi to `to` (3B.3): when that's where the
+ * facility takes over, a runway for tower or a ramp for ramp, so a re-route needn't repeat it. One
+ * sent elsewhere (a pad, a hangar, a limit) isn't going there now, and shouldn't be taken by
+ * surprise when it's later sent back. Shared by the sim (apply.ts) and the strips' record
+ * (understood.ts).
+ */
+export function handoffStands(facility: Handoff['facility'], to: Destination): boolean {
+  return to.kind === (facility === 'tower' ? 'runway' : 'ramp');
+}
