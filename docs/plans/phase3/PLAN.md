@@ -308,6 +308,35 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     the arrival can brake for, and 31R lists 13 on both sides. The north-side exits also lead to
     awkward routes (playtest A: "taxi ramp via W C6 …" was unable because W and C6 don't meet).
 
+- [ ] **3A.15 — Declutter** (added 2026-12-11, Q, from playtest B: "the UI is starting to get cluttered")
+  - Scope:
+    - A help screen (`?`): the command help under the console, and the bottom-left pane's legend
+      and notes, move into it. (BACKLOG's "`?` opens a help popup", playtest A.)
+    - A radio log that's easy to read: not every aircraft's lines at once. (BACKLOG's "The radio
+      log follows the selection", playtest A.)
+    - The ground-stop notice says whom it holds: the city's departures, often one or two (Q: "does
+      the ground stop only affect some aircraft?").
+    - Gate holds you can see coming: departures out against metering's limit (10 at the 31s) in
+      the status bar (Q: "the gate holds were hard to anticipate").
+  - Depends on: none
+  - Acceptance: tests for the notice and the count; Q's verdict in play; the console and map get
+    the space back.
+
+- [ ] **3A.16 — The report says who** (added 2026-12-11, Q, from playtest B)
+  - Scope: the end report's counts name their aircraft (unauthorized crossings, tows, gridlocks,
+    missed windows), and the ATC delay is broken down by aircraft and cause, in sections that open
+    so the summary stays short (Q: "maybe expandable sections?"). Also in the session log.
+  - Depends on: none
+  - Acceptance: a test: a scripted session's report lists each count's aircraft and its delays;
+    Q's verdict in play.
+
+- [ ] **3A.17 — Cancel a tug** (added 2026-12-11, Q, from playtest B: "can i cancel tug requests?")
+  - Scope: a tug on its way can be called off (terse and a key; the T key again is the obvious
+    one). The aircraft takes instructions at once. Whether a cancelled call still counts in the
+    report's tows is Q's call. Once it's towing, not cancellable.
+  - Depends on: none
+  - Acceptance: tests: cancelled on its way, the aircraft taxis on; under tow, refused with a reason.
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting
@@ -397,6 +426,40 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Scope: Q plays busy or peak with release times, a ground stop, and pulling aircraft out of line.
   - Depends on: 3B.1–3B.7
   - Acceptance: Q's verdict on each 3B task, recorded; new notes become tasks or backlog.
+
+- [ ] **3B.9 — Handoffs that work** (added 2026-12-11, Q, from playtest B)
+  - Scope:
+    - A route drawn to the front of a departure line clears the aircraft to that runway
+      (`taxi 31L via … Z`), not to a limit short of it (`… hs 13R`, which also names the wrong end).
+    - A handoff to an aircraft already stopped there takes effect.
+    - When tower or ramp can't take an aircraft, the pilot says why (today `contact tower` is
+      accepted and nothing happens; "still with tower" was given for a runway with no departures).
+    - An unauthorized crossing is noticed as it happens: on the map and in the log, so it isn't
+      first seen in the report (Q: 7 in the report, "didn't even notice them").
+    - **Automatic handoffs**, a setup choice beside Hard mode: an aircraft stopped at its departure
+      hold goes to tower, and one at its ramp entrance to ramp, with nothing said. Q tries both
+      before a default (Q decides by playing).
+  - Depends on: none
+  - Acceptance: tests for each; the playtest's cases (`AIC2941 taxi via G Z hs 13R`, then `contact
+    tower`) now end with tower taking it. Q's verdict in play.
+
+- [ ] **3B.10 — Staging the 31L line** (added 2026-12-11, Q, from playtest B)
+  - Scope:
+    - JA and JB (KJFK) as places to hold departures and take off from: tower takes one there and
+      launches it, in turn with the line on Z. Data and tower.
+    - Fix: a departure lining up from the far side of its hold (from Zulu) turns 180° on the spot
+      (`lineUp` builds its track back the way it came). And it arrives head-on to the line's front.
+  - Depends on: none
+  - Acceptance: tests at KJFK: one held on JA takes off ahead of or behind the line, as tower
+    sequences it; nothing turns in place. The soak 10 of 10. Q's verdict in play.
+
+- [ ] **3B.11 — Gentler missed windows** (added 2026-12-11, Q, from playtest B: "kind of brutal")
+  - Scope: a departure that misses its window at the front because of tower's own spacing goes a
+    little late instead of waiting out a new time (`RELEASE_RETIME_S` 10 min) with the line behind
+    it. Possibly a shorter retime too. Both behind a dev switch for Q to play.
+  - Depends on: 3B.10 (staging changes how often it bites)
+  - Acceptance: tests; misses after tower took the aircraft (17 in 4 probe runs) mostly gone. Q's
+    pick in play.
 
 ### Phase 3C: ATIS and pilot mistakes
 

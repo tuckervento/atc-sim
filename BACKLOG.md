@@ -41,17 +41,32 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
     after them, or on the same query so it follows them.
   - Map drawing: `src/web/map/` (scene.ts, draw.ts); selection is in ui.ts.
 
-- **`?` opens a help popup** (Q, playtest A, 2026-12-09: "the help text under the text entry is
+- **In PLAN as 3A.15 (2026-12-11).** **`?` opens a help popup** (Q, playtest A, 2026-12-09: "the help text under the text entry is
   too hard, need to create a popup help menu"). The paragraph under the console (`ui.ts`: "Enter
   applies · ↑/↓ history · Esc leaves the console … L shows the radio log.") is cramped, and you
   have to read all of it to find anything. Q: `?` is the key. Most likely a short grouped list
   (console, map, route drawing, hotkeys), with the paragraph cut down or removed.
 
-- **The radio log follows the selection** (Q, playtest A, 2026-12-09: "the radio log is too hard
+- **In PLAN as 3A.15 (2026-12-11).** **The radio log follows the selection** (Q, playtest A, 2026-12-09: "the radio log is too hard
   to read. maybe we want to only show what's relevant to the selected aircraft if one is
   selected?"). With an aircraft selected, the log (3A.7, `radio-log.ts`, `event-log.ts`) shows
   only its lines, and everything again with nothing selected. Open: whether ramp/tower lines
   about it count, and whether the filter is shown.
+
+- **In PLAN as 3A.16 (2026-12-11).** **The end report says who** (Q, playtest B, 2026-12-11: "maybe it could say which aircraft were
+  responsible for the unauth, tows, gridlock, missed release, etc. even a breakdown of the ATC
+  delays. that would get cluttered though, so maybe expandable sections?"): each count's aircraft,
+  and the ATC delay by aircraft and cause, in sections that open.
+- **In PLAN as 3A.17 (2026-12-11).** **Cancel a tug before it arrives** (Q, playtest B: "can i cancel tug requests?"). Today a tug, once
+  called, takes 2 min and the aircraft refuses everything till the tow is done.
+- **In PLAN 3A.15 (2026-12-11).** **The ground-stop notice says whom it holds** (Q, playtest B: "does the ground stop only affect
+  some aircraft?"): the city's departures, often one or two. Could go with 3A.15.
+- **In PLAN 3A.15 (2026-12-11).** **Gate holds you can see coming** (Q, playtest B: "the gate holds were hard to anticipate"): e.g.
+  departures out against the metering limit (10 at the 31s).
+- **In PLAN 3B.9 (2026-12-11).** **Unauthorized crossings you notice** (Q, playtest B: 7 in the report, "didn't even notice them,
+  they may have been me jumping the gun before the request was actually granted").
+- **Click-routing to the Zulu pad** (Q, playtest B: "the zulu rerouting is very finicky"). Failed
+  clicks leave no trace in the session log.
 
 ## Voice
 

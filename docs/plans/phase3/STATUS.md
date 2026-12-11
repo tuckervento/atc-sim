@@ -4,7 +4,13 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-22 of 32 tasks done: 3A.1–3A.13, 3B.1–3B.7, 3D.1 and 3D.4.
+23 of 38 tasks done: 3A.1–3A.13, 3B.1–3B.8, 3D.1 and 3D.4. Phase 3B's planned tasks are done;
+playtest B added 3B.9–3B.11 and 3A.15–3A.17.
+
+**3B.8, playtest B** (Q played 82 min at busy with ground stops, seed 13): 3B's verdicts are in
+Completed. The hard part was the departure line: new release times on planes already in it,
+misses at the front holding everyone, nowhere to stage early ones (JA/JB), and handoffs that
+silently didn't take. Those are 3B.9–3B.11. The clutter is 3A.15.
 
 **3B.7:** the soak runs at full peak, with release times and new ones, and passes **10 of 10**.
 - **A ramp deadlock fixed,** that Q would have met: at T4, an arrival waiting at an entrance and another
@@ -23,11 +29,31 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 - **Magenta on the map means "can't go yet"** (Q): early for its release, a ground stop, or no gate.
 - **Q's play check is pending.**
 
-**Checks:** typecheck exit 0; `npm test` 1197 of 1197; **soak 10 of 10 at full peak**. Next: Q orders;
-3B.8 (playtest B) is all that's left of 3B.
+**Checks (3B.7):** typecheck exit 0; `npm test` 1197 of 1197; **soak 10 of 10 at full peak**. Next: Q
+orders.
 
 ## Completed
 
+- [x] 3B.8 — Playtest B — done 2026-12-11 (Q played; me, notes). No code changed. Notes:
+  `investigations/playtest-b-2026-12-11.md`. Decisions in Deviations "3B.8".
+  - **Session:** KJFK, busy, ground stops on, seed 13, HEAD 640fdd3. 1:22:23 played; mouse, typing and
+    voice (208 commands). Ended by Q, with the report: 31 departures, 37 at gate, 7 unauthorized
+    crossings, 1 gridlock, 7 tows, 4 missed windows (yours: 4), ATC delay 242 min.
+  - **Verdicts (Q's words where given):**
+    - 3A.5 report (first seen): "reads well"; wants who caused each count, perhaps expandable → **3A.16**.
+    - 3B.1: no notes raised beyond 3B.2's.
+    - 3B.2: a miss at the front "is kind of brutal" → **3B.11**.
+    - 3B.3: JA/JB can't hold planes, and Zulu is "very finicky" → **3B.10**, BACKLOG.
+    - 3B.4: "the gate holds were hard to anticipate, but yeah i had some backed up sections" → **3A.15**.
+    - 3B.5: "felt like a lot, right on the edge of manageable"; numbers stand. Whom a stop holds
+      wasn't clear → **3A.15**.
+    - 3B.6: magenta "definitely noticed it"; no objection to the delay.
+    - 3B.7, 3A.12, 3A.13: "those are looking good". 3D.4: no notes raised.
+    - Tows and the gridlock: not the game's fault; often an arrival at the ramp left unhanded.
+  - **Notes routed (Q's OK):** PLAN 3B.9 (handoffs that work; unauthorized crossings you notice),
+    3B.10 (staging the 31L line), 3B.11 (gentler missed windows), 3A.15 (declutter: the two playtest A
+    backlog items, the ground-stop notice, gate holds you can see coming), 3A.16 (the report says
+    who), 3A.17 (cancel a tug). BACKLOG: click-routing to Zulu.
 - [x] 3B.7 — The soak at full peak — done 2026-12-11 (me, inline on main).
   Decisions in Deviations "3B.7". Verified:
   - **The gate:** `npm run test:soak` **10 of 10**, 180 min each, at 1.0 of the peak with its release times
@@ -1459,6 +1485,16 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### 3B.8 — Playtest B (2026-12-11)
+
+- **Busy, not peak, with ground stops on, and seed 13** (mine, in the plan): its first new release
+  and first ground stop both came due at about 15 min.
+- **Zulu: my 3B.3 note was wrong.** A plane there can come back (`taxi 31L via Z`, crossing 31L), but
+  arrives head-on to the line's front and turns 180° on the spot to line up. In 3B.10.
+- **JA and JB were never a way onto 31L:** Q's own answer in `docs/airports/KJFK-questions.md` (Q1)
+  put the line on Z. Q now wants them as staging (3B.10).
+- **Automatic handoffs** is Q's idea, maybe a setting "for realism"; in 3B.9 as a choice to play.
+
 ### 3B.7 — The soak at full peak (2026-12-11)
 
 - **Not bot work, as I'd told Q it would be.** The gate is sim faults, not zaps, and the last load-1
@@ -1545,15 +1581,10 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - 3B.8 (playtest B), the last of 3B, for Q to play;
-  - 3C.1 (ATIS; left out of earlier lists by mistake);
-  - 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
+  - from playtest B: 3B.9 (handoffs that work), 3B.10 (staging the 31L line), 3A.15 (declutter),
+    3A.16 (the report says who), 3A.17 (cancel a tug); 3B.11 after 3B.10;
+  - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
 - **Carry:**
-  - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
-    say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
-    running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime), 3B.3
-    (taking one back), 3B.4 (gate holds; 5 per departing end), 3B.5 (new times at busy and peak;
-    hard mode's ground stops; the notice; how often), 3B.6 (is the ATC delay believable, the gate
-    holds above all; magenta).
+  - **Q's play checks:** none left from 3A or 3B.
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.
