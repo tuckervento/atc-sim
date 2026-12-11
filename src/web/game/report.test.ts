@@ -27,7 +27,7 @@ describe('reportFrom', () => {
       { label: 'Tows', value: '2' },
       { label: 'Missed release windows', value: '3 (yours: 1)' },
       // The three biggest causes (3B.6).
-      { label: 'ATC delay', value: '42 min (stuck in line 20, gate holds 10, no handoff 7)' },
+      { label: 'ATC delay', value: '42 min (stuck in line 20, gate holds 10, no handoff 7)', details: ['DAL1 25 min: stuck in line 20, waiting for you 5', 'DAL1 17 min: gate holds 10, no handoff 7'] },
     ]);
   });
 
@@ -46,5 +46,43 @@ describe('reportFrom', () => {
     expect(report.title).toBe('Session over at 12:00: collision');
     expect(report.ended).toEqual(text.details);
     expect(report.rows[0]).toEqual({ label: 'Played', value: '12:00' });
+  });
+
+  const base = { outcome: { by: 'player' as const, tick: 40 * MINUTE }, score: scoreView(initialScore(), 40 * MINUTE, 0), openedTick: 0, unauthorizedCrossings: 2, gridlocks: 1, tows: 1, missed: { total: 2, yours: 1 }, delays: [] as AircraftDelay[] };
+  const detailsOf = (rows: ReturnType<typeof reportFrom>['rows'], label: string) => rows.find((r) => r.label === label)?.details;
+
+  it('3A.16: each count names its aircraft with the time as the log has it: crossings with the runway, tows, gridlocks with their aircraft, missed windows saying yours', () => {
+    const { rows } = reportFrom({
+      ...base,
+      who: {
+        crossings: [{ tick: 12 * MINUTE + 30 * TICK_HZ, callsign: 'DAL1', runway: '22L' }, { tick: 20 * MINUTE, callsign: 'UAL2', runway: '4R and 4L' }],
+        tows: [{ tick: 15 * MINUTE, callsign: 'AAL3' }],
+        gridlocks: [{ tick: 30 * MINUTE, callsigns: ['DAL1', 'UAL2'] }],
+        missed: [{ tick: 25 * MINUTE, callsign: 'JBU4', yours: true }, { tick: 26 * MINUTE, callsign: 'JBU5', yours: false }],
+      },
+    });
+    expect(detailsOf(rows, 'Unauthorized crossings')).toEqual(['12:30 DAL1 crossed 22L', '20:00 UAL2 crossed 4R and 4L']);
+    expect(detailsOf(rows, 'Tows')).toEqual(['15:00 AAL3']);
+    expect(detailsOf(rows, 'Gridlocks')).toEqual(['30:00 DAL1, UAL2']);
+    expect(detailsOf(rows, 'Missed release windows')).toEqual(['25:00 JBU4 (yours)', '26:00 JBU5']);
+  });
+
+  it('3A.16: the ATC delay by aircraft, biggest first, each with its minutes and causes; an aircraft under a minute is left out', () => {
+    const named = (callsign: string, player: AircraftDelay['player']): AircraftDelay => ({ ...delay(player), callsign });
+    const { rows } = reportFrom({
+      ...base,
+      delays: [
+        named('SMALL1', { answer: 30 * TICK_HZ }),
+        named('MID2', { hold: 5 * MINUTE, crossing: 2 * MINUTE }),
+        named('BIG3', { line: 10 * MINUTE, tug: 20 * TICK_HZ, answer: 2 * MINUTE }),
+        named('NONE4', {}),
+      ],
+    });
+    expect(detailsOf(rows, 'ATC delay')).toEqual(['BIG3 12 min: stuck in line 10, waiting for you 2', 'MID2 7 min: held 5, crossings 2']);
+  });
+
+  it('3A.16: a row with nothing to list has no details at all, so the card has nothing to open', () => {
+    const { rows } = reportFrom({ ...base, unauthorizedCrossings: 0, gridlocks: 0, tows: 0, missed: { total: 0, yours: 0 }, who: { crossings: [], tows: [], gridlocks: [], missed: [] }, delays: [delay({ answer: 20 * TICK_HZ })] });
+    expect(rows.filter((r) => 'details' in r)).toEqual([]);
   });
 });

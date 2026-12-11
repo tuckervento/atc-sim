@@ -81,7 +81,7 @@ export interface ReportLogRow {
   kind: 'report';
   title: string;
   ended: string[];
-  rows: ({ label: string; total: number; perHour: number | null; peakPerHour: number } | { label: string; value: string })[];
+  rows: (({ label: string; total: number; perHour: number | null; peakPerHour: number } | { label: string; value: string }) & { details?: string[] })[];
 }
 
 /** One typed, drawn or key transmission on ground's frequency (3A.7): its terse text and what applyCommand answered. */
@@ -137,16 +137,19 @@ const oneOf =
   (v, path) =>
     typeof v === 'string' && values.includes(v) ? v : fail(path, `must be one of ${values.join(', ')}`);
 
-/** An object with exactly these fields. */
+/** An object with exactly these fields; the `optional` ones may be left out (rows written before they existed). */
 const shape =
-  (fields: Record<string, Check>): Check =>
+  (fields: Record<string, Check>, optional: string[] = []): Check =>
   (v, path) => {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) fail(path, 'must be an object');
     const o = v as Obj;
     for (const k of Object.keys(o)) if (!(k in fields)) fail(`${path}.${k}`, 'is not a field');
     const out: Obj = {};
     for (const [k, check] of Object.entries(fields)) {
-      if (!(k in o)) fail(`${path}.${k}`, 'is missing');
+      if (!(k in o)) {
+        if (optional.includes(k)) continue;
+        fail(`${path}.${k}`, 'is missing');
+      }
       out[k] = check(o[k], `${path}.${k}`);
     }
     return out;
@@ -194,11 +197,11 @@ const lineRow = shape({
   replayed: bool,
 });
 
-/** A report row's item: a single value, or a count with its rates. */
+/** A report row's item: a single value, or a count with its rates; with the lines it is made of (3A.16), when it has any. */
 const reportItem: Check = (v, path) =>
   v !== null && typeof v === 'object' && 'value' in v
-    ? shape({ label: str, value: str })(v, path)
-    : shape({ label: str, total: num, perHour: orNull(num), peakPerHour: num })(v, path);
+    ? shape({ label: str, value: str, details: list(str) }, ['details'])(v, path)
+    : shape({ label: str, total: num, perHour: orNull(num), peakPerHour: num, details: list(str) }, ['details'])(v, path);
 
 const reportRow = shape({ kind: oneOf('report'), title: str, ended: list(str), rows: list(reportItem) });
 

@@ -417,12 +417,20 @@ function reportCard(report: Report, airportId: string): HTMLElement {
   const rate = (n: number | null) => (n === null ? '—' : n.toFixed(1));
   for (const row of report.rows) {
     const tr = el('tr', '');
+    // A row with details opens to list them (3A.16), closed to start so the summary stays short.
+    const name = el('th', '');
+    if (row.details === undefined) name.append(row.label);
+    else {
+      const open = el('details', '');
+      open.append(el('summary', '', row.label), ...row.details.map((line) => el('div', 'detail', line)));
+      name.append(open);
+    }
     if ('value' in row) {
       const value = el('td', '', row.value);
       value.colSpan = 3;
-      tr.append(el('th', '', row.label), value);
+      tr.append(name, value);
     } else {
-      tr.append(el('th', '', row.label), el('td', '', String(row.total)), el('td', '', rate(row.perHour)), el('td', '', rate(row.peakPerHour)));
+      tr.append(name, el('td', '', String(row.total)), el('td', '', rate(row.perHour)), el('td', '', rate(row.peakPerHour)));
     }
     table.append(tr);
   }

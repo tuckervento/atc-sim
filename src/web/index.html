@@ -234,11 +234,26 @@
         padding: 3px 6px;
         border-bottom: 1px solid var(--edge);
         text-align: right;
+        /* An opened row (3A.16) is tall: its value stays beside the label. */
+        vertical-align: top;
       }
       .map .report th:first-child {
         text-align: left;
         font-weight: normal;
         color: var(--dim);
+      }
+      /* The map is fixed, so its own stacking context: the corner box would draw over an opened report's buttons. Not needed then. */
+      #app:has(.map .report) .legend {
+        display: none;
+      }
+      /* A row's aircraft (3A.16): the label opens them, closed to start. */
+      .map .report summary {
+        cursor: pointer;
+      }
+      .map .report .detail {
+        padding: 1px 0 1px 14px;
+        font-size: 12px;
+        color: var(--text);
       }
       .map .report .buttons {
         display: flex;

@@ -5,11 +5,18 @@
 
 import type { Rates, ScoreView } from '../../sim/score.ts';
 import { getDelays, getGridlocks, getMissedReleases, getScore, getTows, getUnauthorizedCrossings, TICK_HZ, type AircraftDelay, type DelayCause } from '../../sim/sim.ts';
+import { designators } from '../../sim/tower.ts';
 import { formatSimTime } from './event-log.ts';
 import { sessionOutcome, type Session, type SessionOutcome } from './session.ts';
 
 /** A row: a count with its rates, or a single value. */
-export type ReportRow = { label: string; total: number; perHour: number | null; peakPerHour: number } | { label: string; value: string };
+export type ReportRow = (
+  | { label: string; total: number; perHour: number | null; peakPerHour: number }
+  | { label: string; value: string }
+) & {
+  /** What the row's number is made of, one line each (3A.16); absent when there is nothing to list. */
+  details?: string[];
+};
 
 export interface Report {
   title: string;
@@ -32,6 +39,17 @@ export interface ReportInput {
   missed: { total: number; yours: number };
   /** Each aircraft's delay (3B.6). */
   delays: readonly Readonly<AircraftDelay>[];
+  /** Which aircraft the counts are of (3A.16); without it the rows list none. */
+  who?: ReportWho;
+}
+
+/** The aircraft behind the report's counts, with the tick each happened at. */
+export interface ReportWho {
+  /** `runway` as tower says it (the end in use), already joined if it took more than one. */
+  crossings: { tick: number; callsign: string; runway: string }[];
+  tows: { tick: number; callsign: string }[];
+  gridlocks: { tick: number; callsigns: string[] }[];
+  missed: { tick: number; callsign: string; yours: boolean }[];
 }
 
 const CAUSE: Record<DelayCause, string> = {
@@ -59,9 +77,31 @@ function delayText(delays: ReportInput['delays']): string {
   return shown.length === 0 ? total : `${total} (${shown.map((c) => `${CAUSE[c.cause]} ${minutes(c.ticks)}`).join(', ')})`;
 }
 
+/** The delay row's lines: each aircraft of a minute or more, biggest first, with its causes of a minute or more. */
+function delayLines(delays: ReportInput['delays']): string[] {
+  const minutes = (ticks: number) => Math.round(ticks / TICK_HZ / 60);
+  return delays
+    .map((d) => {
+      const causes = (Object.keys(CAUSE) as DelayCause[])
+        .map((cause) => ({ cause, ticks: d.player[cause] ?? 0 }))
+        .sort((a, b) => b.ticks - a.ticks);
+      return { callsign: d.callsign, ticks: causes.reduce((sum, c) => sum + c.ticks, 0), causes: causes.filter((c) => minutes(c.ticks) > 0) };
+    })
+    .filter((d) => d.ticks >= 60 * TICK_HZ)
+    .sort((a, b) => b.ticks - a.ticks)
+    .map((d) => `${d.callsign} ${minutes(d.ticks)} min${d.causes.length === 0 ? '' : `: ${d.causes.map((c) => `${CAUSE[c.cause]} ${minutes(c.ticks)}`).join(', ')}`}`);
+}
+
+/** A row's lines, or nothing at all when there are none, so a row with nothing to list doesn't open. */
+function listed(lines: string[]): { details?: string[] } {
+  return lines.length === 0 ? {} : { details: lines };
+}
+
 export function reportFrom(input: ReportInput): Report {
   const { outcome, score } = input;
   const at = formatSimTime(outcome.tick / TICK_HZ);
+  const time = (tick: number) => formatSimTime(tick / TICK_HZ);
+  const who = input.who;
   const rates = (label: string, r: Rates): ReportRow => ({ label, total: r.total, perHour: r.perHour, peakPerHour: r.peakPerHour });
   return {
     title: outcome.by === 'player' ? `Session over at ${at}` : outcome.text.title,
@@ -71,11 +111,11 @@ export function reportFrom(input: ReportInput): Report {
       rates('Departures', score.departures),
       rates('Arrivals at gate', score.arrivals),
       rates('Total', score.combined),
-      { label: 'Unauthorized crossings', value: String(input.unauthorizedCrossings) },
-      { label: 'Gridlocks', value: String(input.gridlocks) },
-      { label: 'Tows', value: String(input.tows) },
-      { label: 'Missed release windows', value: input.missed.total === 0 ? '0' : `${input.missed.total} (yours: ${input.missed.yours})` },
-      { label: 'ATC delay', value: delayText(input.delays) },
+      { label: 'Unauthorized crossings', value: String(input.unauthorizedCrossings), ...listed((who?.crossings ?? []).map((c) => `${time(c.tick)} ${c.callsign} crossed ${c.runway}`)) },
+      { label: 'Gridlocks', value: String(input.gridlocks), ...listed((who?.gridlocks ?? []).map((g) => `${time(g.tick)} ${g.callsigns.join(', ')}`)) },
+      { label: 'Tows', value: String(input.tows), ...listed((who?.tows ?? []).map((t) => `${time(t.tick)} ${t.callsign}`)) },
+      { label: 'Missed release windows', value: input.missed.total === 0 ? '0' : `${input.missed.total} (yours: ${input.missed.yours})`, ...listed((who?.missed ?? []).map((m) => `${time(m.tick)} ${m.callsign}${m.yours ? ' (yours)' : ''}`)) },
+      { label: 'ATC delay', value: delayText(input.delays), ...listed(delayLines(input.delays)) },
     ],
   };
 }
@@ -84,15 +124,25 @@ export function reportFrom(input: ReportInput): Report {
 export function sessionReport(session: Session): Report | null {
   const outcome = sessionOutcome(session);
   if (outcome === null) return null;
-  const missed = getMissedReleases(session.sim);
+  const sim = session.sim;
+  const missed = getMissedReleases(sim);
+  const crossings = getUnauthorizedCrossings(sim);
+  const gridlocks = getGridlocks(sim);
+  const tows = getTows(sim);
   return reportFrom({
     outcome,
     score: getScore(session.sim, session.openedTick),
     openedTick: session.openedTick,
-    unauthorizedCrossings: getUnauthorizedCrossings(session.sim).length,
-    gridlocks: getGridlocks(session.sim).length,
-    tows: getTows(session.sim).length,
+    unauthorizedCrossings: crossings.length,
+    gridlocks: gridlocks.length,
+    tows: tows.length,
     missed: { total: missed.length, yours: missed.filter((m) => m.yours).length },
-    delays: getDelays(session.sim),
+    delays: getDelays(sim),
+    who: {
+      crossings: crossings.map((c) => ({ tick: c.tick, callsign: c.callsign, runway: designators(sim, c.runways).join(' and ') })),
+      tows: tows.map((t) => ({ tick: t.tick, callsign: t.callsign })),
+      gridlocks: gridlocks.map((g) => ({ tick: g.tick, callsigns: g.aircraft.map((a) => a.callsign) })),
+      missed: missed.map((m) => ({ tick: m.tick, callsign: m.callsign, yours: m.yours })),
+    },
   });
 }

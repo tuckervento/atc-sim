@@ -4,7 +4,11 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-26 of 39 tasks done: 3A.1–3A.13, 3A.17, 3B.1–3B.10, 3D.1 and 3D.4.
+27 of 39 tasks done: 3A.1–3A.13, 3A.16, 3A.17, 3B.1–3B.10, 3D.1 and 3D.4.
+
+**3A.16:** the report says who. Each count (unauthorized crossings, gridlocks, tows, missed windows,
+ATC delay) opens to list its aircraft, with the time; misses say "(yours)"; the delay lists aircraft of
+a minute or more, biggest first, with causes. Closed to start. The session log's report row has the same.
 
 **3A.17:** cancel a tug. T again (or `DAL4 tow` again) while the tug is still coming calls it off: the
 aircraft takes instructions at once, and the tow doesn't count in the report (Q). Once it's towing,
@@ -57,6 +61,19 @@ Next: Q orders.
 
 ## Completed
 
+- [x] 3A.16 — The report says who — done 2026-12-11 (a helper in a worktree; reviewed and merged by me).
+  Q's verdict in play **pending**. Decisions in Deviations "3A.16". Verified:
+  - **The rows** (`report.ts`, `details`): `report.test.ts` +3. Each count names its aircraft, and the
+    delay by aircraft, biggest first: red then green. A row with nothing to list has no details: it
+    passed at once, so checked by breaking `listed()` (3 failed) and restoring it.
+  - **The session log** (`session-log.ts`): a report row's `details`, checked, old rows still valid. Red
+    then green.
+  - **In a browser** (KJFK, seed 12345, busy, about 6 min played): the ATC delay row opens to ten
+    aircraft, "JBU4261 6 min: waiting for you 6" first. Two fixes from looking (mine): the bottom-left
+    box drew over the opened report's buttons (the map is `position: fixed`, its own stacking
+    context), so it hides while a report is up; and the delay's total floated mid-row, so cells align
+    to the top.
+  - typecheck exit 0; `npm test` 1234 of 1234 with the others.
 - [x] 3A.17 — Cancel a tug — done 2026-12-11 (a helper in a worktree; reviewed and merged by me).
   Q's verdict in play **pending**. Decisions in Deviations "3A.17". Verified:
   - **Called off** (`tow.ts` `cancelTow`, a `tow-cancelled` event, the log's "DAL4: tug called off"):
@@ -1555,6 +1572,14 @@ Next: Q orders.
   the second. Held short of J, or still rolling, it can go. The acceptance test holds it short.
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
+
+### 3A.16 — The report says who (2026-12-11)
+
+- **Every count opens,** closed to start (HTML `details`), so the summary stays short.
+- **The delay lists aircraft of a minute or more,** biggest first, each with its causes of a minute or
+  more; all of them, no cap. The summary row still shows the three biggest causes.
+- **Crossings name the runway by the end in use.** Gridlocks list the aircraft in the cycle's order.
+- **The bottom-left box hides while a report is up** (mine): it covered the report's buttons.
 
 ### 3A.17 — Cancel a tug (2026-12-11)
 

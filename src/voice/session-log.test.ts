@@ -82,6 +82,21 @@ describe('parseLogRow', () => {
     expect(() => parseLogRow({ ...report, rows: [{ label: 'Departures', total: 2 }] })).toThrow(/perHour/);
   });
 
+  it('3A.16: a report row carries each row\'s details, a list of lines; old rows without them stay valid; a non-list is refused', () => {
+    const report: ReportLogRow = {
+      kind: 'report',
+      title: 'Session over at 34:00',
+      ended: ['You ended it.'],
+      rows: [
+        { label: 'Tows', value: '1', details: ['15:00 AAL3'] },
+        { label: 'Departures', total: 2, perHour: 4, peakPerHour: 8, details: ['a', 'b'] },
+        { label: 'Gridlocks', value: '0' },
+      ],
+    };
+    expect(parseLogRow(copy(report))).toEqual(report);
+    expect(() => parseLogRow({ ...report, rows: [{ label: 'Tows', value: '1', details: '15:00 AAL3' }] })).toThrow(/details/);
+  });
+
   it('accepts a typed transmission row (3A.7), deep-equal; one with an extra field, or no answer, is refused', () => {
     const typed: TypedRow = {
       kind: 'typed',
