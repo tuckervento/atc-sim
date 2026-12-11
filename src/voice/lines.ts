@@ -395,6 +395,7 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'warm-start-short':
     // The player's tug: no radio call (PRD §8.7); the event log shows it.
     case 'tow-called':
+    case 'tow-cancelled':
     case 'tow-refused':
     case 'tow-started':
     case 'tow-finished':

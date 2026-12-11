@@ -1,7 +1,7 @@
 // Tugs (3A.8, PRD §8.7): the player selects one of ground's aircraft and calls a tug (terse
 // `DAL4 tow`, the T key). After TUG_DELAY_S the tug pulls it backward along the way it came, to
 // the nearest place it can turn or take another way, then leaves; the aircraft waits for
-// instructions. The player doesn't talk to the tug (no radio call), and each tow counts (`rules.tows`).
+// instructions. The same call again, while it's still coming, calls it off (3A.17). The player doesn't talk to the tug (no radio call), and each tow counts (`rules.tows`).
 //
 // - Where to: the first junction behind the nose (a node with at least three open taxiway or
 //   ramp-lane edges: a way off the line it's on), with the nose pulled TOW_CLEAR (its half-span
@@ -46,7 +46,10 @@ export function callTow(sim: Sim, ac: Aircraft): void {
   const tick = sim.world.tick;
   const refuse = (reason: string) => emit(sim, { tick, type: 'tow-refused', callsign: ac.callsign, reason });
   const existing = towOf(sim, ac.callsign);
-  if (existing) return refuse(existing.phase === 'coming' ? 'a tug is already on its way' : 'already under tow');
+  if (existing) {
+    if (existing.phase === 'towing') return refuse("under tow: it can't be called off");
+    return cancelTow(sim, ac, existing);
+  }
   if (ac.v !== 0) return refuse("moving: a tug is for an aircraft that's stopped");
   if (ac.runways.length > 0) return refuse('on a runway');
   const plan = planTow(sim.index, ac);
@@ -57,6 +60,20 @@ export function callTow(sim: Sim, ac: Aircraft): void {
   sim.world.tows.push({ callsign: ac.callsign, phase: 'coming', dueTick, junction: plan.junction, stopAt: null });
   sim.world.rules.tows.push({ tick, callsign: ac.callsign });
   emit(sim, { tick, type: 'tow-called', callsign: ac.callsign, dueTick });
+}
+
+/**
+ * The same call again, while the tug is still on its way, calls it off. The aircraft has been idle
+ * with no clearance since the call, so it takes instructions at once (apply.ts lets them through
+ * once the record is gone). A tug called off doesn't count in the report (Q, 3A.17).
+ */
+function cancelTow(sim: Sim, ac: Aircraft, tow: Tow): void {
+  const calledAt = tow.dueTick - TUG_DELAY_S * TICK_HZ;
+  const i = sim.world.rules.tows.findIndex((t) => t.callsign === ac.callsign && t.tick === calledAt);
+  if (i < 0) throw new Error(`${ac.callsign}: a tug coming with no call counted at tick ${calledAt}`);
+  sim.world.rules.tows.splice(i, 1);
+  dropTow(sim, ac.callsign);
+  emit(sim, { tick: sim.world.tick, type: 'tow-cancelled', callsign: ac.callsign });
 }
 
 /** The tug's record for `callsign`, if it has one coming or attached. */

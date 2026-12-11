@@ -155,6 +155,12 @@ describe('logEvents: what happened', () => {
     ]);
   });
 
+  it('a tug called off (3A.17) says so', () => {
+    expect(lines({ tick: 700, type: 'tow-cancelled', callsign: 'DAL4' })).toEqual([
+      { tick: 700, time: '1:10', kind: 'info', callsign: 'DAL4', text: 'DAL4: tug called off' },
+    ]);
+  });
+
   it('shows no line for the events that are only bookkeeping, or that the map already shows', () => {
     const taxi: Taxi = { type: 'taxi', to: { kind: 'runway', name: '31L' }, via: [{ taxiway: 'A', turn: null }], holdShort: [] };
     const quiet: SimEvent[] = [

@@ -131,7 +131,25 @@ describe('a tug for a gridlocked aircraft (3A.8)', () => {
     expect(getAircraft(sim, 'AAL1')).toMatchObject({ status: 'stopped-for-traffic', blockedBy: 'DAL4' });
   });
 
-  it("refused, changing nothing and counting nothing: moving; a tug already coming or attached; in a runway's area; the way back ends; no room behind. Not ground's: not on frequency", () => {
+  it("a tug still coming is called off by the same call: it takes instructions at once, none arrives, and the tow isn't counted (3A.17)", () => {
+    const sim = headOn();
+    const called = sim.world.tick;
+    transmit(sim, 'DAL4 tow');
+    step(sim, 10 * TICK_HZ);
+    drainEvents(sim);
+    transmit(sim, 'DAL4 tow');
+    expect(drainEvents(sim)).toEqual([{ tick: sim.world.tick, type: 'tow-cancelled', callsign: 'DAL4' }]);
+    expect([sim.world.tows, sim.world.rules.tows]).toEqual([[], []]);
+    transmit(sim, 'DAL4 taxi 27 via A');
+    expect(drainEvents(sim).filter((e) => e.type === 'unable')).toEqual([]);
+    expect(ac(sim, 'DAL4').clearance).not.toBeNull();
+    // Past when the tug was due: none comes.
+    const events = stepUntil(sim, () => sim.world.tick > called + (TUG_DELAY_S + 5) * TICK_HZ, 200 * TICK_HZ);
+    expect(events.filter((e) => e.type.startsWith('tow'))).toEqual([]);
+    expect(ac(sim, 'DAL4').status).not.toBe('under-tow');
+  });
+
+  it("refused, changing nothing and counting nothing: moving; a tug already attached (one still coming is called off, above); in a runway's area; the way back ends; no room behind. Not ground's: not on frequency", () => {
     const refusals = (sim: Sim) => drainEvents(sim).filter((e) => e.type === 'tow-refused' || e.type === 'not-on-frequency');
 
     const moving = createSim(TEST, { seed: 1 });
@@ -146,11 +164,11 @@ describe('a tug for a gridlocked aircraft (3A.8)', () => {
 
     const twice = headOn();
     transmit(twice, 'DAL4 tow');
-    transmit(twice, 'DAL4 tow');
-    expect(refusals(twice)).toMatchObject([{ type: 'tow-refused', callsign: 'DAL4', reason: 'a tug is already on its way' }]);
     stepUntil(twice, () => twice.world.tows[0]?.phase === 'towing', TUG_DELAY_S * TICK_HZ + 1);
+    drainEvents(twice);
     transmit(twice, 'DAL4 tow');
-    expect(refusals(twice)).toMatchObject([{ type: 'tow-refused', callsign: 'DAL4', reason: 'already under tow' }]);
+    expect(refusals(twice)).toMatchObject([{ type: 'tow-refused', callsign: 'DAL4', reason: "under tow: it can't be called off" }]);
+    expect(twice.world.tows).toMatchObject([{ callsign: 'DAL4', phase: 'towing' }]);
     expect(twice.world.rules.tows).toHaveLength(1);
 
     const places: [string, string, string][] = [

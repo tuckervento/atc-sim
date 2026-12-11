@@ -789,6 +789,8 @@ export type SimEvent =
   | (AircraftEvent & { type: 'release-missed'; releaseTick: number; newReleaseTick: number; /** The player's (delay.ts). */ yours: boolean })
   /** The player called a tug for it (tow.ts, 3A.8): it arrives at `dueTick`. */
   | (AircraftEvent & { type: 'tow-called'; dueTick: number })
+  /** The player called off the tug that was on its way (tow.ts, 3A.17): it takes instructions, and the tow isn't counted. */
+  | (AircraftEvent & { type: 'tow-cancelled' })
   /** The player's tug call wasn't taken, and nothing changed: `reason` says why. */
   | (AircraftEvent & { type: 'tow-refused'; reason: string })
   /** The tug arrived and is pulling it back clear of `junction` (its name, junctionName). */

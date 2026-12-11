@@ -4,7 +4,11 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-25 of 39 tasks done: 3A.1–3A.13, 3B.1–3B.10, 3D.1 and 3D.4.
+26 of 39 tasks done: 3A.1–3A.13, 3A.17, 3B.1–3B.10, 3D.1 and 3D.4.
+
+**3A.17:** cancel a tug. T again (or `DAL4 tow` again) while the tug is still coming calls it off: the
+aircraft takes instructions at once, and the tow doesn't count in the report (Q). Once it's towing,
+refused, saying why.
 
 **3B.10:** staging the 31L line, from playtest B.
 - **JA and JB are 31L departure lines,** one plane each, taking off from the intersection.
@@ -53,6 +57,17 @@ Next: Q orders.
 
 ## Completed
 
+- [x] 3A.17 — Cancel a tug — done 2026-12-11 (a helper in a worktree; reviewed and merged by me).
+  Q's verdict in play **pending**. Decisions in Deviations "3A.17". Verified:
+  - **Called off** (`tow.ts` `cancelTow`, a `tow-cancelled` event, the log's "DAL4: tug called off"):
+    `tow.test.ts`, red (it was refused, "a tug is already on its way") then green: the tug's record and
+    its `rules.tows` entry are gone, `DAL4 taxi 27 via A` is taken, and no tug comes.
+  - **Under tow, refused:** "under tow: it can't be called off". The old refusal test was changed; red
+    then green. `event-log.test.ts`: the log line, red then green.
+  - **In a browser:** not tried. The only stopped aircraft was on a ramp lane, where a tug is refused,
+    correctly. Q to try it in play.
+  - typecheck exit 0; `npm test` 1234 of 1234 with 3A.15, 3A.16 and 3A.18; `npm run test:smoke` 3 of 3
+    (the bot never calls a tug); the full soak 10 of 10, with 3A.18.
 - [x] 3B.10 — Staging the 31L line — done 2026-12-11 (me, inline on main). Q's verdict in
   play **pending**. Decisions in Deviations "3B.10". Verified:
   - **The lines** (`KJFK.overrides.json`): KJFK validates, with the same 3 warnings as before.
@@ -1540,6 +1555,12 @@ Next: Q orders.
   the second. Held short of J, or still rolling, it can go. The acceptance test holds it short.
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
+
+### 3A.17 — Cancel a tug (2026-12-11)
+
+- **The same call again calls it off,** while the tug is still coming: T, or `DAL4 tow`. No new command.
+- **A cancelled tug doesn't count** in the report's tows (Q): its `rules.tows` entry is removed.
+- **Once towing, refused:** a tug half-way through a pull can't be undone.
 
 ### 3B.10 — Staging the 31L line (2026-12-11)
 

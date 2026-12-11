@@ -154,6 +154,8 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     }
     case 'tow-called':
       return { kind: 'info', text: `${event.callsign}: tug called, here in about ${Math.round((event.dueTick - event.tick) / context.tickHz / 60)} min` };
+    case 'tow-cancelled':
+      return { kind: 'info', text: `${event.callsign}: tug called off` };
     case 'tow-refused':
       return { kind: 'unable', text: `${event.callsign}: no tug: ${event.reason}` };
     case 'tow-started':
