@@ -64,6 +64,21 @@ export function logAired(log: RadioLogEntry[], tick: number, line: { clip: numbe
   log.push({ kind: 'pilot', ...at(tick), callsign: line.callsign, text: line.text, clip: line.clip });
 }
 
+/**
+ * What the log shows for a selection (3A.15; Q: the log is hard to read with every aircraft's lines):
+ * with aircraft selected, only the entries whose callsign is one of them (a line with no callsign,
+ * a station's, isn't any aircraft's); with none, all of it, the same array.
+ */
+export function filterLog(log: readonly RadioLogEntry[], selected: readonly string[]): readonly RadioLogEntry[] {
+  if (selected.length === 0) return log;
+  return log.filter((e) => e.callsign !== null && selected.includes(e.callsign));
+}
+
+/** The note that the log is filtered, "DAL4, JBU12 only"; null when it shows everything. */
+export function filterLabel(selected: readonly string[]): string | null {
+  return selected.length === 0 ? null : `${selected.join(', ')} only`;
+}
+
 /** The session log's row for a typed, drawn or key transmission (3A.7): its text and the sim's answer. */
 export function typedRow(text: string, callsign: string | null, events: readonly SimEvent[], context: LogContext): TypedRow {
   return {

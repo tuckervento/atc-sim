@@ -81,6 +81,11 @@
         color: #0a0e14;
         background: #ff8f40;
       }
+      /* Departures out against metering's limit (3A.15): orange while ramp holds departures at their gates. */
+      .status .out.holding {
+        color: #ff8f40;
+        font-weight: bold;
+      }
       .status .counts {
         margin-left: auto;
       }
@@ -468,34 +473,87 @@
         border: 1px solid var(--edge);
         border-radius: 6px;
       }
-      .legend h1 {
-        margin: 0 0 2px;
-        font-size: 15px;
-      }
       .legend p {
         margin: 4px 0;
       }
-      .legend ul {
-        margin: 6px 0;
+      .legend .license {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      /* The help screen (3A.15): the console's commands and the colour key, over the page; ? or Esc closes it. */
+      .help-screen {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding: 48px 16px;
+        overflow: auto;
+        background: rgba(5, 8, 12, 0.7);
+      }
+      .help-screen[hidden] {
+        display: none;
+      }
+      .help-card {
+        position: relative;
+        width: min(760px, 100%);
+        padding: 14px 20px 18px;
+        /* Opaque: --panel is translucent, and the map's labels showed through the text. */
+        background: #0d1117;
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+      }
+      .help-card h1 {
+        margin: 0 0 2px;
+        font-size: 18px;
+      }
+      .help-card h2 {
+        margin: 0 0 4px;
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+      .help-card .help-airport {
+        margin: 0 0 12px;
+        color: var(--dim);
+      }
+      .help-card .help-close {
+        position: absolute;
+        top: 12px;
+        right: 14px;
+        font: inherit;
+        color: var(--text);
+        background: #1b2430;
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+        padding: 3px 10px;
+        cursor: pointer;
+      }
+      .help-groups {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 14px 24px;
+      }
+      .help-groups ul {
+        margin: 0;
         padding: 0;
         list-style: none;
       }
-      .legend li {
+      .help-groups li {
+        margin: 3px 0;
+      }
+      .help-groups .help-colors li {
         display: flex;
         align-items: center;
         gap: 8px;
-        margin: 3px 0;
       }
-      .legend .swatch {
+      .help-groups .swatch {
         width: 14px;
         height: 14px;
         border-radius: 3px;
         flex: none;
-      }
-      .legend .hint,
-      .legend .license {
-        color: var(--dim);
-        font-size: 12px;
       }
       .legend button {
         margin-top: 4px;

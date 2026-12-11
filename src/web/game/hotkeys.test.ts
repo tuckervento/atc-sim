@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hotkeyFor, type KeyPress } from './hotkeys.ts';
 
-const key = (k: string, more: Partial<KeyPress> = {}): KeyPress => ({ key: k, inTextField: false, ctrl: false, meta: false, alt: false, repeat: false, drawing: false, ...more });
+const key = (k: string, more: Partial<KeyPress> = {}): KeyPress => ({ key: k, inTextField: false, ctrl: false, meta: false, alt: false, repeat: false, drawing: false, helpOpen: false, ...more });
 
 describe('hotkeyFor', () => {
   it('R requests a crossing, T calls a tug (3A.8, Q), P pauses, Escape deselects, Enter goes to the console, either case', () => {
@@ -65,5 +65,13 @@ describe('hotkeyFor', () => {
     expect(hotkeyFor(key('L'))).toBe('toggle-radio-log');
     expect(hotkeyFor(key('l', { drawing: true }))).toBe('toggle-radio-log');
     expect(hotkeyFor(key('l', { inTextField: true }))).toBeNull();
+  });
+
+  it('? toggles the help screen (3A.15), not in the console; Escape closes it when it is open, before deselecting or dropping a route', () => {
+    expect(hotkeyFor(key('?'))).toBe('toggle-help');
+    expect(hotkeyFor(key('?', { inTextField: true }))).toBeNull();
+    expect(hotkeyFor(key('Escape', { helpOpen: true }))).toBe('toggle-help');
+    expect(hotkeyFor(key('Escape', { helpOpen: true, drawing: true }))).toBe('toggle-help');
+    expect(hotkeyFor(key('Escape'))).toBe('deselect');
   });
 });

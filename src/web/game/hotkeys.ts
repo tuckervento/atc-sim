@@ -11,6 +11,7 @@
 //   have focus"). In the console, Enter applies the command; the console handles that itself.
 // - H, C, M: hold position, continue, monitor the next facility, for the selected aircraft (3A.2).
 // - L: show or hide the radio log (3A.7; Q picked L).
+// - ?: show or hide the help screen (3A.15); Escape closes it while it's open.
 // - While a route is being drawn on the map (3A.2): Enter sends it, Escape drops it, Backspace
 //   undoes its last leg. Otherwise Enter and Escape are as above.
 
@@ -30,7 +31,8 @@ export type Hotkey =
   | 'send-route'
   | 'cancel-route'
   | 'undo-leg'
-  | 'toggle-radio-log';
+  | 'toggle-radio-log'
+  | 'toggle-help';
 
 /** The parts of a KeyboardEvent this reads. */
 export interface KeyPress {
@@ -44,6 +46,8 @@ export interface KeyPress {
   repeat: boolean;
   /** A route is being drawn on the map (3A.2). */
   drawing: boolean;
+  /** The help screen is open (3A.15): Escape closes it first, before it deselects or drops a route. */
+  helpOpen: boolean;
 }
 
 export function hotkeyFor(press: KeyPress): Hotkey | null {
@@ -60,7 +64,10 @@ export function hotkeyFor(press: KeyPress): Hotkey | null {
     case 'p':
     case 'P':
       return 'toggle-pause';
+    case '?':
+      return 'toggle-help';
     case 'Escape':
+      if (press.helpOpen) return 'toggle-help';
       return press.drawing ? 'cancel-route' : 'deselect';
     case 'Enter':
       return press.drawing ? 'send-route' : 'focus-console';

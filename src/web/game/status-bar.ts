@@ -4,7 +4,7 @@
 // (3C.1) joins it later. Pure: no DOM.
 
 import { configurationIdOf } from '../../airport/graph.ts';
-import { crossingRequests, TICK_HZ } from '../../sim/sim.ts';
+import { crossingRequests, gateMetering, listAircraft, TICK_HZ } from '../../sim/sim.ts';
 import { counterRows, type CounterValues } from './counters.ts';
 import { formatSimTime } from './event-log.ts';
 import type { Session } from './session.ts';
@@ -21,6 +21,8 @@ export interface StatusBar {
   tower: string;
   /** The traffic manager's notices (3B.5): "GROUND STOP ATL until 14:52 · NEW RELEASE DAL4 15:07". Empty: none. */
   notice: string;
+  /** Departures out against metering's limit (3A.15): "OUT 8/10"; `holding` while ramp keeps departures at their gates (shown orange). */
+  out: { text: string; holding: boolean };
   /** The live counters on one line (counters.ts): "DEP 12 ARR 15 · 27 · 14.2/h · peak 20.0/h · unauth 0". */
   counts: string;
 }
@@ -28,6 +30,8 @@ export interface StatusBar {
 const PLACEHOLDER = '—';
 /** How long a new release time shows, seconds; after that it's on the strip. */
 const NEW_RELEASE_S = 120;
+/** How many held departures a ground stop's notice names before "+n". */
+const NAMED_HELD = 3;
 
 export function statusBar(session: Session): StatusBar {
   return {
@@ -36,6 +40,7 @@ export function statusBar(session: Session): StatusBar {
     config: configText(session),
     tower: towerText(session),
     notice: noticeText(session),
+    out: outText(session),
     counts: countsText(session.counters.read()),
   };
 }
@@ -64,9 +69,23 @@ function noticeText(session: Session): string {
   const { groundStop, newRelease } = trafficManager;
   const at = (t: number) => timeOfDay(session.startOfDayMin, t);
   return [
-    ...(groundStop ? [`GROUND STOP ${groundStop.destination} until ${at(groundStop.untilTick)}`] : []),
+    ...(groundStop ? [`GROUND STOP ${groundStop.destination} until ${at(groundStop.untilTick)}${heldNames(session)}`] : []),
     ...(newRelease && tick - newRelease.tick < NEW_RELEASE_S * TICK_HZ ? [`NEW RELEASE ${newRelease.callsign} ${at(newRelease.releaseTick)}`] : []),
   ].join(' · ');
+}
+
+/** The departures a ground stop holds, " (DAL4, JBU12)": still on the ground, at most NAMED_HELD, then "+n". Empty with none. */
+function heldNames(session: Session): string {
+  const held = listAircraft(session.sim).filter((a) => a.groundStopped && !a.airborne);
+  if (held.length === 0) return '';
+  const names = held.slice(0, NAMED_HELD).map((a) => a.callsign).join(', ');
+  return ` (${names}${held.length > NAMED_HELD ? ` +${held.length - NAMED_HELD}` : ''})`;
+}
+
+/** "OUT 8/10" (3A.15): departures out of their gates against metering's limit; holding while ramp keeps departures at their gates. */
+function outText(session: Session): { text: string; holding: boolean } {
+  const { out, limit, holding } = gateMetering(session.sim);
+  return { text: `OUT ${out}/${limit}`, holding };
 }
 
 export function countsText(v: CounterValues | null): string {

@@ -28,7 +28,7 @@ import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCro
 import { createSilentRadio } from './game/silent-radio.ts';
 import { statusBar } from './game/status-bar.ts';
 import { stripsOf } from './game/strips.ts';
-import { buildRadioLog, buildSidePanel, buildStatusBar, type SidePanel, type StatusBarView } from './game/ui.ts';
+import { buildHelp, buildRadioLog, buildSidePanel, buildStatusBar, type HelpContent, type SidePanel, type StatusBarView } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
 import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.ts';
 import { mountMap, type MapHandle } from './map/map-view.ts';
@@ -143,10 +143,12 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     },
     onPickStrip: (callsign, shift) => select(click(selection, callsign, shift)),
     onToggleRadioLog: () => toggleRadioLog(),
+    onToggleHelp: () => help.toggle(),
   });
   const status: StatusBarView = buildStatusBar();
   const radioLog = buildRadioLog();
-  root.replaceChildren(status.element, mapBox, legend(airport, () => map.fit()), panel.element, radioLog.element);
+  const help = buildHelp(helpContent(airport), () => help.toggle());
+  root.replaceChildren(status.element, mapBox, mapCorner(airport, () => map.fit()), panel.element, radioLog.element, help.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
     onPick: (callsign, clicked) => pick(callsign, clicked),
     // While a route is drawn, only an aircraft on ground's frequency, by its body, takes a click:
@@ -165,7 +167,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   if (voice !== null) panel.appendLines([infoLine(session, voice.on ? voice.voice.status : `Voice off: ${voice.reason}`)]);
   radio?.onProblem((message) => panel.appendLines([infoLine(session, `Voice: ${message}`)]));
   const talk = radio?.attach(session, (lines) => panel.appendLines(lines)) ?? null;
-  radioLog.update(session.radioLog);
+  radioLog.update(session.radioLog, []);
 
   /** L or the button (3A.7): the radio log shown or hidden; shown, the map gives it its bottom. */
   function toggleRadioLog(): void {
@@ -184,6 +186,8 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     // A route being drawn is for the primary aircraft: another primary, or none, drops it.
     if (draft !== null && primary(next) !== draft.callsign) setDraft(null);
     map.setSelected(colorsOf(next));
+    // The radio log follows the selection (3A.15), at once rather than at the next frame.
+    radioLog.update(session.radioLog, next.map((s) => s.callsign));
     highlightGates();
     refreshCards();
     refreshStrips();
@@ -322,10 +326,11 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   window.addEventListener('keydown', (ev) => {
     const target = ev.target;
     const inTextField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-    const key = hotkeyFor({ key: ev.key, inTextField, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey, repeat: ev.repeat, drawing: draft !== null });
+    const key = hotkeyFor({ key: ev.key, inTextField, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey, repeat: ev.repeat, drawing: draft !== null, helpOpen: help.isOpen() });
     if (key === null) return;
     ev.preventDefault();
-    if (key === 'toggle-pause') togglePause();
+    if (key === 'toggle-help') help.toggle();
+    else if (key === 'toggle-pause') togglePause();
     else if (key === 'deselect') select(clear(selection));
     else if (key === 'focus-console') panel.focusInput();
     else if (key === 'request-crossing') {
@@ -385,7 +390,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
       if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
       if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
       if (now - stripsShownAt >= 500) refreshStrips();
-      radioLog.update(session.radioLog);
+      radioLog.update(session.radioLog, selection.map((s) => s.callsign));
       map.setCommittedExits(committedExits(session.sim));
       map.setOccupiedSegments(occupiedSegments(session.sim));
       map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
@@ -463,27 +468,24 @@ function refreshStatus(session: Session, status: StatusBarView, panel: SidePanel
   panel.setPaused(session.controls.paused);
 }
 
-function legend(airport: Airport, onFit: () => void): HTMLElement {
-  const box = el('aside', 'legend');
-  box.append(el('h1', '', `${airport.id} · ${airport.name}`));
+/** What the help screen shows of the airport (3A.15): its name and configuration, and the colour key the bottom-left pane used to hold. */
+function helpContent(airport: Airport): HelpContent {
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
-  box.append(el('p', 'config', config ? config.name : 'No runway configuration in the data'));
-  const keys: [string, string][] = [
-    [RUNWAY_USE_COLOR.departures, 'Departure (runway and aircraft)'],
-    [RUNWAY_USE_COLOR.arrivals, 'Arrival (runway and aircraft)'],
-    [DELAYED_COLOR, "Can't go yet (release, ground stop, no gate); pads and penalty box"],
-  ];
-  const list = el('ul', '');
-  for (const [color, text] of keys) {
-    const item = el('li', '');
-    const swatch = el('span', 'swatch');
-    swatch.style.background = color;
-    item.append(swatch, document.createTextNode(text));
-    list.append(item);
-  }
-  box.append(list);
-  box.append(el('p', 'hint', 'Drag to pan · wheel to zoom · click an aircraft to select it'));
+  return {
+    airport: `${airport.id} · ${airport.name}`,
+    configuration: config ? config.name : 'No runway configuration in the data',
+    colors: [
+      { color: RUNWAY_USE_COLOR.departures, text: 'Departure (runway and aircraft)' },
+      { color: RUNWAY_USE_COLOR.arrivals, text: 'Arrival (runway and aircraft)' },
+      { color: DELAYED_COLOR, text: "Can't go yet (release, ground stop, no gate); pads and penalty box" },
+    ],
+  };
+}
+
+/** Bottom-left of the map: "Fit airport", and the data's attribution, which stays on the map at all times (the OpenStreetMap licence). */
+function mapCorner(airport: Airport, onFit: () => void): HTMLElement {
+  const box = el('aside', 'legend');
   const fit = el('button', '', 'Fit airport');
   fit.addEventListener('click', onFit);
   box.append(fit);

@@ -42,6 +42,7 @@ import { bodyAxisOf } from './footprint.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, recallable, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
+import { departureDemand, meterCapacity } from './metering.ts';
 import { groundStopOf, initialTrafficManager, trafficManagerDecide, type TrafficManagerOptions } from './traffic-manager.ts';
 import { dropTow, towDecide, towMove } from './tow.ts';
 import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, startWarmTurnaround, WARM_FULL_MISSES, warmStartAt, type RampOptions, type WarmStart } from './ramp.ts';
@@ -428,6 +429,14 @@ export function getGridlocks(sim: Sim): readonly Readonly<Gridlock>[] {
 /** Every tug the player has called, oldest first (tow.ts, 3A.8). The sim's own records: don't change them. */
 export function getTows(sim: Sim): readonly Readonly<{ tick: number; callsign: string }>[] {
   return sim.world.rules.tows;
+}
+
+/**
+ * Ramp's metering at a glance (metering.ts, 3A.15): the departures out of their gates and not yet
+ * airborne, the number metering lets be out, and whether ramp is holding departures at their gates now.
+ */
+export function gateMetering(sim: Sim): { out: number; limit: number; holding: boolean } {
+  return { out: departureDemand(sim).length, limit: meterCapacity(sim), holding: sim.world.ramp.metering !== null };
 }
 
 /** Every metering gate hold, oldest first (metering.ts, 3B.4). The sim's own records: don't change them. */

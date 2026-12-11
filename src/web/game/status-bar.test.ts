@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
+import { departureDemand, meterCapacity } from '../../sim/metering.ts';
 import { addAircraft, step } from '../../sim/sim.ts';
 import { createSession, submit } from './session.ts';
 import { countsText, statusBar } from './status-bar.ts';
@@ -14,6 +15,7 @@ describe('the status bar (3A.6): clock, configuration, pending tower requests, c
       config: '27 DEP/ARR · 36 ARR',
       tower: 'TWR: —',
       notice: '',
+      out: { text: `OUT 0/${meterCapacity(s.sim)}`, holding: false },
       counts: 'DEP — ARR — · — · —/h · peak —/h · unauth —',
     });
   });
@@ -40,6 +42,31 @@ describe('the status bar (3A.6): clock, configuration, pending tower requests, c
     expect(statusBar(s).notice).toBe('GROUND STOP ATL until 14:52');
     tm.groundStop = null;
     expect(statusBar(s).notice).toBe('');
+  });
+
+  it('the ground stop names the departures it holds (3A.15): those on the ground bound there, at most three, then "+n"; none named when none is on the ground', () => {
+    const s = createSession(loadAirport(testAirport), { seed: 1, level: 'busy' });
+    const tm = s.sim.world.trafficManager;
+    if (!tm) throw new Error('no traffic manager at busy');
+    tm.nextReleaseTick = null;
+    tm.groundStop = { destination: 'ATL', fromTick: 0, untilTick: 52 * 600 };
+    expect(statusBar(s).notice).toBe('GROUND STOP ATL until 14:52');
+    const nodes: [string, string][] = [['rb7', 'rb7-l7A'], ['aC', 'aTB-aC'], ['aW', 'aW-aK'], ['aK', 'aW-aK']];
+    for (const [i, [node, via]] of nodes.entries()) addAircraft(s.sim, { callsign: `DAL${i + 1}`, type: 'A320', terminal: 'T1', destination: i === 1 ? 'LHR' : 'ATL', at: { kind: 'node', node, arrivedVia: via } });
+    expect(statusBar(s).notice).toBe('GROUND STOP ATL until 14:52 (DAL1, DAL3, DAL4)');
+    addAircraft(s.sim, { callsign: 'DAL5', type: 'A320', terminal: 'T1', destination: 'ATL', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    expect(statusBar(s).notice).toBe('GROUND STOP ATL until 14:52 (DAL1, DAL3, DAL4 +1)');
+  });
+
+  it('"OUT 8/10" (3A.15): the departures out against metering\'s limit; orange (holding) only while ramp holds departures at their gates', () => {
+    const s = createSession(loadAirport(testAirport), { seed: 1 });
+    const limit = meterCapacity(s.sim);
+    expect(statusBar(s).out).toEqual({ text: `OUT 0/${limit}`, holding: false });
+    addAircraft(s.sim, { callsign: 'DAL1', type: 'A320', terminal: 'T1', destination: 'ATL', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    expect(departureDemand(s.sim)).toHaveLength(1);
+    expect(statusBar(s).out).toEqual({ text: `OUT 1/${limit}`, holding: false });
+    s.sim.world.ramp.metering = 'traffic';
+    expect(statusBar(s).out).toEqual({ text: `OUT 1/${limit}`, holding: true });
   });
 
   it('the counts on one line', () => {

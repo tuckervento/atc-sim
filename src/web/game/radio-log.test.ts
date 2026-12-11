@@ -7,7 +7,7 @@ import { Radio, type Clock } from '../../voice/radio.ts';
 import { silentSink } from '../../voice/silent-sink.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import { formatSimTime } from './event-log.ts';
-import { NOT_UNDERSTOOD, NOTHING_HEARD, typedRow, type RadioLogEntry } from './radio-log.ts';
+import { filterLog, filterLabel, NOT_UNDERSTOOD, NOTHING_HEARD, typedRow, type RadioLogEntry } from './radio-log.ts';
 import { extendTo, sendText, startDraft } from './route-draw.ts';
 import { applyHeard, createSession, requestCrossing, submit, type Session } from './session.ts';
 import { createSpeaker, type Speaker } from './voice.ts';
@@ -179,5 +179,26 @@ describe('the radio log (3A.7): a transcript of the frequency', () => {
     expect(session.radioLog).toEqual([
       { kind: 'pilot', tick: session.openedTick, time: formatSimTime(session.openedTick / TICK_HZ), callsign: speaker.trace[0]?.callsign, text: speaker.trace[0]?.text, clip: speaker.trace[0]?.clip },
     ]);
+  });
+});
+
+describe('the log follows the selection (3A.15; Q)', () => {
+  const pilot = (callsign: string | null, text: string): RadioLogEntry => ({ kind: 'pilot', tick: 0, time: '0:00', callsign, text, clip: 0 });
+  const player = (callsign: string | null, said: string): RadioLogEntry => ({ kind: 'player', tick: 0, time: '0:00', callsign, said });
+  const log = [pilot('DAL4', 'ready'), player('DAL4', 'DAL4 hold'), pilot('JBU12', 'pushing'), pilot(null, 'station'), player(null, 'not understood')];
+
+  it('with none selected, every entry', () => {
+    expect(filterLog(log, [])).toBe(log);
+  });
+
+  it('with some selected, only the entries whose callsign is one of them', () => {
+    expect(filterLog(log, ['DAL4']).map((e) => e.callsign)).toEqual(['DAL4', 'DAL4']);
+    expect(filterLog(log, ['DAL4', 'JBU12']).map((e) => e.callsign)).toEqual(['DAL4', 'DAL4', 'JBU12']);
+  });
+
+  it('says when it is filtered: "DAL4 only", "DAL4, JBU12 only"; nothing when not', () => {
+    expect(filterLabel([])).toBeNull();
+    expect(filterLabel(['DAL4'])).toBe('DAL4 only');
+    expect(filterLabel(['DAL4', 'JBU12'])).toBe('DAL4, JBU12 only');
   });
 });

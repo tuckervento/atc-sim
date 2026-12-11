@@ -9,7 +9,7 @@ import type { ParseError } from '../../sim/terse.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
 import type { PanelCard } from './card.ts';
 import type { LogLine } from './event-log.ts';
-import { NOTHING_HEARD, type RadioLogEntry } from './radio-log.ts';
+import { filterLabel, filterLog, NOTHING_HEARD, type RadioLogEntry } from './radio-log.ts';
 import type { StatusBar } from './status-bar.ts';
 import type { Strip, StripBay } from './strips.ts';
 
@@ -28,6 +28,8 @@ export interface SidePanelHandlers {
   onPickStrip(callsign: string, shift: boolean): void;
   /** The "Radio log (L)" button (3A.7): show or hide it, as L does. */
   onToggleRadioLog(): void;
+  /** The "Help (?)" button (3A.15): show or hide the help screen, as ? does. */
+  onToggleHelp(): void;
 }
 
 /** "End session" needs a second click within this to end it (3A.5; Q: click twice). */
@@ -92,7 +94,9 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
   // The radio log's toggle (3A.7), beside L.
   const radioLog = el('button', 'radio', 'Radio log (L)');
   radioLog.addEventListener('click', () => handlers.onToggleRadioLog());
-  bar.append(el('h1', '', title), pause, speeds, radioLog, end);
+  const help = el('button', 'help', 'Help (?)');
+  help.addEventListener('click', () => handlers.onToggleHelp());
+  bar.append(el('h1', '', title), pause, speeds, radioLog, help, end);
 
   // Flight strips (3A.6): Departures, then Arrivals. A click selects; delegated, as they're redrawn.
   const strips = el('div', 'strips');
@@ -126,7 +130,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
   input.setAttribute('aria-label', 'Dev console: terse command');
   const error = el('p', 'error');
   error.hidden = true;
-  const hint = el('p', 'hint', 'Enter applies · ↑/↓ history · Esc leaves the console, Enter comes back. On the map: click an aircraft, R asks tower for its crossing, T calls a tug, P pauses. Route it: click along taxiways, Option-click marks a hold-short or crossing, Enter or right-click sends, Backspace undoes, Esc drops it; H hold, C continue, M monitor. L shows the radio log.');
+  const hint = el('p', 'hint', 'Enter applies · ↑/↓ history · Esc leaves the console, then ? opens the help');
   form.append(input, error, hint);
 
   let history: History = emptyHistory();
@@ -260,8 +264,11 @@ export interface RadioLogView {
   element: HTMLElement;
   /** Shows it if hidden, else hides it; returns whether it's shown now. */
   toggle(): boolean;
-  /** Adds the entries not shown yet: the log only grows. */
-  update(entries: readonly RadioLogEntry[]): void;
+  /**
+   * Adds the entries not shown yet: the log only grows. With aircraft `selected` (3A.15), only
+   * theirs show and the heading says so; a changed selection redraws the list from the start.
+   */
+  update(entries: readonly RadioLogEntry[], selected: readonly string[]): void;
 }
 
 export function buildRadioLog(): RadioLogView {
@@ -269,8 +276,11 @@ export function buildRadioLog(): RadioLogView {
   element.hidden = true;
   element.setAttribute('aria-label', 'Radio log');
   const list = el('ol', '');
-  element.append(el('h2', '', 'Radio log (L)'), list);
+  const heading = el('h2', '', 'Radio log (L)');
+  element.append(heading, list);
+  /** How many of the session's entries have been considered (shown or filtered out). */
   let shown = 0;
+  let filter = '';
   const toBottom = () => {
     list.scrollTop = list.scrollHeight;
   };
@@ -281,11 +291,20 @@ export function buildRadioLog(): RadioLogView {
       if (!element.hidden) toBottom();
       return !element.hidden;
     },
-    update(entries) {
-      if (entries.length === shown) return;
+    update(entries, selected) {
+      const key = selected.join(',');
+      const changed = key !== filter;
+      if (!changed && entries.length === shown) return;
       if (entries.length < shown) throw new Error(`the radio log shrank from ${shown} entries to ${entries.length}`);
-      const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
-      for (const e of entries.slice(shown)) list.append(radioLogItem(e));
+      const atBottom = changed || list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
+      if (changed) {
+        filter = key;
+        shown = 0;
+        list.replaceChildren();
+        const label = filterLabel(selected);
+        heading.textContent = label === null ? 'Radio log (L)' : `Radio log (L) · ${label}`;
+      }
+      for (const e of filterLog(entries.slice(shown), selected)) list.append(radioLogItem(e));
       shown = entries.length;
       while (list.childElementCount > LOG_LIMIT) list.firstElementChild?.remove();
       if (atBottom) toBottom();
@@ -323,8 +342,10 @@ export function buildStatusBar(): StatusBarView {
   const config = el('span', 'config');
   const tower = el('span', 'tower');
   const notice = el('span', 'notice');
+  const out = el('span', 'out');
+  out.title = 'Departures out of their gates, against the most ramp lets be out; orange while it holds departures at their gates';
   const counts = el('span', 'counts');
-  element.append(clock, elapsed, config, notice, tower, counts);
+  element.append(clock, elapsed, config, notice, tower, out, counts);
   return {
     element,
     set(bar, paused) {
@@ -335,8 +356,88 @@ export function buildStatusBar(): StatusBarView {
       tower.textContent = bar.tower;
       notice.textContent = bar.notice;
       notice.hidden = bar.notice === '';
+      out.textContent = bar.out.text;
+      out.classList.toggle('holding', bar.out.holding);
       counts.textContent = bar.counts;
     },
+  };
+}
+
+/** The help screen (3A.15): an overlay over the page, opened by ? or the button, closed by Esc, the button or a click outside it. */
+export interface HelpView {
+  element: HTMLElement;
+  /** Shows it if hidden, else hides it. */
+  toggle(): void;
+  isOpen(): boolean;
+}
+
+/** What the help screen says: the airport's facts and the colour key (from the old bottom-left pane), then the keys and commands (from the console's hint). */
+export interface HelpContent {
+  airport: string;
+  configuration: string;
+  colors: ReadonlyArray<{ color: string; text: string }>;
+}
+
+/** Short lists, grouped (Q: the console's paragraph was too hard to read). */
+const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = [
+  {
+    title: 'Console',
+    lines: ['Enter applies the command', '↑ / ↓ recall earlier commands', 'Esc leaves the console; Enter comes back to it', 'Space talks (push-to-talk), with voice on'],
+  },
+  {
+    title: 'Map',
+    lines: ['Click an aircraft to select it; Shift-click adds or removes one', 'Drag to pan, wheel to zoom', 'Click nothing, or Esc, to deselect', 'The radio log shows only the selected aircraft'],
+  },
+  {
+    title: 'Drawing a route',
+    lines: ['Click along taxiways', 'Option-click marks a hold-short or a crossing', 'Enter or right-click sends it', 'Backspace undoes the last leg', 'Esc drops it'],
+  },
+  {
+    title: 'Keys (for the selected aircraft)',
+    lines: ['R asks tower for its runway crossing', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4 set the speed', 'L shows the radio log · ? shows this help'],
+  },
+];
+
+export function buildHelp(content: HelpContent, onClose: () => void): HelpView {
+  const element = el('div', 'help-screen');
+  element.hidden = true;
+  element.setAttribute('role', 'dialog');
+  element.setAttribute('aria-label', 'Help');
+  const card = el('div', 'help-card');
+  const close = el('button', 'help-close', 'Close (Esc)');
+  close.addEventListener('click', () => onClose());
+  // A click on the backdrop, outside the card, closes it too.
+  element.addEventListener('click', (ev) => {
+    if (ev.target === element) onClose();
+  });
+  card.append(close, el('h1', '', 'Help'), el('p', 'help-airport', `${content.airport} · ${content.configuration}`));
+  const groups = el('div', 'help-groups');
+  for (const group of HELP_GROUPS) {
+    const section = el('section', '');
+    const list = el('ul', '');
+    for (const line of group.lines) list.append(el('li', '', line));
+    section.append(el('h2', '', group.title), list);
+    groups.append(section);
+  }
+  const colors = el('section', '');
+  const colorList = el('ul', 'help-colors');
+  for (const { color, text } of content.colors) {
+    const item = el('li', '');
+    const swatch = el('span', 'swatch');
+    swatch.style.background = color;
+    item.append(swatch, document.createTextNode(text));
+    colorList.append(item);
+  }
+  colors.append(el('h2', '', 'Colors'), colorList);
+  groups.append(colors);
+  card.append(groups);
+  element.append(card);
+  return {
+    element,
+    toggle() {
+      element.hidden = !element.hidden;
+    },
+    isOpen: () => !element.hidden,
   };
 }
 

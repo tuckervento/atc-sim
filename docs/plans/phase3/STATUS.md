@@ -1,10 +1,18 @@
 # STATUS
 
-_Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A.14, 3D.4, 3B.2)_
+_Last updated: 2026-12-11 (3A.15–3A.17 done, Q's play checks pending; 3A.18 built, held for a look at the soak)_
 
 ## Snapshot
 
-27 of 39 tasks done: 3A.1–3A.13, 3A.16, 3A.17, 3B.1–3B.10, 3D.1 and 3D.4.
+28 of 39 tasks done: 3A.1–3A.13, 3A.15–3A.17, 3B.1–3B.10, 3D.1 and 3D.4.
+
+**3A.15:** declutter.
+- **A help screen:** `?` or the Help button; Esc closes it. The console's command help and the map's
+  colour key moved into it. The map's corner keeps Fit airport and the OSM licence.
+- **The radio log follows the selection** (Q): with aircraft selected, only their lines, and it says so.
+- **The ground-stop notice names whom it holds:** "GROUND STOP ATL until 14:52 (DAL4, JBU12)".
+- **"OUT 6/10" in the status bar:** departures out of their gates against metering's limit, orange
+  while ramp holds departures at their gates.
 
 **3A.16:** the report says who. Each count (unauthorized crossings, gridlocks, tows, missed windows,
 ATC delay) opens to list its aircraft, with the time; misses say "(yours)"; the delay lists aircraft of
@@ -56,11 +64,25 @@ silently didn't take. Those are 3B.9–3B.11. The clutter is 3A.15.
 
 Playtest B and after added 3B.9–3B.11 and 3A.15–3A.18.
 
-**Checks (3B.10):** typecheck exit 0; `npm test` 1214 of 1214; **soak 10 of 10 at full peak**, jammed 0.
-Next: Q orders.
+**Checks (3A.15–3A.17, built alongside 3A.18 by three helpers):** typecheck exit 0; `npm test` 1234 of 1234
+with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18's soak is in Next Up).
+Next: the look at 3A.18's soak, then Q orders.
 
 ## Completed
 
+- [x] 3A.15 — Declutter — done 2026-12-11 (a helper in a worktree; reviewed and merged by me).
+  Q's verdict in play **pending**. Decisions in Deviations "3A.15". Verified:
+  - **The radio log filter** (`radio-log.ts` `filterLog`, `filterLabel`): +3, red then green.
+  - **`?` toggles help, Esc closes it first** (`hotkeys.ts`): +1, red then green.
+  - **The status bar** (`status-bar.ts`): the notice names its departures, three then "+n", only
+    those held; `OUT n/limit`, orange only while metering holds (`sim.ts` `gateMetering`, read-only).
+    +2, red then green.
+  - **In a browser** (KJFK, seed 12345, busy): the help screen opens on `?`, two columns, opaque, the
+    colour key in it; the corner has Fit airport and the licence; `OUT 6/10` shows. The helper saw the
+    log's "· JBU1441 only" on TEST. **Not tried:** the ground-stop notice and the orange OUT (unit
+    tests only).
+  - Mine, merging: the help's tug line says T again calls it off (3A.17); an import's spacing.
+  - typecheck exit 0; `npm test` 1234 of 1234 with the others; smoke and the full soak, with 3A.18.
 - [x] 3A.16 — The report says who — done 2026-12-11 (a helper in a worktree; reviewed and merged by me).
   Q's verdict in play **pending**. Decisions in Deviations "3A.16". Verified:
   - **The rows** (`report.ts`, `details`): `report.test.ts` +3. Each count names its aircraft, and the
@@ -1573,6 +1595,15 @@ Next: Q orders.
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### 3A.15 — Declutter (2026-12-11)
+
+- **The radio log follows the selection** (Q). With nothing selected, all of it. A line about no
+  aircraft (a station's, "not understood") is hidden while anything is selected.
+- **Help is an overlay,** opaque (the panel colour let map labels through), `?` outside the console
+  only. Two lines Q didn't ask for: "Space talks" and that the log follows the selection.
+- **The notice names three held departures, then "+n".**
+- **OUT counts departures out of their gates and not yet airborne,** against metering's limit.
+
 ### 3A.16 — The report says who (2026-12-11)
 
 - **Every count opens,** closed to start (HTML `details`), so the summary stays short.
@@ -1703,13 +1734,14 @@ Next: Q orders.
 
 ## Next Up
 
-- **Q orders the next task.** Eligible by PLAN:
-  - from playtest B: 3B.11 (gentler missed windows), 3A.15 (declutter),
-    3A.16 (the report says who), 3A.17 (cancel a tug);
-  - 3A.18 (gates for the traffic a terminal gets; Q's T8 note, playing seed 12345), added at Q's word;
+- **3A.18 (gates for the traffic a terminal gets): built, not committed,** held for a look at its soak
+  (Q, 2026-12-11): seeds 2, 4 and 8 took off fewer than at 3B.10, and seed 8 had go-arounds.
+- **Then Q orders the next task.** Eligible by PLAN:
+  - from playtest B: 3B.11 (gentler missed windows);
   - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
 - **Carry:**
   - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways),
-    3B.10 (stage on JA/JB with release times).
+    3B.10 (stage on JA/JB with release times); 3A.15 (help, the filtered log, OUT, the notice); 3A.16 (an
+    opened report); 3A.17 (T, T on a tug that's coming).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.
