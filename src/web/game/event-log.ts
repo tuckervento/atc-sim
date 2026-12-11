@@ -144,7 +144,7 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
       return { kind: 'info', text: `TMU: ${event.callsign} new release ${context.clock(event.newReleaseTick)}` };
     case 'release-missed': {
       if (!context.clock) throw new Error('the log has no clock to say a new release time');
-      return { kind: 'info', text: `${event.callsign} missed its release window: new release ${context.clock(event.newReleaseTick)}` };
+      return { kind: 'info', text: `${event.callsign} missed its release window${event.yours ? ' (yours)' : ''}: new release ${context.clock(event.newReleaseTick)}` };
     }
     case 'tow-called':
       return { kind: 'info', text: `${event.callsign}: tug called, here in about ${Math.round((event.dueTick - event.tick) / context.tickHz / 60)} min` };

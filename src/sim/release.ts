@@ -18,6 +18,7 @@ import type { Airport, NodeId } from '../airport/types.ts';
 import { KNOT_MPS, TAXI_SPEED_KT, TICK_HZ } from './movement.ts';
 import { nextFloat, nextInRange, type Rng } from './rng.ts';
 import { shortestWayM } from './route.ts';
+import { missIsPlayers, noteMiss } from './delay.ts';
 import { emit, type Aircraft, type Sim } from './world.ts';
 
 /** A departure with a release must take off no more than this before or after it, seconds (PRD §4.4). */
@@ -72,6 +73,13 @@ export function drawRelease(rng: Rng, share: number, checkInTick: number, expect
  * node: pure geometry.
  */
 export function expectedTaxiOutS(sim: Sim, node: NodeId): number {
+  const m = taxiOutM(sim, node);
+  if (m === null) throw new Error(`no way over taxiways from ${node} to a departing line's hold at ${sim.index.airport.id} (configuration ${sim.tower.configuration?.id ?? 'none'})`);
+  return m / (TAXI_SPEED_KT * KNOT_MPS);
+}
+
+/** expectedTaxiOutS's way, meters; null: there's none. Cached the same. */
+export function taxiOutM(sim: Sim, node: NodeId): number | null {
   const airport = sim.index.airport;
   const config = sim.tower.configuration;
   const key = `${config?.id ?? ''}|${node}`;
@@ -90,23 +98,23 @@ export function expectedTaxiOutS(sim: Sim, node: NodeId): number {
       }),
   );
   const m = shortestWayM(sim.index, node, (e) => e.kind === 'taxiway', (n) => holds.has(n));
-  if (m === null) throw new Error(`no way over taxiways from ${node} to a departing line's hold at ${airport.id} (configuration ${config?.id ?? 'none'})`);
-  const s = m / (TAXI_SPEED_KT * KNOT_MPS);
-  byKey.set(key, s);
-  return s;
+  byKey.set(key, m);
+  return m;
 }
 
-const TAXI_OUT = new WeakMap<Airport, Map<string, number>>();
+const TAXI_OUT = new WeakMap<Airport, Map<string, number | null>>();
 
 /**
  * `ac` missed its release window (3B.2): it gets a new, later time (retimedReleaseTick), and the
- * miss is recorded for the report and emitted. A new object: the check-in event holds the old one.
+ * miss is recorded for the report, with whether it's the player's (delay.ts), and emitted. A new object: the check-in event holds the old one.
  */
 export function retimeRelease(sim: Sim, ac: Aircraft): void {
   if (ac.release === null) throw new Error(`${ac.callsign}: retiming a release it doesn't have`);
   const tick = sim.world.tick;
-  const missed = { tick, callsign: ac.callsign, releaseTick: ac.release.tick, newReleaseTick: retimedReleaseTick(tick) };
+  const yours = missIsPlayers(sim, ac);
+  const missed = { tick, callsign: ac.callsign, releaseTick: ac.release.tick, newReleaseTick: retimedReleaseTick(tick), yours };
   ac.release = { tick: missed.newReleaseTick };
+  noteMiss(sim, ac, missed.newReleaseTick, yours);
   sim.world.rules.missedReleases.push(missed);
   emit(sim, { type: 'release-missed', ...missed });
 }

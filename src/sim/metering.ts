@@ -11,13 +11,12 @@
 // asking to push isn't pulled back. A held one never calls ground: the call comes at the end of
 // its taxi-out (ramp.ts checkIn).
 //
-// The cause (a direct test, which 3B.6 may refine): the player's congestion while any departure
-// in the demand has waited on the player for PLAYER_WAIT_S (waiting.ts: no clearance, at its
-// front hold with no handoff, told to hold position, at a runway it hasn't asked to cross, at
-// one of its own hold-shorts); otherwise traffic.
+// The cause: the player's congestion while any departure in the demand has waited PLAYER_WAIT_S and
+// that wait is charged to the player (delay.ts `chargeOf`, 3B.6); otherwise traffic.
 
 import { TICK_HZ } from './movement.ts';
-import { waitingOf, type WaitReason } from './waiting.ts';
+import { waitingOf } from './waiting.ts';
+import { chargeOf } from './delay.ts';
 import { emit, type Aircraft, type GateHoldCause, type RampAircraft, type Sim } from './world.ts';
 
 /**
@@ -54,27 +53,12 @@ export function meterCapacity(sim: Sim): number {
   return [...sim.tower.ends.values()].filter((e) => e.departures).length * METER_PER_END;
 }
 
-/** The wait reasons that are the player's to end (waiting.ts). */
-function onPlayer(w: WaitReason): boolean {
-  switch (w.kind) {
-    case 'instructions':
-    case 'handoff':
-    case 'hold-position':
-    case 'hold-short':
-      return true;
-    case 'crossing':
-      return w.state === 'not-requested';
-    default:
-      return false;
-  }
-}
-
-/** Whose the backup is now: the player's while one of `demand` has waited on the player PLAYER_WAIT_S. */
+/** Whose the backup is now: the player's while one of `demand` has waited PLAYER_WAIT_S and its wait is the player's (delay.ts). */
 export function backupCause(sim: Sim, demand: readonly Aircraft[]): GateHoldCause {
   for (const a of demand) {
     if (a.controller === 'ramp') continue;
     const w = waitingOf(sim, a.callsign);
-    if (w && onPlayer(w) && sim.world.tick - w.sinceTick >= PLAYER_WAIT_S * TICK_HZ) return 'player';
+    if (w && chargeOf(sim, a)?.to === 'player' && sim.world.tick - w.sinceTick >= PLAYER_WAIT_S * TICK_HZ) return 'player';
   }
   return 'traffic';
 }

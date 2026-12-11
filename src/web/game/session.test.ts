@@ -120,6 +120,20 @@ describe('a session', () => {
     for (const a of drawn) expect(a.destination).toBe(a.role === 'arrival' ? 'T1' : '27');
   });
 
+  it("draws one that can't go yet as delayed (3B.6): here, a release it's early for", () => {
+    const session = createSession(TEST, { seed: 1 });
+    // Until a departure has called ground.
+    const ground = () => session.sim.world.aircraft.find((a) => a.role === 'departure' && a.controller === 'ground');
+    for (let i = 0; i < 600 && !ground(); i++) run(session, 1);
+    const out = ground();
+    if (!out) throw new Error('no departure out');
+    const role = () => drawnAircraft(session).find((a) => a.callsign === out.callsign)?.role;
+    expect(role()).toBe('departure');
+    out.release = { tick: session.sim.world.tick + 30 * 600 };
+    run(session, 2);
+    expect(role()).toBe('delayed');
+  });
+
   it("submits typed terse syntax: a parse error comes back with parseTerse's message and offset, and nothing is applied", () => {
     const session = createSession(TEST, { seed: 1 });
     const result = submit(session, 'DAL4 cross KE');

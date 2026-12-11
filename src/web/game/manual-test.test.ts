@@ -120,6 +120,9 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
       ['Unauthorized crossings', '0'],
       ['Gridlocks', '0'],
       ['Tows', '0'],
+      ['Missed release windows', '0'],
+      // The doc's player answers only these two, so others wait on them (3B.6).
+      ['ATC delay', expect.stringMatching(/^\d+ min/)],
     ]);
   }, 60_000);
 });

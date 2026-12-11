@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { departureDemand, METER_PER_END, meterCapacity } from './metering.ts';
-import { addAircraft, applyCommand, createSim, getAircraft, step } from './sim.ts';
+import { backupCause, departureDemand, METER_PER_END, meterCapacity, PLAYER_WAIT_S } from './metering.ts';
+import { TICK_HZ } from './movement.ts';
+import { addAircraft, applyCommand, createSim, getAircraft, step, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -40,5 +41,28 @@ describe('ramp metering: capacity and demand', () => {
     step(sim, 3000);
     expect(getAircraft(sim, 'DAL1').status).toBe('arrived');
     expect(departureDemand(sim)).toEqual([]);
+  });
+});
+
+describe("ramp metering: whose the backup is (3B.6: what's charged to the player)", () => {
+  /** A departure on A, told to hold position, for over PLAYER_WAIT_S. */
+  function held(release: { tick: number } | null): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    const ac = sim.world.aircraft[0];
+    if (!ac) throw new Error('no DAL1');
+    ac.release = release;
+    const parsed = parseTerse('DAL1 hold');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    step(sim, (PLAYER_WAIT_S + 5) * TICK_HZ);
+    return sim;
+  }
+
+  it("the player's while one waits on them; not one held for a release it's early for", () => {
+    const waiting = held(null);
+    expect(backupCause(waiting, departureDemand(waiting))).toBe('player');
+    const early = held({ tick: 20_000 });
+    expect(backupCause(early, departureDemand(early))).toBe('traffic');
   });
 });

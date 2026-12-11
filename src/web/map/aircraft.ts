@@ -35,7 +35,7 @@ export interface MapAircraft {
 /** What the sim's `AircraftView` doesn't carry yet, so the caller supplies it. */
 export interface MapAircraftExtras {
   destination: string;
-  /** Shown as 'delayed' in place of its role. The sim doesn't track delay yet (PRD §4.4, Phase 3). */
+  /** Shown as 'delayed' in place of its role: it can't go yet (the sim's `cantGo`; Q, 3B.6). */
   delayed: boolean;
   /** The player's tug for it (3A.8), if any. Optional: null or left out, none. */
   tug?: 'coming' | 'towing' | null;

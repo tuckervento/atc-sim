@@ -412,7 +412,7 @@ function snapshot(session: Session): MapAircraft[] {
   return listAircraft(session.sim).map((view) =>
     fromAircraftView(view, {
       destination: destinationOf(view, { terminal: session.terminals.get(view.callsign) ?? null, departureEnds: session.departureEnds }),
-      delayed: false,
+      delayed: view.cantGo,
       tug: tugs.get(view.callsign) ?? null,
     }),
   );

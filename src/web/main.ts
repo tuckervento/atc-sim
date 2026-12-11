@@ -463,7 +463,7 @@ function legend(airport: Airport, onFit: () => void): HTMLElement {
   const keys: [string, string][] = [
     [RUNWAY_USE_COLOR.departures, 'Departure (runway and aircraft)'],
     [RUNWAY_USE_COLOR.arrivals, 'Arrival (runway and aircraft)'],
-    [DELAYED_COLOR, 'Delayed aircraft; pads and penalty box'],
+    [DELAYED_COLOR, "Can't go yet (release, ground stop, no gate); pads and penalty box"],
   ];
   const list = el('ul', '');
   for (const [color, text] of keys) {

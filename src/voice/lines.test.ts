@@ -167,7 +167,7 @@ describe('eventLine', () => {
     const silent: SimEvent[] = [
       { tick: 1, type: 'not-on-frequency', callsign: 'DAL4', controller: 'tower' },
       // A missed release window (3B.2): the log says it; the player tells the pilot (C12).
-      { tick: 1, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200 },
+      { tick: 1, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200, yours: true },
       // Ramp metering (3B.4): the log says it.
       { tick: 1, type: 'metering', callsign: null, on: true, cause: 'traffic' },
       // The traffic manager (3B.5): the status bar, the strips and the log.

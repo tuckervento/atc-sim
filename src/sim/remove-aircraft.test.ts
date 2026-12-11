@@ -1,7 +1,7 @@
 // removeAircraft leaves nothing behind, whatever the aircraft was doing (1.14 zap, Q 2026-11-21:
 // the soak removes a stuck aircraft and plays on, so the world after must be one the sim can carry
-// on from, with no phantom waits). The score and the unauthorized crossings are history: they keep
-// the callsign, rightly.
+// on from, with no phantom waits). The score, the unauthorized crossings and the delays (3B.6) are
+// history: they keep the callsign, rightly.
 
 import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
@@ -35,10 +35,10 @@ function stepUntil(sim: Sim, done: () => boolean): void {
   throw new Error(`not done in 10 min (tick ${sim.world.tick})`);
 }
 
-/** Where `callsign` is still named in the world, outside its history (the score, unauthorized crossings). */
+/** Where `callsign` is still named in the world, outside its history (the score, unauthorized crossings, delays). */
 function leftovers(sim: Sim, callsign: string): string[] {
   const { score: _score, rules, ...rest } = sim.world;
-  const world = { ...rest, rules: { ...rules, unauthorizedCrossings: null } };
+  const world = { ...rest, rules: { ...rules, unauthorizedCrossings: null, delays: null } };
   const named = new RegExp(`(^|[^A-Z0-9])${callsign}([^A-Z0-9]|$)`);
   return Object.entries(world).flatMap(([key, value]) => {
     const text = JSON.stringify(value) ?? '';
@@ -60,6 +60,15 @@ const PHASES: Record<string, (sim: Sim) => string | undefined> = {
 };
 
 describe('removeAircraft (1.14 zap)', () => {
+  it("one that can't go yet, trapped in its line (3B.6): off both lists at once", () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: 'g744203522' } });
+    sim.world.rules.cantGo = ['DAL1'];
+    sim.world.rules.trapped = ['DAL1'];
+    removeAircraft(sim, 'DAL1');
+    expect(leftovers(sim, 'DAL1')).toEqual([]);
+  });
+
   it('KJFK soak traffic at 0.75 with the bot: an aircraft removed in each phase leaves nothing behind, the sim and the bot play on, and nothing ends over one removed', () => {
     const load = 0.75;
     const rates = { arrivalsPerHour: Object.fromEntries(Object.entries(PEAK.arrivalsPerHour).map(([k, v]) => [k, v * load])), departuresPerHour: PEAK.departuresPerHour * load };

@@ -25,6 +25,7 @@
 //
 // Values [Builder], mine, for Q at playtest B; the intervals and lengths are the web's, by level.
 
+import { noteTrapped } from './delay.ts';
 import { departureDemand } from './metering.ts';
 import { TICK_HZ } from './movement.ts';
 import { releaseWindow, retimedReleaseTick } from './release.ts';
@@ -125,6 +126,7 @@ function restrict(sim: Sim, tm: TrafficManagerState, options: TrafficManagerOpti
   if (destination === null) throw new Error(`${ac.callsign}: a ground stop for no destination`);
   tm.groundStop = { destination, fromTick: tick, untilTick: until };
   sim.world.rules.groundStops.push({ ...tm.groundStop });
+  for (const a of out) if (a.destination === destination) noteTrapped(sim, a);
   emit(sim, { tick, type: 'ground-stop-issued', callsign: null, destination, untilTick: until, affected: out.filter((a) => a.destination === destination).map((a) => a.callsign) });
   return true;
 }
@@ -148,6 +150,7 @@ function newRelease(sim: Sim, tm: TrafficManagerState, ac: Aircraft, at: number)
   const releaseTick = ac.release?.tick ?? null;
   const newReleaseTick = wholeMinute(at);
   ac.release = { tick: newReleaseTick };
+  noteTrapped(sim, ac);
   tm.newRelease = { callsign: ac.callsign, tick, releaseTick: newReleaseTick };
   emit(sim, { tick, type: 'release-changed', callsign: ac.callsign, releaseTick, newReleaseTick });
 }

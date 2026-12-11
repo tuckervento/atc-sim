@@ -186,6 +186,45 @@ export interface RulesState {
   gateHolds: GateHold[];
   /** Every ground stop issued (traffic-manager.ts, 3B.5), in order, for delay accounting (3B.6). */
   groundStops: GroundStop[];
+  /** Delay accounting (delay.ts, 3B.6): one per aircraft that has been delayed or given a release, kept after it leaves. */
+  delays: AircraftDelay[];
+  /** The aircraft that couldn't go now whatever the player did (delay.ts): a release not open yet, a ground stop, no gate. */
+  cantGo: string[];
+  /** Departures that could no longer get out of their line when a restriction hit them (delay.ts), while that's still so. */
+  trapped: string[];
+}
+
+/** What the player delayed an aircraft by (delay.ts). */
+export type DelayCause =
+  /** Waiting for instructions. */
+  | 'answer'
+  /** At its hold or ramp entrance, not handed off. */
+  | 'handoff'
+  /** Told to hold position, or at one of its hold-shorts. */
+  | 'hold'
+  /** At a runway tower hasn't been asked about, or hasn't been told it may cross. */
+  | 'crossing'
+  /** Waiting for the tug, or being towed. */
+  | 'tug'
+  /** Stuck behind another. */
+  | 'line'
+  /** At its gate, metered for the player's congestion. */
+  | 'gate-hold'
+  /** Waiting for the new release time after a window the player made it miss. */
+  | 'missed-window';
+
+/** One aircraft's delay so far, in ticks (delay.ts). */
+export interface AircraftDelay {
+  callsign: string;
+  role: Role;
+  /** The player's, by cause (ATC delay, PRD §4.4). */
+  player: Partial<Record<DelayCause, number>>;
+  /** The system's. */
+  systemTicks: number;
+  /** Its release time, and the player's delay when it got it. null: it has none. */
+  release: { tick: number; playerTicks: number } | null;
+  /** The release time it was given for a miss that was the player's. null: none. */
+  lateRelease: number | null;
 }
 
 /** Why ramp meters departures (metering.ts): heavy traffic, or the player's congestion (PRD §8.3). */
@@ -205,6 +244,8 @@ export interface MissedRelease {
   callsign: string;
   releaseTick: number;
   newReleaseTick: number;
+  /** The player's: it would have made it without the delay they caused (delay.ts, 3B.6). */
+  yours: boolean;
 }
 
 /** The player's crossing clearance took an aircraft past a runway hold line without tower's approval for it. */
@@ -743,7 +784,7 @@ export type SimEvent =
   /** Ramp metering (metering.ts, 3B.4) started holding departures at their gates (with why), changed why, or stopped. */
   | { tick: number; type: 'metering'; callsign: null; on: boolean; cause: GateHoldCause | null }
   /** It missed its release window (3B.2): its new release is `newReleaseTick` (release.ts). */
-  | (AircraftEvent & { type: 'release-missed'; releaseTick: number; newReleaseTick: number })
+  | (AircraftEvent & { type: 'release-missed'; releaseTick: number; newReleaseTick: number; /** The player's (delay.ts). */ yours: boolean })
   /** The player called a tug for it (tow.ts, 3A.8): it arrives at `dueTick`. */
   | (AircraftEvent & { type: 'tow-called'; dueTick: number })
   /** The player's tug call wasn't taken, and nothing changed: `reason` says why. */

@@ -50,12 +50,13 @@ import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts
 import { dropMovement, initialReservations, updateReservations } from './reservations.ts';
 import { checkStillHolding } from './still-holding.ts';
 import { trackStopped } from './waiting.ts';
+import { accountDelays, dropDelay } from './delay.ts';
 import { occupancyOf } from './traffic.ts';
 import { runwayAreas, runwaysOccupied } from './occupancy.ts';
 import { createRng, nextInRange } from './rng.ts';
 import type { RoutePath, RouteStart } from './route.ts';
 import { buildTrack, placeOf, pointOf, type Track } from './track.ts';
-import { emit, type Advisories, type Aircraft, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
+import { emit, type Advisories, type Aircraft, type AircraftDelay, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
 
 export { AIRCRAFT_TYPES, type AircraftTypeCode } from './aircraft-types.ts';
 export { applyCommand } from './apply.ts';
@@ -70,7 +71,7 @@ export { occupiedSegments, trackAhead } from './paths.ts';
 export type { DepartureHold } from './world.ts';
 export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions, WarmStart, WarmStartFlight, WarmStartTerminal } from './ramp.ts';
 export type { ArrivalFlight, ArrivalStream, TowerOptions } from './tower.ts';
-export type { Advisories, AircraftStatus, Controller, CrossingClearance, Gridlock, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
+export type { Advisories, AircraftDelay, AircraftStatus, Controller, CrossingClearance, DelayCause, Gridlock, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
 
 export interface SimOptions extends TowerOptions, RampOptions {
   /** Seeds the RNG. The same seed and the same commands give the same session. */
@@ -296,6 +297,7 @@ export function removeAircraft(sim: Sim, callsign: string): void {
   rampDrop(sim, callsign);
   dropMovement(sim, callsign);
   dropTow(sim, callsign);
+  dropDelay(sim, callsign);
 }
 
 /**
@@ -349,6 +351,7 @@ function advance(sim: Sim): void {
   updateRunways(sim);
   checkStillHolding(sim);
   trackStopped(sim);
+  if (sim.world.session.state === 'running') accountDelays(sim);
   const events = sim.events.slice(firstEvent);
   if (sim.world.session.state === 'running') recordScore(sim.world.score, events);
   checkRules(sim, events);
@@ -420,6 +423,11 @@ export function getMissedReleases(sim: Sim): readonly Readonly<MissedRelease>[] 
   return sim.world.rules.missedReleases;
 }
 
+/** Each aircraft's delay so far, the player's and the system's (delay.ts, 3B.6). The sim's own records: don't change them. */
+export function getDelays(sim: Sim): readonly Readonly<AircraftDelay>[] {
+  return sim.world.rules.delays;
+}
+
 /** Takes every event since the last drain, oldest first. */
 export function drainEvents(sim: Sim): SimEvent[] {
   return sim.events.splice(0);
@@ -449,6 +457,8 @@ export interface AircraftView {
   release: { tick: number } | null;
   /** Held by a ground stop for its destination (traffic-manager.ts, 3B.5). */
   groundStopped: boolean;
+  /** It couldn't go now whatever the player did: a release not open yet, a ground stop, no gate (delay.ts, 3B.6). As of the last second. */
+  cantGo: boolean;
   /** Its terminal: a departure's, or the one an arrival is bound for. null: none known. */
   terminal: TerminalId | null;
   controller: Controller;
@@ -602,6 +612,7 @@ function view(sim: Sim, ac: Aircraft): AircraftView {
     destination: ac.destination,
     release: ac.release && { ...ac.release },
     groundStopped: groundStopOf(sim, ac) !== null,
+    cantGo: sim.world.rules.cantGo.includes(ac.callsign),
     terminal: ac.terminal,
     controller: ac.controller,
     recallable: recallable(sim, ac),

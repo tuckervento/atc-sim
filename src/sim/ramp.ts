@@ -1144,18 +1144,21 @@ function trailOf(ac: Aircraft, i: number): { nodes: NodeId[]; edges: EdgeId[] } 
  * gatesFor. (`called` arrivals count through their gate hold.)
  */
 function acceptableGates(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge): Gate[] {
-  return sim.index.airport.gates.filter((g) => {
-    if (g.terminal !== terminal || gateOccupant(sim, g.id) !== null || 'unable' in departurePlansFor(sim, g.id, ac.type)) return false;
-    const spec = wayInSpec(sim, ac, trail, arrived, g.id, ac.cruiseMps);
-    if (spec === null) return false;
-    if (parkedInTheWay(sim, spec, [gateHoldId(ac.callsign)]) !== null) return false;
-    if (parkedConflict(sim, parkedAt(sim, gateHoldId(ac.callsign), g.id, ac.type)) !== null) return false;
-    for (const r of sim.world.ramp.aircraft) {
-      if (r.phase !== 'taxi-in' || r.callsign === ac.callsign) continue;
-      if (parkedBlocksWay(sim, parkedAt(sim, `${r.callsign} parked`, r.gate, aircraftOf(sim, r.callsign).type), spec)) return false;
-    }
-    return keepsWaysOut(sim, g.id, ac.type);
-  });
+  return sim.index.airport.gates.filter((g) => acceptableGate(sim, ac, terminal, trail, arrived, g));
+}
+
+/** acceptableGates' test of one gate. */
+function acceptableGate(sim: Sim, ac: Aircraft, terminal: TerminalId, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge, g: Gate): boolean {
+  if (g.terminal !== terminal || gateOccupant(sim, g.id) !== null || 'unable' in departurePlansFor(sim, g.id, ac.type)) return false;
+  const spec = wayInSpec(sim, ac, trail, arrived, g.id, ac.cruiseMps);
+  if (spec === null) return false;
+  if (parkedInTheWay(sim, spec, [gateHoldId(ac.callsign)]) !== null) return false;
+  if (parkedConflict(sim, parkedAt(sim, gateHoldId(ac.callsign), g.id, ac.type)) !== null) return false;
+  for (const r of sim.world.ramp.aircraft) {
+    if (r.phase !== 'taxi-in' || r.callsign === ac.callsign) continue;
+    if (parkedBlocksWay(sim, parkedAt(sim, `${r.callsign} parked`, r.gate, aircraftOf(sim, r.callsign).type), spec)) return false;
+  }
+  return keepsWaysOut(sim, g.id, ac.type);
 }
 
 /**
@@ -1239,17 +1242,36 @@ export function gatesFor(sim: Sim, callsign: string, rampHandoff?: RampHandoffId
   const terminal = terminalOf(sim, ac);
   if (!terminal) return [];
   const found = new Set<GateId>();
-  for (const h of sim.index.airport.rampHandoffs) {
-    if (h.terminals !== undefined && !h.terminals.includes(terminal.id)) continue;
-    if (rampHandoff !== undefined && h.id !== rampHandoff) continue;
-    // Arriving from the taxiway side, along the entrance's stub.
-    for (const stub of edgesAt(sim.index, h.node)) {
-      if (stub.kind !== 'taxiway') continue;
-      const trail = { nodes: [otherEnd(stub, h.node), h.node], edges: [stub.id] };
-      for (const g of acceptableGates(sim, ac, terminal.id, trail, stub)) found.add(g.id);
-    }
+  for (const { handoff, trail, stub } of waysIn(sim, terminal.id)) {
+    if (rampHandoff !== undefined && handoff.id !== rampHandoff) continue;
+    for (const g of acceptableGates(sim, ac, terminal.id, trail, stub)) found.add(g.id);
   }
   return [...found].sort();
+}
+
+/** The ways into each ramp entrance serving `terminal`: from the taxiway side, along the entrance's stub. */
+function waysIn(sim: Sim, terminal: TerminalId): { handoff: RampHandoff; trail: { nodes: NodeId[]; edges: EdgeId[] }; stub: Edge }[] {
+  return sim.index.airport.rampHandoffs
+    .filter((h) => h.terminals === undefined || h.terminals.includes(terminal))
+    .flatMap((h) =>
+      edgesAt(sim.index, h.node)
+        .filter((stub) => stub.kind === 'taxiway')
+        .map((stub) => ({ handoff: h, trail: { nodes: [otherEnd(stub, h.node), h.node], edges: [stub.id] }, stub })),
+    );
+}
+
+/**
+ * Whether arrival `callsign` has no gate ramp could give it now, at any entrance serving its
+ * terminal (gatesFor, empty). It stops at the first it finds, so it's cheap to ask every second
+ * (delay.ts). False for a departure, or with no terminal or no entrance to it.
+ */
+export function noGateFor(sim: Sim, callsign: string): boolean {
+  const ac = aircraftOf(sim, callsign);
+  if (ac.role !== 'arrival' || sim.world.ramp.aircraft.some((r) => r.callsign === callsign)) return false;
+  const terminal = terminalOf(sim, ac);
+  if (!terminal) return false;
+  const ways = waysIn(sim, terminal.id);
+  return ways.length > 0 && !ways.some(({ trail, stub }) => sim.index.airport.gates.some((g) => acceptableGate(sim, ac, terminal.id, trail, stub, g)));
 }
 
 /** A ramp entrance an arrival could be routed to, and the gates it could be given from there. */

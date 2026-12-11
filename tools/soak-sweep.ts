@@ -55,6 +55,9 @@ interface Run {
   tookOffBy: Record<string, number>;
   landedBy: Record<string, number>;
   goArounds: number;
+  /** The ATC delay the bot ran up, minutes (3B.6), and how many of the missed windows were its. */
+  atcDelayMin: number;
+  missedYours: number;
   /** With --releases only: the share given, and the missed windows (3B.2): how many, and by how many flights. */
   releases?: { share: number; missed: number; flights: number };
   /** With --traffic-manager only (3B.5): the level given, its ground stops, the new release times it gave, and the departures the bot parked. */
@@ -115,6 +118,8 @@ function runOne(load: number, seed: number, minutes: number, zap: boolean, { rel
     tookOffBy: r.tookOffBy,
     landedBy: r.landedBy,
     goArounds: r.goArounds,
+    atcDelayMin: r.sim.world.rules.delays.reduce((sum, d) => sum + Object.values(d.player).reduce((a, b) => a + b, 0), 0) / 600,
+    missedYours: missed.filter((m) => m.yours).length,
     steadyTakeoffsPerHour: steady,
     maxCrossingWaitS: Object.fromEntries(Object.entries(r.crossingWaitsS).map(([d, xs]) => [d, Math.max(...xs)])),
     bot: { opposingHolds: r.bot.opposingHolds, reroutes: r.bot.reroutes, holdingUses: r.bot.holdingUses, cancelledCrossings: r.bot.cancelledCrossings },

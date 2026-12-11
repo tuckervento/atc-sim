@@ -77,10 +77,11 @@ describe('logEvents: the traffic manager (3B.5)', () => {
 describe('logEvents: a missed release window (3B.2)', () => {
   it('says the new release as a time of day', () => {
     const context: LogContext = { ...CONTEXT, clock: (tick) => (tick === 7200 ? '15:07' : '?') };
-    const event: SimEvent = { tick: 3000, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200 };
-    expect(logEvents(initialLog(), [event], context).lines).toEqual([
-      { tick: 3000, time: '5:00', kind: 'info', callsign: 'DAL4', text: 'DAL4 missed its release window: new release 15:07' },
-    ]);
+    const event: SimEvent = { tick: 3000, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200, yours: false };
+    const text = (e: SimEvent) => logEvents(initialLog(), [e], context).lines;
+    expect(text(event)).toEqual([{ tick: 3000, time: '5:00', kind: 'info', callsign: 'DAL4', text: 'DAL4 missed its release window: new release 15:07' }]);
+    // The player's (3B.6).
+    expect(text({ ...event, yours: true })).toMatchObject([{ text: 'DAL4 missed its release window (yours): new release 15:07' }]);
   });
 });
 

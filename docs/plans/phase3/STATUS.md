@@ -4,44 +4,46 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-20 of 32 tasks done: 3A.1–3A.13, 3B.1–3B.5, 3D.1 and 3D.4.
+21 of 32 tasks done: 3A.1–3A.13, 3B.1–3B.6, 3D.1 and 3D.4.
 
-**3B.3:** a plane can be got back out of a departure line after it's handed off.
-- **A new taxi takes back one tower has accepted at the front,** until it starts lining up (Q). If
-  the pilot can't follow the taxi, it stays tower's. At KJFK that helps at 31L only, and only
-  across the runway to the Zulu pad; 31R's front has no way out.
-- **A taxi elsewhere drops a stored handoff,** so tower doesn't take it by surprise when it comes
-  back.
-- **A departure parked on a pad no longer counts** toward ramp metering's backup (a gap in 3B.4).
-- The bot parks an early release departure where a pad trip can pay.
+**3B.6:** delay accounting: what the player delayed, and which missed windows were theirs.
+- **Only an aircraft that's stopped is delayed** (Q), and what it's waiting on says whose its delay is.
+  The player's: no answer, no handoff, a crossing not asked for, a hold, stuck in their line, a gate
+  hold for their congestion. The system's: a release time, a ground stop, no gate, tower's spacing.
+- **Stuck behind one early for its release is the player's,** unless that one was trapped in the line
+  when the restriction hit it (Q).
+- **The report** has two new rows: missed release windows (and how many were yours), and the ATC
+  delay with its three biggest causes. The log says "(yours)" on a miss that was.
+- **Magenta on the map means "can't go yet"** (Q): early for its release, a ground stop, or no gate.
+- **Q's play check is pending.**
 
-**3B.5:** the traffic manager: new release times, and ground stops for those who want them.
-- **New release times** at busy (every 15–25 min) and peak (8–13), each 8–15 min off.
-- **Ground stops are "Hard mode" on the setup screen, off by default** (Q): about one an hour, at any
-  traffic level, the first 10–40 min in, each 8–15 min. Tower doesn't launch one bound there, ramp
-  keeps those at their gates, and a release window closing under it isn't a miss.
-- **Trapped planes** (past their line's last exit) can be hit, but rarely (Q).
-- **Seen:** a status-bar notice, a `GS ATL` strip flag, the card, and `TMU:` log lines. Looked at in a
-  browser.
-- **What new release times cost the soak's bot** (opt-in sweeps, over check-in releases alone):
-
-  | | takeoffs | zaps |
-  |---|---|---|
-  | 0.75, busy's | 840 → 831 | 14 → 24 |
-  | load 1, peak's | 1029 → 939 | 62 → 112 |
-
-- **Found by these runs, not this task's:** the collision fix (1a22d03) could cause a standoff at a
-  turn-in (seed 10 of the ground-stop sweep). Fixed 2026-12-11: Deviations, "The turn-in standoff".
-- **Q's play check is pending,** for both.
-
-**Checks:** typecheck exit 0; `npm test` 1166 of 1166; **soak 10 of 10**; the 0.75 and load-1
-sweeps identical to before either task.
-
-**After 3B.5:** the turn-in standoff fixed. Typecheck exit 0; `npm test` 1167 of 1167 (82 s); soak
-seeds 1–3, 3 of 3; load 1 with peak's releases and new times, 10 of 10. Next: Q orders.
+**Checks:** typecheck exit 0; `npm test` 1191 of 1191; soak seeds 1–3, 3 of 3 and **identical to
+before**, so nothing moves differently. Next: Q orders.
 
 ## Completed
 
+- [x] 3B.6 — Delay accounting — done 2026-12-11 (me, inline on main).
+  Q's verdict in play **pending**. Decisions in Deviations "3B.6". Verified:
+  - **The rule** (new `src/sim/delay.ts`; `rules.delays`, `cantGo`, `trapped`), counted once a second
+    after everything moves. `delay.test.ts` 20, most red then green. They cover PLAN's five:
+    - a release-time wait isn't charged, at the front or on a pad (nor a ground stop, with those, or
+      at its own hold); parked on past the time to go, it is;
+    - sitting at the hold-short with no handoff is, and an unrequested crossing;
+    - a window missed for the player's delay is theirs; one it would have missed anyway isn't.
+  - **Mutations:** 12 of its rules broken one at a time. 7 were caught; the other 5 had no test, so each
+    got one, and all 12 are caught now.
+  - **Metering's cause** follows the same rule (`metering.test.ts` +1, red then green).
+  - **Seen:** the report, the log line and the map's role, tests red then green. In a browser (headless):
+    a departure early for its release is magenta, and blue again once it's time to go; three 777s
+    with no gate at T8 are magenta; the report has both rows; no page errors.
+  - **Believable?** The bot at 0.3 of the peak, 70 min: **0.1 min** charged across 29 flights (PRD's rule
+    gave 40). At load 1 with peak's release times, 100 min: 175 min across 124 flights: 92 of gate
+    holds, 61 stuck in line, 14 waiting for a new time, 7 waiting for an answer. The five most
+    charged read by hand, and fair: mostly the bot leaving an early departure at the front.
+  - **Speed:** about 1% slower over a 40 min session. It was twice as slow at first: the gate check listed
+    every gate an arrival could use, every second. Now it stops at the first (`ramp.ts` `noGateFor`),
+    and gave the same answer all 18,965 times in two runs.
+  - **No change in behaviour:** soak seeds 1–3 the same, line for line.
 - [x] 3B.5 — The traffic manager — done 2026-12-10 (me, inline on main, with 3B.3).
   Q's verdict in play **pending**. Decisions in Deviations "3B.5". Verified:
   - **Issuing** (new `src/sim/traffic-manager.ts`; `SimOptions.trafficManager`): its own generator and a
@@ -1436,6 +1438,24 @@ seeds 1–3, 3 of 3; load 1 with peak's releases and new times, 10 of 10. Next: 
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### 3B.6 — Delay accounting (2026-12-11)
+
+- **Not PRD §4.4's rule** (actual less unimpeded, less system), for Q's "only stopped time". Measured:
+  it charged the bot 40 min at 0.3 of the peak, for flights stopped about 2 in all. The rest was
+  turns, speeding up, and one-way routes (up to half as long again as the shortest, for some arrivals).
+- **So two of PRD's items aren't charged:** longer routes than needed, and following someone slowly.
+- **A long line is the system's** while tower is launching from it normally, even if the player put
+  too many in it with the other end empty. In doubt, it isn't charged.
+- **After a miss that's the player's, waiting for the new time is theirs too.** Otherwise ten minutes
+  they caused would read as the system's.
+- **A gate hold is the player's while any departure out has waited 30 s on them by this rule** (3B.4 left
+  it open). The label only: who's held is the same. It took the load-1 run's from 71 min to 92.
+- **The gate holds may read high.** One plane stuck on the player charges every plane held meanwhile:
+  over half the load-1 run's total. Q judges at playtest B.
+- **Estimates, mine:** 8 m/s to reach the runway (the bot's median), and a minute from the front to the
+  roll.
+- **A removed aircraft's delay stays,** for the report.
+
 ### The turn-in standoff (2026-12-11; after 3B.5, not a PLAN task)
 
 - **The collision fix's doing** (below): it held traffic off only the part of a turn-in ramp had granted
@@ -1488,7 +1508,7 @@ seeds 1–3, 3 of 3; load 1 with peak's releases and new times, 10 of 10. Next: 
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - 3B.6 (delay accounting) and 3B.7 (the soak at full peak), both now unblocked;
+  - 3B.7 (the soak at full peak);
   - 3C.1 (ATIS; left out of earlier lists by mistake);
   - 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
 - **For 3B.7:** at load 1, check-in releases take zaps from 29 to 62, and new release times to 112. The
@@ -1499,6 +1519,7 @@ seeds 1–3, 3 of 3; load 1 with peak's releases and new times, 10 of 10. Next: 
     say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
     running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime), 3B.3
     (taking one back), 3B.4 (gate holds; 5 per departing end), 3B.5 (new times at busy and peak;
-    hard mode's ground stops; the notice; how often).
+    hard mode's ground stops; the notice; how often), 3B.6 (is the ATC delay believable, the gate
+    holds above all; magenta).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (12 at 0.75), still not read one by one.

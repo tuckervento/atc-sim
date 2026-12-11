@@ -358,7 +358,7 @@ describe('release windows, missed (3B.2; PRD §4.4: a plane that misses its wind
     expect(missed.newReleaseTick % (60 * TICK_HZ)).toBe(0);
     expect(missed.newReleaseTick).toBeGreaterThanOrEqual(lineUp + RELEASE_RETIME_S * TICK_HZ);
     expect(getAircraft(sim, 'LEAD1').release).toEqual({ tick: missed.newReleaseTick });
-    expect(getMissedReleases(sim)).toEqual([{ tick: lineUp, callsign: 'LEAD1', releaseTick: missed.releaseTick, newReleaseTick: missed.newReleaseTick }]);
+    expect(getMissedReleases(sim)).toEqual([{ tick: lineUp, callsign: 'LEAD1', releaseTick: missed.releaseTick, newReleaseTick: missed.newReleaseTick, yours: false }]);
     expect(events.filter((e) => e.type === 'lining-up')).toEqual([]);
     step(sim, 1);
     expect(sim.world.tower.departures[0]?.hold).toEqual({ kind: 'release', opensTick: missed.newReleaseTick - RELEASE_WINDOW_S * TICK_HZ });
