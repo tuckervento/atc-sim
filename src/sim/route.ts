@@ -972,6 +972,8 @@ interface LineWay {
   line: DepartureLine;
   nodes: NodeId[];
   steps: Step[];
+  /** Its front hold line's edge toward the runway: arriving along it, an aircraft faces away. */
+  towardEdge: EdgeId;
 }
 
 /** Orders a departure line's nodes from its back to its front hold. Throws on broken data (validate first). */
@@ -989,7 +991,7 @@ function lineWay(index: AirportIndex, line: DepartureLine): LineWay {
     steps.unshift({ edge, to: ahead });
     ahead = behind;
   }
-  return { line, nodes, steps };
+  return { line, nodes, steps, towardEdge: hold.towardEdge };
 }
 
 function resolveWayIn(index: AirportIndex, taxi: Taxi, start: RouteStart): WayIn | RouteUnable {
@@ -1069,12 +1071,15 @@ function tryWayIn(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId
   const wayIn = ctx.wayIn;
   if (wayIn.kind === 'limit') return reachesLimit(ctx, wayIn, node, arrived, used);
   if (wayIn.kind === 'runway') {
-    for (const { line, nodes, steps: lineSteps } of wayIn.lines) {
+    for (const { line, nodes, steps: lineSteps, towardEdge } of wayIn.lines) {
       const j = nodes.indexOf(node);
       if (j < 0) continue;
       const steps = lineSteps.slice(j);
       // Joining here would mean reversing along the line.
       if (steps[0] && steps[0].edge.id === arrived?.id) continue;
+      // Nor at its front from the runway side, facing away (3B.10; playtest B: from KJFK's Zulu pad,
+      // across 31L, it turned on the spot to line up).
+      if (steps.length === 0 && arrived?.id === towardEdge) continue;
       const closed = steps.find((s) => s.edge.closed);
       if (closed?.edge.closed) {
         return failed(ctx.via.length, used, closedReason(ctx.index, otherEnd(closed.edge, closed.to), closed.edge, closed.edge.closed));

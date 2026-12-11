@@ -4,7 +4,15 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-24 of 38 tasks done: 3A.1–3A.13, 3B.1–3B.9, 3D.1 and 3D.4.
+25 of 39 tasks done: 3A.1–3A.13, 3B.1–3B.10, 3D.1 and 3D.4.
+
+**3B.10:** staging the 31L line, from playtest B.
+- **JA and JB are 31L departure lines,** one plane each, taking off from the intersection.
+- **A plane waiting out its release time (or a ground stop) lets the next one go** from another line.
+  So an early plane parked on JA or JB, handed off, no longer holds up the line on Z.
+- **No more spinning back from Zulu:** a route can't reach 31L's line from the runway side. Zulu has
+  no other way back to 31L, so from there it's 31R or a terminal.
+- `taxi 31L via J` now stops at JB; `via J Z` is still Z.
 
 **3B.9:** handoffs that work, from playtest B.
 - **A stop at the front of a departure line is a taxi to that runway.** A route drawn just past the
@@ -38,11 +46,32 @@ silently didn't take. Those are 3B.9–3B.11. The clutter is 3A.15.
 - **Magenta on the map means "can't go yet"** (Q): early for its release, a ground stop, or no gate.
 - **Q's play check is pending.**
 
-**Checks (3B.9):** typecheck exit 0; `npm test` 1211 of 1211; smoke seeds 1–3 **identical to before**.
+Playtest B and after added 3B.9–3B.11 and 3A.15–3A.18.
+
+**Checks (3B.10):** typecheck exit 0; `npm test` 1214 of 1214; **soak 10 of 10 at full peak**, jammed 0.
 Next: Q orders.
 
 ## Completed
 
+- [x] 3B.10 — Staging the 31L line — done 2026-12-11 (me, inline on main). Q's verdict in
+  play **pending**. Decisions in Deviations "3B.10". Verified:
+  - **The lines** (`KJFK.overrides.json`): KJFK validates, with the same 3 warnings as before.
+    `route-kjfk.test.ts`: `via J JA`, `via J JB`, `via J Z` and plain `via J` reach their lines. Red then
+    green.
+  - **Tried in memory first:** Z, JA and JB all handed off, with and without arrivals on 31L: all took
+    off in the order tower took them, no conflicts, no go-arounds.
+  - **Stepping aside** (`tower.ts` `decideDepartures`): an early plane handed off on JA waits while two
+    on Z take off, then goes inside its window. Red (it went first, holding them) then green.
+  - **Zulu** (`route.ts` `tryWayIn`): `taxi 31L via Z` from Zulu is refused; to 31R still works. Red then
+    green.
+  - **Older tests changed:** `kjfk.test.ts` pinned 31L's one line; my 3B.9 test drew onto JA expecting a
+    limit, now a taxi to 31L.
+  - **The bot never uses JA or JB,** but its runs changed: release times are set from the shortest
+    taxi to any 31L front, and JA and JB are a little nearer, so some come a minute earlier.
+  - **Soak 10 of 10** at full peak: 926 takeoffs, 51 zaps, jammed 0 (3B.7's: 945 and 60). One of its slow
+    tests (ramp safety, 100 seeds) timed out at 120 s with Q playing alongside; alone it passes in
+    53 s, and 55 s before this change.
+  - typecheck exit 0; `npm test` 1214 of 1214.
 - [x] 3B.9 — Handoffs that work — done 2026-12-11 (me, inline on main). Q's verdict in
   play **pending**. Decisions in Deviations "3B.9". Verified:
   - **The front of a line** (`route.ts` buildPath; `apply.ts` `clearedAs`): red then green, on TEST and
@@ -1512,6 +1541,16 @@ Next: Q orders.
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### 3B.10 — Staging the 31L line (2026-12-11)
+
+- **JA and JB as lines, not holding pads:** a plane there is in tower's sequence for 31L and takes off
+  from the intersection, as Q asked. One plane each.
+- **Tower lets a release-held plane step aside** for one on another line. Without it, staging did
+  nothing: tower took 31L's planes strictly in the order it accepted them.
+- **Zulu: no way back to 31L.** Z meets J too sharply for "via Z J JA", and the wrong-side route is now
+  refused (it turned on the spot). Zulu is for 31R or a terminal.
+- **Plain `taxi 31L via J` ends at JB,** the first line J reaches. `via J Z` for Z.
+
 ### 3B.9 — Handoffs that work (2026-12-11)
 
 - **At a line's front, a limit is the runway** (Q's case), only facing the runway: from the far side
@@ -1619,10 +1658,12 @@ Next: Q orders.
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - from playtest B: 3B.10 (staging the 31L line), 3A.15 (declutter),
-    3A.16 (the report says who), 3A.17 (cancel a tug); 3B.11 after 3B.10;
+  - from playtest B: 3B.11 (gentler missed windows), 3A.15 (declutter),
+    3A.16 (the report says who), 3A.17 (cancel a tug);
+  - 3A.18 (gates for the traffic a terminal gets; Q's T8 note, playing seed 12345), added at Q's word;
   - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
 - **Carry:**
-  - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways).
+  - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways),
+    3B.10 (stage on JA/JB with release times).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

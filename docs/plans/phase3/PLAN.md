@@ -337,6 +337,24 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Depends on: none
   - Acceptance: tests: cancelled on its way, the aircraft taxis on; under tow, refused with a reason.
 
+- [ ] **3A.18 — Gates for the traffic a terminal gets** (added 2026-12-11, Q, playing seed 12345:
+  "a miserable T8 experience - there are so many gates, but none of these wide bodies can fit")
+  - Why: traffic gives each terminal arrivals by all its stands (`levelTraffic`, `src/web/game/traffic.ts`),
+    as if any stand took any aircraft. At busy, three-quarters of T8's arrivals are widebodies, which
+    stay 75–120 min, and about 10 of its 35 stands can take one at once (neighbours rule each other
+    out): about 8 needed on average, so any bunching queues. At peak, more than it has.
+  - Scope:
+    - **By size, not by terminal** (Q): each terminal gets widebody arrivals by the widebody stands it
+      can fill at once, and narrowbody arrivals by its narrowbody stands; then an airline of that
+      terminal flying that size. So T8 gets more narrowbodies and fewer widebodies, as JFK's T8 does.
+    - **More widebodies towed off their gates** at a turnaround, as JFK does with long ones
+      (`TURNAROUND_DEPART_SHARE`, today 0.8 for all). The share is mine, for Q to judge.
+    - Departure streams and the warm start follow the same weighting.
+  - Depends on: 3A.3, 3A.10
+  - Acceptance: each terminal's average use of its widebody and narrowbody stands, at busy and peak,
+    measured and recorded, none chronically full; seed 12345 at T8 before and after; the soak 10 of 10;
+    Q's verdict in play. Some backing up stays: it's part of the game (Q).
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting

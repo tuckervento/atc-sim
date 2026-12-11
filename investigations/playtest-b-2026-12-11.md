@@ -76,3 +76,6 @@ Also: unauthorized crossings, 7: "didn't even notice them, they may have been me
 
 **Routing: OK'd by Q as proposed, 2026-12-11.**
 Then, at Q's word: the ground-stop notice and gate holds into 3A.15, unauthorized crossings into 3B.9, the report and cancelling a tug as 3A.16 and 3A.17. Only click-routing to Zulu stays in BACKLOG.
+
+### After playtest B (Q, playing on)
+- seed 12345: "a miserable T8 experience - there are so many gates, but none of these wide bodies can fit. how should we fix this? some backup is fine, that's part of the game, but i have a line of 5 aircraft just sitting waiting for a gate"

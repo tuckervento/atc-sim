@@ -262,3 +262,48 @@ describe('automatic handoffs (3B.9, a setup choice; Q: "it should happen automat
   });
 });
 
+
+describe('staging on JA and JB (3B.10)', () => {
+  /** On J, east of JA and JB; on Z, back of 31L's line. */
+  const add = (sim: Sim, callsign: string, type: string, node: string, arrivedVia: string) => addAircraft(sim, { callsign, type, at: { kind: 'node', node, arrivedVia } });
+
+  it('an early one on JA, handed off, waits out its window while the line on Z takes off past it; then it goes, in its window', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    add(sim, 'JA1', 'A321', 'n8025529441', 'w5786911-n2994352441-n8025529441');
+    // Its window opens 9 min in.
+    aircraft(sim, 'JA1').release = { tick: 14 * 600 };
+    transmit(sim, 'JA1 taxi 31L via J JA, monitor tower');
+    for (let t = 0; t < 1200 && aircraft(sim, 'JA1').controller !== 'tower'; t++) step(sim, 1);
+    expect(aircraft(sim, 'JA1').controller).toBe('tower');
+    add(sim, 'Z1', 'B77W', 'n10709945044', 'w162541291-n10709945044-n4057398125');
+    add(sim, 'Z2', 'A320', 'n46547996', 'w162541297-n46547996-n45355700');
+    transmit(sim, 'Z1 taxi 31L via Z, monitor tower');
+    transmit(sim, 'Z2 taxi 31L via Z, monitor tower');
+    const rolls: { callsign: string; tick: number }[] = [];
+    for (let t = 0; t < 20 * 600 && rolls.length < 3; t++) {
+      step(sim, 1);
+      for (const e of drainEvents(sim)) if (e.type === 'takeoff-roll') rolls.push({ callsign: e.callsign, tick: e.tick });
+    }
+    expect(rolls.map((r) => r.callsign)).toEqual(['Z1', 'Z2', 'JA1']);
+    const ja = rolls[2]?.tick ?? 0;
+    expect(ja).toBeGreaterThanOrEqual(9 * 600);
+    expect(ja).toBeLessThanOrEqual(19 * 600);
+    expect(sim.world.session).toEqual({ state: 'running' });
+  }, 60_000);
+});
+
+describe('back from the Zulu pad (3B.10)', () => {
+  /** At Zulu's spot, nose toward Z. */
+  const AT_ZULU = () => ({ kind: 'node', node: 'x14-zT', arrivedVia: [...KJFK.edges.values()].find((e) => (e.from === 'x14-zT' || e.to === 'x14-zT') && e.id.includes('zT1'))?.id ?? null }) as const;
+
+  it("not to 31L: it would reach the front of 31L's line facing away from the runway, and turn on the spot (playtest B); to 31R, yes", () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'D1', type: 'A320', at: AT_ZULU() });
+    drainEvents(sim);
+    const parsed = parseTerse('D1 taxi 31L via Z');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    expect(drainEvents(sim)).toMatchObject([{ type: 'unable', reason: "taxiway Z doesn't lead to runway 31L's departure line in the direction of travel" }]);
+    transmit(sim, 'D1 taxi 31R via Z Y R:YA');
+  });
+});

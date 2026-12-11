@@ -520,3 +520,19 @@ describe('P.6 (P.5 follow-up): where the stub itself crosses a runway, the refus
     expect(result).toEqual({ type: 'unable', reason: "reaching Z means crossing runway 4L/22R on G, which the route doesn't name" });
   });
 });
+
+describe('staging 31L on JA and JB (3B.10; Q, playtest B: "i feel like i should be able to use JA/JB as holding spots")', () => {
+  /** East on J, west of JB and JA. */
+  const ON_J = { node: 'n8025529441', arrivedVia: 'w5786911-n2994352441-n8025529441', terminal: null };
+  const lineOf = (text: string) => {
+    const parsed = parseTerse(`D1 ${text}`);
+    if (!parsed.ok || parsed.command.type !== 'transmission') throw new Error(text);
+    const taxi = parsed.command.instructions[0] as Taxi;
+    const result = resolveRoute(KJFK, taxi, ON_J);
+    return result.type === 'path' && result.destination.kind === 'runway' ? result.destination.departureLine : result.type;
+  };
+
+  it('JA and JB are 31L departure lines, each to its own hold line; via J Z is still Z; plain via J stops at JB, the first J reaches', () => {
+    expect([lineOf('taxi 31L via J JA'), lineOf('taxi 31L via J JB'), lineOf('taxi 31L via J Z'), lineOf('taxi 31L via J')]).toEqual(['line31L-JA', 'line31L-JB', 'line31L', 'line31L-JB']);
+  });
+});

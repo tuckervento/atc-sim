@@ -592,7 +592,8 @@ export function recallDeparture(sim: Sim, ac: Aircraft): void {
 }
 
 function decideDepartures(sim: Sim): void {
-  // Each runway end's first waiting departure: the only one that may line up.
+  // Each runway end's first waiting departure: the only one that may line up, unless it's waiting out
+  // its release or a ground stop (below).
   const heads = new Map<RunwayEndDesignator, string>();
   for (const d of [...sim.world.tower.departures]) {
     const ac = aircraftOf(sim, d.callsign);
@@ -606,9 +607,17 @@ function decideDepartures(sim: Sim): void {
       d.hold = { kind: 'behind', callsign: head };
       continue;
     }
+    if (sim.world.tick < d.acceptedTick + TOWER_BEAT_S * TICK_HZ) {
+      heads.set(d.runwayEnd, d.callsign);
+      d.hold = { kind: 'beat' };
+      continue;
+    }
+    lineUp(sim, ac, d);
+    // Waiting out its release window or a ground stop, it lets the next one go (3B.10): one tower has
+    // taken on another line for this end (KJFK's 31L: Z, JA, JB). A line can't be passed in, and
+    // tower takes only the plane at its front, so a single line is as before.
+    if (d.lineupAt === null && (d.hold?.kind === 'release' || d.hold?.kind === 'ground-stop')) continue;
     heads.set(d.runwayEnd, d.callsign);
-    if (sim.world.tick >= d.acceptedTick + TOWER_BEAT_S * TICK_HZ) lineUp(sim, ac, d);
-    else d.hold = { kind: 'beat' };
   }
 }
 

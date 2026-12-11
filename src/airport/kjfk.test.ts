@@ -149,7 +149,8 @@ describe('KJFK', () => {
 
   it("has the 31L departure line: Z from H to the front hold h8025529445, back along Z and Y for a long queue, with exits H then J (Q1, Q2)", () => {
     const lines = KJFK.departureLines.filter((l) => l.runwayEnd === '31L');
-    expect(lines.map((l) => [l.id, l.holdShort])).toEqual([['line31L', 'h8025529445']]);
+    // And JA and JB, one aircraft each, to stage on (3B.10).
+    expect(lines.map((l) => [l.id, l.holdShort])).toEqual([['line31L', 'h8025529445'], ['line31L-JA', 'h8025529443'], ['line31L-JB', 'h8025529444']]);
     const line = lines[0];
     if (!line) throw new Error('no 31L line');
     // Back to front: Y from n45357551 to n45355700, then Z all the way (Q1's longer queue, then

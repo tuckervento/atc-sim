@@ -309,10 +309,10 @@ describe('sayRoute: a drawn route that ends off a destination pulls back to its 
     expect(toTerse({ type: 'transmission', callsign: 'D1', instructions: route.instructions })).toBe('D1 taxi 31L via Z');
   });
 
-  it('names a runway by the end in use, as tower does: drawn onto 31L at JA, it holds short of 31L, not 13R', () => {
+  it('drawn onto 31L at JA, a departure line since 3B.10: a taxi to 31L (named by the end in use, not 13R)', () => {
     const start: RouteStart = { node: 'n5324450221', arrivedVia: 'w5786911-n5324436613-n5324450221', terminal: null };
     const drawn: DrawnPath = { nodes: ['n5324450221', 'n8025529443', 'n5324436614'], edges: ['w551324794-n5324450221-n8025529443', 'w551324794-n8025529443-n5324436614'] };
-    expect(said(sayRoute(KJFK, start, drawn)).taxi.to).toEqual({ kind: 'limit', target: { kind: 'runway', name: '31L' } });
+    expect(said(sayRoute(KJFK, start, drawn)).taxi.to).toEqual({ kind: 'runway', name: '31L' });
   });
 
   it("with no named taxiway or runway to hold short of on the way, it can't be said", () => {
