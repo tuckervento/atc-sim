@@ -55,7 +55,7 @@ export function applyCommand(sim: Sim, command: Command): void {
     if (reroute.kind !== 'ok') {
       for (const instruction of command.instructions) {
         if (instruction === taxi) settle(sim, ac, instruction, reroute);
-        else unable(sim, ac, instruction, "still with tower: it can't follow the taxi");
+        else unable(sim, ac, instruction, `still with tower: ${reroute.kind === 'unable' ? reroute.reason : 'it can\'t follow the taxi'}`);
       }
       return;
     }
@@ -102,6 +102,11 @@ function applyInstruction(sim: Sim, ac: Aircraft, instruction: Instruction): voi
     // effect at the facility's handoff point (STATUS, provisional): tower (1.10), ramp (1.11).
     case 'handoff': {
       const { mode, facility, frequency } = instruction;
+      // Only where that facility takes over (3B.9; playtest B: `contact tower` to one held short of
+      // the runway was taken, and nothing happened). Judged after the rest of the message before it.
+      if (!ac.clearance || !handoffStands(facility, ac.clearance.taxi.to)) {
+        return unable(sim, ac, instruction, `not cleared to ${facility === 'tower' ? 'a runway' : 'a ramp entrance'}: taxi it to one first`);
+      }
       ac.advisories.handoff = { mode, facility, frequency, tick: sim.world.tick };
       return applied(sim, ac, instruction);
     }
@@ -219,7 +224,7 @@ function applyHoldShort(sim: Sim, ac: Aircraft, instruction: HoldShort): void {
   }
   const updated: Aircraft = {
     ...ac,
-    clearance: { ...clearance, taxi, path: result },
+    clearance: { ...clearance, taxi: clearedAs(taxi, result), path: result },
     crossings: target.kind === 'runway' ? withdrawCrossing(sim, ac.crossings, target.name) : ac.crossings,
   };
   const problem = stopProblem(sim, updated);
@@ -315,6 +320,16 @@ function settle(sim: Sim, ac: Aircraft, instruction: Instruction, reroute: Rerou
   return true;
 }
 
+/**
+ * The taxi as the aircraft flies it: a limit the route resolved as a runway (at a departure line's
+ * front, route.ts; 3B.9) becomes a taxi to that runway, so the strips, its card and a handoff to
+ * tower read it so. Its hold-shorts stand.
+ */
+function clearedAs(taxi: Taxi, path: RoutePath): Taxi {
+  const to = path.destination;
+  return taxi.to.kind === 'limit' && to.kind === 'runway' ? { ...taxi, to: { kind: 'runway', name: to.runwayEnd } } : taxi;
+}
+
 function failure(result: RouteUnable | RouteAmbiguous): Reroute {
   return result.type === 'unable'
     ? { kind: 'unable', reason: result.reason }
@@ -330,7 +345,7 @@ function rerouteFromHere(sim: Sim, ac: Aircraft, taxi: Taxi, crossings: Crossing
   const result = resolveRoute(sim.index, taxi, start);
   if (result.type !== 'path') return failure(result);
   const { track, s, pathOffset } = rerouted(sim, ac, nodeIndex, result);
-  return { kind: 'ok', updated: { ...ac, track, s, crossings, clearance: { taxi, start, path: result, pathOffset, released: [] } } };
+  return { kind: 'ok', updated: { ...ac, track, s, crossings, clearance: { taxi: clearedAs(taxi, result), start, path: result, pathOffset, released: [] } } };
 }
 
 /**
@@ -354,7 +369,7 @@ function rerouteFromStart(sim: Sim, ac: Aircraft, clearance: Clearance, taxi: Ta
     [...ac.track.nodes.slice(0, clearance.pathOffset + 1), ...result.nodes.slice(1)],
     [...ac.track.edges.slice(0, clearance.pathOffset), ...result.edges],
   );
-  return { kind: 'ok', updated: { ...ac, track, crossings, clearance: { ...clearance, taxi, path: result } } };
+  return { kind: 'ok', updated: { ...ac, track, crossings, clearance: { ...clearance, taxi: clearedAs(taxi, result), path: result } } };
 }
 
 /**

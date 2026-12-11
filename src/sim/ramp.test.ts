@@ -318,18 +318,18 @@ describe('arrivals waiting', () => {
     expect(getGate(sim, 'T2-B2').occupant).toBe('BAW1');
   });
 
-  it('"monitor ramp" given away from the entrance is recorded and does nothing until the aircraft stops there (TEST T2)', () => {
+  it('"monitor ramp" to one not cleared to a ramp entrance is refused, saying why (3B.9; it used to be kept, and nothing happened); given with the taxi there, ramp takes it (TEST T2)', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', airline: 'BAW', terminal: 'T2', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
-    transmit(sim, 'BAW1 monitor ramp');
-    step(sim, 600);
-    expect(getAircraft(sim, 'BAW1')).toMatchObject({ controller: 'ground', status: 'idle', advisories: { handoff: { facility: 'ramp' } } });
-    expect(drainEvents(sim).map((e) => e.type)).toEqual(['command-applied']);
-    expect(sim.world.ramp.aircraft).toEqual([]);
-    // Taxied to the entrance later, ramp takes it there.
-    transmit(sim, 'BAW1 taxi ramp via A TC');
+    drainEvents(sim);
+    const parsed = parseTerse('BAW1 monitor ramp');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    expect(drainEvents(sim)).toMatchObject([{ type: 'unable', reason: 'not cleared to a ramp entrance: taxi it to one first' }]);
+    expect(getAircraft(sim, 'BAW1').advisories.handoff).toBeNull();
+    transmit(sim, 'BAW1 taxi ramp via A TC, monitor ramp');
     const events = runUntil(sim, (e) => e.type === 'arrived-at-gate', 10 * 60 * 10);
-    expect(events.map((e) => e.type)).toEqual(['command-applied', 'arrived', 'ramp-accepted', 'arrived-at-gate']);
+    expect(events.map((e) => e.type)).toEqual(['command-applied', 'command-applied', 'arrived', 'ramp-accepted', 'arrived-at-gate']);
   });
 });
 

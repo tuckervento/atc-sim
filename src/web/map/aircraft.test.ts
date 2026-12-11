@@ -55,6 +55,15 @@ describe('fromAircraftView', () => {
     expect(fromAircraftView(view, { destination: '31L', delayed: false, tug: null })).not.toHaveProperty('tug');
   });
 
+  it('carries an alert for one that has just crossed a runway without approval (3B.9), and none otherwise', () => {
+    const sim = createSim(indexAirport(loadAirport(testAirport)), { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    const [view] = listAircraft(sim);
+    if (!view) throw new Error('the sim lists no aircraft');
+    expect(fromAircraftView(view, { destination: '27', delayed: false, alert: true }).alert).toBe(true);
+    expect(fromAircraftView(view, { destination: '27', delayed: false })).not.toHaveProperty('alert');
+  });
+
   it("shows a delayed aircraft as delayed, whatever the sim's role", () => {
     const sim = createSim(indexAirport(loadAirport(testAirport)), { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', role: 'departure', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });

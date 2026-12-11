@@ -169,3 +169,96 @@ describe('at the front of the 31R line (KJFK, 3B.3)', () => {
     until(sim, (e) => e.type === 'took-off' && e.callsign === 'D1', 6000);
   });
 });
+
+describe("stopped short of a line's front, it's a taxi to the runway (3B.9, playtest B: AIC2941)", () => {
+  /** On Z southbound at J, short of 31L's front hold. */
+  const ON_Z = { kind: 'node', node: 'n4068921630', arrivedVia: 'w162541291-n4068921630-n10709945044' } as const;
+
+  it("`taxi via Z hs 13R`, then `contact tower`: tower takes it and it takes off", () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'AIC2941', type: 'B77W', at: ON_Z });
+    transmit(sim, 'AIC2941 taxi via Z hs 13R');
+    const events: SimEvent[] = [];
+    for (let t = 0; t < 3000 && aircraft(sim, 'AIC2941').status !== 'arrived'; t++) {
+      step(sim, 1);
+      events.push(...drainEvents(sim));
+    }
+    transmit(sim, 'AIC2941 contact tower');
+    for (let t = 0; t < 3000 && !events.some((e) => e.type === 'took-off'); t++) {
+      step(sim, 1);
+      events.push(...drainEvents(sim));
+    }
+    expect(events.filter((e) => e.type === 'tower-accepted' || e.type === 'took-off').map((e) => e.type)).toEqual(['tower-accepted', 'took-off']);
+  });
+
+  it('not from the far side: from the Zulu pad, a limit of 31L stops at the hold line before the runway, still a limit', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'D1', type: 'A320', at: { kind: 'node', node: 'x14-zT', arrivedVia: [...KJFK.edges.values()].find((e) => (e.from === 'x14-zT' || e.to === 'x14-zT') && e.id.includes('zT1'))?.id ?? null } });
+    transmit(sim, 'D1 taxi via Z hs 31L');
+    expect(aircraft(sim, 'D1').clearance?.path.destination).toMatchObject({ kind: 'limit', stop: { holdShort: 'h8025529447' } });
+    expect(aircraft(sim, 'D1').clearance?.taxi.to).toEqual({ kind: 'limit', target: { kind: 'runway', name: '31L' } });
+  });
+});
+
+describe('a handoff that can\'t take: the pilot says why (3B.9; playtest B: `contact tower` was taken, and nothing happened)', () => {
+  /** Says `text`; what the pilot answered each instruction: 'ok', or its unable reason. */
+  function answers(sim: Sim, text: string): string[] {
+    const parsed = parseTerse(text);
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    drainEvents(sim);
+    applyCommand(sim, parsed.command);
+    return drainEvents(sim).flatMap((e) => (e.type === 'command-applied' ? ['ok'] : e.type === 'unable' ? [e.reason] : []));
+  }
+
+  it('to tower, one not cleared to a runway: unable, and why; cleared to one in the same message, it stands', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aH2', arrivedVia: 'r2A-aH2' } });
+    expect(answers(sim, 'DAL4 contact tower')).toEqual(['not cleared to a runway: taxi it to one first']);
+    expect(answers(sim, 'DAL4 taxi pad via L:P1, contact tower')).toEqual(['ok', 'not cleared to a runway: taxi it to one first']);
+    expect(answers(sim, 'DAL4 taxi 27 via A, contact tower')).toEqual(['ok', 'ok']);
+    expect(aircraft(sim, 'DAL4').advisories.handoff).toMatchObject({ facility: 'tower' });
+  });
+
+  it('to ramp, one not cleared to a ramp entrance: unable, and why', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
+    expect(answers(sim, 'BAW1 contact ramp')).toEqual(['not cleared to a ramp entrance: taxi it to one first']);
+    expect(answers(sim, 'BAW1 taxi ramp via TC, contact ramp')).toEqual(['ok', 'ok']);
+  });
+
+  it("taking one back from tower, the rest of the message is refused for the taxi's own reason", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    aircraft(sim, 'DAL4').release = { tick: FAR_OFF };
+    transmit(sim, 'DAL4 taxi 27 via A, monitor tower');
+    for (let t = 0; t < 600 && aircraft(sim, 'DAL4').controller !== 'tower'; t++) step(sim, 1);
+    const [taxi, rest] = answers(sim, 'DAL4 taxi pad via QQ, hold');
+    expect(rest).toBe(`still with tower: ${taxi}`);
+  });
+});
+
+describe('automatic handoffs (3B.9, a setup choice; Q: "it should happen automatically when things are in the right place")', () => {
+  /** A departure to 27 and an arrival to T2's ramp, neither handed off: who took each, by when. */
+  function play(autoHandoffs: boolean): string[] {
+    const sim = createSim(TEST, { seed: 1, autoHandoffs });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
+    transmit(sim, 'DAL4 taxi 27 via A');
+    transmit(sim, 'BAW1 taxi ramp via TC');
+    const took: string[] = [];
+    for (let t = 0; t < 3000; t++) {
+      step(sim, 1);
+      for (const e of drainEvents(sim)) if (e.type === 'tower-accepted' || e.type === 'ramp-accepted') took.push(`${e.callsign} ${e.type}`);
+    }
+    return took.sort();
+  }
+
+  it('on: one stopped at its departure hold goes to tower, one at its ramp entrance to ramp, nothing said', () => {
+    expect(play(true)).toEqual(['BAW1 ramp-accepted', 'DAL4 tower-accepted']);
+  });
+
+  it('off (the default): they wait for the player', () => {
+    expect(play(false)).toEqual([]);
+  });
+});
+

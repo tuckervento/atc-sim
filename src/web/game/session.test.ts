@@ -8,7 +8,7 @@ import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
 import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
-import { advance, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
+import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -134,6 +134,22 @@ describe('a session', () => {
     expect(role()).toBe('delayed');
   });
 
+  it('rings an aircraft in red on the map for ALERT_S after it crosses a runway without approval (3B.9)', () => {
+    const session = createSession(TEST, { seed: 1 });
+    run(session, 60);
+    const [ac] = session.sim.world.aircraft;
+    if (!ac) throw new Error('no aircraft');
+    const alert = () => drawnAircraft(session).find((a) => a.callsign === ac.callsign)?.alert ?? false;
+    expect(alert()).toBe(false);
+    // As rules.ts records one.
+    session.sim.world.rules.unauthorizedCrossings.push({ tick: session.sim.world.tick, callsign: ac.callsign, holdShort: 'hA9', runways: ['9/27'] });
+    // The map's aircraft are taken as time advances.
+    run(session, 1);
+    expect(alert()).toBe(true);
+    run(session, ALERT_S);
+    expect(alert()).toBe(false);
+  });
+
   it("submits typed terse syntax: a parse error comes back with parseTerse's message and offset, and nothing is applied", () => {
     const session = createSession(TEST, { seed: 1 });
     const result = submit(session, 'DAL4 cross KE');
@@ -212,6 +228,13 @@ describe('startAtFirstCall (P.8)', () => {
     // Since 3A.4 a session with no live traffic opens at 0:00 instead; this keeps the limit tested.
     const noTerminals = { ...TEST, terminals: [] };
     expect(() => createSession(noTerminals, { seed: 7, startAtFirstCall: true })).toThrow(/seed 7: no call to ground within 30 sim minutes/);
+  });
+});
+
+describe('automatic handoffs (3B.9)', () => {
+  it('reach the sim when chosen; off by default', () => {
+    const sim = (autoHandoffs?: boolean) => createSession(loadAirport(testAirport), { seed: 1, ...(autoHandoffs === undefined ? {} : { autoHandoffs }) }).sim;
+    expect([sim().autoHandoffs, sim(false).autoHandoffs, sim(true).autoHandoffs]).toEqual([false, false, true]);
   });
 });
 

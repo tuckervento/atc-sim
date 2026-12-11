@@ -28,6 +28,8 @@ export interface Sim {
   readonly ramp: RampSetup;
   /** The options: the traffic manager's intervals (traffic-manager.ts). null: none. */
   readonly trafficManager: TrafficManagerOptions | null;
+  /** The options: an aircraft stopped where tower or ramp takes over is handed off with nothing said (sim.ts `autoHandoff`, 3B.9). */
+  readonly autoHandoffs: boolean;
 }
 
 /**

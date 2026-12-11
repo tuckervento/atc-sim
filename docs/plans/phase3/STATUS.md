@@ -4,8 +4,17 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-23 of 38 tasks done: 3A.1–3A.13, 3B.1–3B.8, 3D.1 and 3D.4. Phase 3B's planned tasks are done;
-playtest B added 3B.9–3B.11 and 3A.15–3A.17.
+24 of 38 tasks done: 3A.1–3A.13, 3B.1–3B.9, 3D.1 and 3D.4.
+
+**3B.9:** handoffs that work, from playtest B.
+- **A stop at the front of a departure line is a taxi to that runway.** A route drawn just past the
+  front of 31L used to go out as `taxi via G Z hs 13R`, and tower never took it. Now it's
+  `taxi 31L via G Z`, and typed or spoken `hs 31L` there works the same.
+- **Runways are named by the end in use** (`hs 31L`, not `hs 13R`).
+- **A handoff that can't take is refused, saying why:** "not cleared to a runway: taxi it to one
+  first". It used to be accepted, and nothing happened.
+- **Unauthorized crossings show as they happen:** a red log line, and a red ring on the map for 30 s.
+- **Automatic handoffs,** a new "Assists" choice at setup, off by default: Q plays both.
 
 **3B.8, playtest B** (Q played 82 min at busy with ground stops, seed 13): 3B's verdicts are in
 Completed. The hard part was the departure line: new release times on planes already in it,
@@ -29,11 +38,29 @@ silently didn't take. Those are 3B.9–3B.11. The clutter is 3A.15.
 - **Magenta on the map means "can't go yet"** (Q): early for its release, a ground stop, or no gate.
 - **Q's play check is pending.**
 
-**Checks (3B.7):** typecheck exit 0; `npm test` 1197 of 1197; **soak 10 of 10 at full peak**. Next: Q
-orders.
+**Checks (3B.9):** typecheck exit 0; `npm test` 1211 of 1211; smoke seeds 1–3 **identical to before**.
+Next: Q orders.
 
 ## Completed
 
+- [x] 3B.9 — Handoffs that work — done 2026-12-11 (me, inline on main). Q's verdict in
+  play **pending**. Decisions in Deviations "3B.9". Verified:
+  - **The front of a line** (`route.ts` buildPath; `apply.ts` `clearedAs`): red then green, on TEST and
+    at KJFK. The playtest's case: `AIC2941 taxi via Z hs 13R`, then `contact tower`: tower takes it,
+    and it takes off. From Zulu, the same limit stays a limit, before the runway.
+  - **Drawn routes** (`say-route.ts`): drawn past 31L's front, `D1 taxi 31L via Z`; at JA, `hs 31L`.
+    Red then green. Two older tests pinned TEST's runway as 18; it's 36 now, the end in use.
+  - **Handoffs refused** (`apply.ts`): red then green, tower and ramp, and the reason given with a
+    taxi back from tower. Four older tests pinned the old rule (a handoff kept with no clearance)
+    and were changed to clear the plane first; the ramp's header said so too.
+  - **Unauthorized crossings:** the log line, the map's `alert`, and the 30 s on the map. Red then
+    green (the timing, by switching it off).
+  - **Automatic handoffs** (`sim.ts` `autoHandoff`, `SimOptions.autoHandoffs`): both kinds taken with
+    it on, none with it off. Setup, URL (`?handoffs=auto|said`), session: red then green.
+  - **In a browser** (headless): the Assists checkbox, off by default; ticked, Start writes
+    `handoffs=auto`; the session runs, no page errors. **Not tried there:** drawing past the front,
+    and the red ring (the driver can't aim at map positions); unit tests cover both.
+  - typecheck exit 0; `npm test` 1211 of 1211; `npm run test:smoke` 3 of 3, the same lines as before.
 - [x] 3B.8 — Playtest B — done 2026-12-11 (Q played; me, notes). No code changed. Notes:
   `investigations/playtest-b-2026-12-11.md`. Decisions in Deviations "3B.8".
   - **Session:** KJFK, busy, ground stops on, seed 13, HEAD 640fdd3. 1:22:23 played; mouse, typing and
@@ -1485,6 +1512,17 @@ orders.
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### 3B.9 — Handoffs that work (2026-12-11)
+
+- **At a line's front, a limit is the runway** (Q's case), only facing the runway: from the far side
+  (Zulu) it's still a limit. The clearance is rewritten to the runway, so strips, cards and
+  handoffs read it so.
+- **A handoff needs a clearance to where that facility takes over**, else it's unable. A handoff
+  given before the taxi in the same message is unable too: say the taxi first.
+- **Runways named by the end in use** everywhere routes are drawn, as tower names them.
+- **The red ring lasts 30 s** (mine).
+- **Automatic handoffs are off by default** until Q has played both (Q decides by playing).
+
 ### 3B.8 — Playtest B (2026-12-11)
 
 - **Busy, not peak, with ground stops on, and seed 13** (mine, in the plan): its first new release
@@ -1581,10 +1619,10 @@ orders.
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - from playtest B: 3B.9 (handoffs that work), 3B.10 (staging the 31L line), 3A.15 (declutter),
+  - from playtest B: 3B.10 (staging the 31L line), 3A.15 (declutter),
     3A.16 (the report says who), 3A.17 (cancel a tug); 3B.11 after 3B.10;
   - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
 - **Carry:**
-  - **Q's play checks:** none left from 3A or 3B.
+  - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

@@ -110,7 +110,14 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
 
   const start = el('button', 'start', 'Start');
   start.type = 'submit';
-  card.append(configSection, levelSection, errorSection, hardSection, seedSection, start);
+  const assistSection = section('Assists');
+  assistSection.append(
+    checkbox('handoffs', "Automatic handoffs: one at its runway's departure line goes to tower, one at its ramp entrance to ramp, with nothing said", chosen.autoHandoffs, (on) => {
+      chosen = { ...chosen, autoHandoffs: on };
+    }),
+  );
+
+  card.append(configSection, levelSection, errorSection, hardSection, assistSection, seedSection, start);
   page.append(card);
   container.replaceChildren(page);
   start.focus();

@@ -85,6 +85,16 @@ describe('logEvents: a missed release window (3B.2)', () => {
   });
 });
 
+describe('logEvents: an unauthorized crossing (3B.9; playtest B: 7 in the report, none noticed)', () => {
+  it('is said as it happens, as a warning: who, which runway, where', () => {
+    const context: LogContext = { ...CONTEXT, holdLine: () => ({ runways: ['31L'], taxiway: 'KE' }) };
+    const event: SimEvent = { tick: 600, type: 'unauthorized-crossing', callsign: 'DAL4', holdShort: 'h1', runways: ['13R/31L'] };
+    expect(logEvents(initialLog(), [event], context).lines).toEqual([
+      { tick: 600, time: '1:00', kind: 'unable', callsign: 'DAL4', text: "UNAUTHORIZED CROSSING: DAL4 crossed 31L at KE without tower's approval" },
+    ]);
+  });
+});
+
 describe('logEvents: what happened', () => {
   it('arrived at its gate, as the gate reads; took off; went around, with the reason', () => {
     expect(

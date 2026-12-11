@@ -525,6 +525,22 @@ function drawAircraft(ctx: CanvasRenderingContext2D, ac: MapAircraft, view: View
   ctx.lineWidth = 1;
   ctx.stroke();
   if (ac.tug === 'towing' && ac.headingDeg !== null) drawTug(ctx, ac, view);
+  if (ac.alert) drawAlert(ctx, ac, view);
+}
+
+/** Just crossed a runway without approval (3B.9): a red ring round it, as wide as its span. */
+const ALERT_COLOR = '#ff4d4d';
+function drawAlert(ctx: CanvasRenderingContext2D, ac: MapAircraft, view: Viewport): void {
+  const [x, y] = worldToScreen(view, ac.nose);
+  const k = aircraftScale(ac, view);
+  const rad = ((ac.headingDeg ?? 0) * Math.PI) / 180;
+  // Centred half a length back from the nose, along the heading (screen y runs down).
+  const [cx, cy] = [x - Math.sin(rad) * (ac.lengthM / 2) * k, y + Math.cos(rad) * (ac.lengthM / 2) * k];
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(Math.max(ac.lengthM, ac.wingspanM) * 0.6 * k, 10), 0, 2 * Math.PI);
+  ctx.strokeStyle = ALERT_COLOR;
+  ctx.lineWidth = 3;
+  ctx.stroke();
 }
 
 /** The player's tug (3A.8): a small box just ahead of the nose, on its towbar, along the heading. */

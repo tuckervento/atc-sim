@@ -4,7 +4,7 @@
 
 import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
-import { applyCommand, createSim, drainEvents, getSession, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
+import { applyCommand, createSim, drainEvents, getSession, getUnauthorizedCrossings, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
 import type { Command } from '../../sim/commands.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation } from '../../voice/answer.ts';
@@ -46,10 +46,14 @@ export interface SessionOptions {
   errors?: ErrorRate;
   /** Ground stops, chosen at setup (3B.5; Q: "hard mode"). Default false. */
   groundStops?: boolean;
+  /** Handoffs made with nothing said (3B.9): the sim's `autoHandoffs`. Default off. */
+  autoHandoffs?: boolean;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
 export const FIRST_CALL_LIMIT_S = 30 * 60;
+/** How long an aircraft that crossed a runway without approval stays ringed in red on the map, seconds (3B.9). Mine. */
+export const ALERT_S = 30;
 
 /** The events that are a pilot's first, unprompted call to ground (as the soak harness counts first contact). */
 const FIRST_CALL_TYPES: ReadonlySet<string> = new Set(['check-in', 'clear-of-runway']);
@@ -179,6 +183,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     releases: { share: RELEASE_SHARE[options.level ?? DEFAULT_LEVEL], lateS: RELEASE_LATE_S },
     // New release times at busy and peak, and ground stops if chosen (3B.5).
     ...(trafficManager ? { trafficManager } : {}),
+    autoHandoffs: options.autoHandoffs ?? false,
   });
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
@@ -409,11 +414,15 @@ function drain(session: Session): { events: SimEvent[]; lines: LogLine[] } {
 function snapshot(session: Session): MapAircraft[] {
   // Read only, as noteFrequency reads it: the tugs coming or towing (3A.8).
   const tugs = new Map(session.sim.world.tows.map((t) => [t.callsign, t.phase]));
+  // Crossed a runway without approval in the last ALERT_S (3B.9).
+  const since = session.sim.world.tick - ALERT_S * TICK_HZ;
+  const alerts = new Set(getUnauthorizedCrossings(session.sim).filter((c) => c.tick > since).map((c) => c.callsign));
   return listAircraft(session.sim).map((view) =>
     fromAircraftView(view, {
       destination: destinationOf(view, { terminal: session.terminals.get(view.callsign) ?? null, departureEnds: session.departureEnds }),
       delayed: view.cantGo,
       tug: tugs.get(view.callsign) ?? null,
+      alert: alerts.has(view.callsign),
     }),
   );
 }

@@ -24,7 +24,7 @@
 // steering wound through it; this is the drawn-path half, kept apart (Q: three uses before
 // extracting).
 
-import { edgesAt, type AirportIndex } from '../airport/graph.ts';
+import { configurationIdOf, edgesAt, type AirportIndex } from '../airport/graph.ts';
 import type { EdgeId, NodeId, RunwayId } from '../airport/types.ts';
 import type { Cross, Destination, HoldShortTarget, Instruction, RouteItem, Taxi, Turn } from './commands.ts';
 import { resolveRoute, turnPicks, type RoutePath, type RouteResult, type RouteStart } from './route.ts';
@@ -78,12 +78,30 @@ function pullBack(index: AirportIndex, start: RouteStart, drawn: DrawnPath, mark
     if (targets.length === 0) continue;
     const prefix: DrawnPath = { nodes: drawn.nodes.slice(0, m + 1), edges: drawn.edges.slice(0, m) };
     const before = (ms: number[]) => ms.filter((i) => i < m);
+    // At a departure line's front, facing its runway: a taxi to that runway (3B.9; playtest B: drawn
+    // just past the front of 31L, it was sent as "hs 13R", and tower never took it).
+    const front = frontAt(index, prefix);
+    if (front !== null) {
+      const said = sayTo(index, start, prefix, { kind: 'runway', name: front }, { holdShorts: before(marks.holdShorts), crossings: before(marks.crossings) });
+      if (said.ok) return said;
+    }
     for (const target of targets) {
       const said = sayTo(index, start, prefix, { kind: 'limit', target }, { holdShorts: before(marks.holdShorts), crossings: before(marks.crossings) });
       if (said.ok) return said;
     }
   }
   return { ok: false, reason: 'no named taxiway or runway to hold short of on this route', at: drawn.nodes.length - 1 };
+}
+
+/** The runway end whose departure line's front hold line `drawn` ends on, facing the runway; null if none. */
+function frontAt(index: AirportIndex, drawn: DrawnPath): string | null {
+  const [node, arrivedBy] = [drawn.nodes.at(-1), drawn.edges.at(-1)];
+  const airport = index.airport;
+  const line = airport.departureLines.find((l) => {
+    const hold = airport.holdShorts.find((h) => h.id === l.holdShort);
+    return hold !== undefined && hold.node === node && hold.towardEdge !== arrivedBy;
+  });
+  return line?.runwayEnd ?? null;
 }
 
 /** What can be held short of at drawn node `m`, arrived at by `edges[m - 1]`: the named taxiways there but that one, and the runways whose hold lines there face away from it. */
@@ -335,11 +353,16 @@ function holdTargetAt(index: AirportIndex, start: RouteStart, drawn: DrawnPath, 
   return null;
 }
 
-/** A runway's first end designator, as a hold-short or crossing names it. */
+/**
+ * A runway as a hold-short or crossing names it: the end in use in the airport's configuration, as
+ * tower says it (tower.ts `designators`; 3B.9: a route drawn onto 31L said "13R"); else its first.
+ */
 function designatorOf(index: AirportIndex, runway: RunwayId): string {
   const found = index.airport.runways.find((r) => r.id === runway);
   if (!found) throw new Error(`unknown runway "${runway}"`);
-  return found.ends[0].designator;
+  const config = index.airport.configurations.find((c) => c.id === configurationIdOf(index.airport));
+  const inUse = found.ends.find((e) => config?.runways.some((r) => r.end === e.designator));
+  return (inUse ?? found.ends[0]).designator;
 }
 
 /** A crossing for each mark at a runway hold line on the path, in path order. */

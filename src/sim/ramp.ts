@@ -87,9 +87,9 @@
 // - "No gate free": the arrival waits at the entrance, ground's, and nothing is said (the pilot's
 //   "no gate yet" call is Phase 3). At a ramp handoff used both ways, such an arrival blocks the
 //   departures that would free a gate: the player has to move it.
-// - "monitor ramp" anywhere else is recorded and does nothing until the aircraft stops at the end
-//   of a taxi to a ramp entrance (as with tower's handoff). An aircraft whose own terminal the
-//   entrance doesn't serve isn't taken.
+// - "monitor ramp" to an aircraft not cleared to a ramp entrance is unable (apply.ts, 3B.9). One
+//   cleared there is taken only once it stops there. An aircraft whose own terminal the entrance
+//   doesn't serve isn't taken.
 // - Metering, release times and gate-availability delays (Phase 3); tugs and towing.
 // - Fairness: an older request that's refused doesn't stop a younger one whose way is free,
 //   except by arrival priority (above).

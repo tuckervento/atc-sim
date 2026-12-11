@@ -217,6 +217,9 @@ describe('instructions with no movement effect yet, and requests', () => {
   it('records handoffs, ATIS and delay advisories on the aircraft, in order, and emits each', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+    // A handoff needs a clearance to where tower takes over (3B.9): held at once, it goes nowhere.
+    transmit(sim, 'DAL4 taxi 27 via A, hold');
+    drainEvents(sim);
     transmit(sim, 'DAL4 atis P alt 2992, ground-stop ATL, release 1452, hold-for-release, delay 20, say-again, monitor tower 119.1');
     expect(drainEvents(sim).map((e) => (e.type === 'command-applied' ? e.instruction.type : e.type))).toEqual([
       'atis',
@@ -236,7 +239,7 @@ describe('instructions with no movement effect yet, and requests', () => {
       expectDelayMinutes: 20,
     });
     step(sim, 100);
-    expect(getAircraft(sim, 'DAL4').status).toBe('idle');
+    expect(getAircraft(sim, 'DAL4').status).toBe('holding-position');
     expect(getAircraft(sim, 'DAL4').location).toEqual({ kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' });
   });
 

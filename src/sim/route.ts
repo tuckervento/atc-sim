@@ -167,7 +167,8 @@ export type ReachedDestination =
   /**
    * A clearance limit (3D.4): the path ends at the first junction with `target` on the last
    * route item, or at the runway's hold line, and the aircraft stops at `stop`, as holding short
-   * of it there would stop it. Its own kind, never `runway`, so tower and ramp leave it alone.
+   * of it there would stop it. Its own kind, so tower and ramp leave it alone; but one that ends at
+   * a departure line's front hold line, facing the runway, is that `runway` (3B.9).
    */
   | { kind: 'limit'; target: HoldShortTarget; stop: HoldPoint };
 
@@ -1292,6 +1293,10 @@ function buildPath(
     const then = namedBefore(done.steps, last) ?? '?';
     return { type: 'unable', reason: `hold short of ${describeLimit(target)}: the route meets ${describeLimit(target)} on ${on}, before ${then}` };
   }
+  // On a departure line's front hold line, facing the runway, it's where tower takes over: a taxi to
+  // that runway (3B.9; playtest B, `AIC2941 taxi via G Z hs 13R`: tower never took it).
+  const line = reached.runwayHold === null ? undefined : index.airport.departureLines.find((l) => l.holdShort === reached.runwayHold);
+  if (line) return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: { kind: 'runway', runwayEnd: line.runwayEnd, departureLine: line.id, holdShort: line.holdShort } };
   const stop: HoldPoint =
     reached.runwayHold !== null ? { index: last, aheadM: 0, holdShort: reached.runwayHold } : taxiwayHoldPoint(index, done.steps, last, lineAt);
   return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: { kind: 'limit', target, stop } };

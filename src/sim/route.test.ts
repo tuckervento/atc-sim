@@ -576,6 +576,12 @@ describe('an open taxi: to a hold-short limit, with no destination (3D.4)', () =
     expect(path.destination).toEqual({ kind: 'limit', target: r36, stop: { index: 5, aheadM: 0, holdShort: 'hAW' } });
   });
 
+  it("a runway limit that ends at a departure line's front, facing the runway, is a taxi to that runway (3B.9: playtest B's `hs 13R`): via A A9, limit 27, from aH2 eastbound", () => {
+    const path = pathOf(resolveRoute(TEST, open(['A', 'A9'], { kind: 'runway', name: '27' }), at('aH2', 'r2A-aH2')));
+    expect(path.nodes.at(-1)).toBe('a9H');
+    expect(path.destination).toEqual({ kind: 'runway', runwayEnd: '27', departureLine: 'line27', holdShort: 'hA9' });
+  });
+
   it('is ambiguous when both ways along the last item reach the target, with no turn said: via D B, limit E, on the E loop', () => {
     // South on D at dHS: west on B meets E at bE1, east at bE2.
     const E: HoldShortTarget = { kind: 'taxiway', name: 'E' };

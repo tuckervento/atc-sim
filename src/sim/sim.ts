@@ -49,7 +49,7 @@ import { checkRules, initialRulesState } from './rules.ts';
 import { initialScore, recordScore, scoreView, type ScoreView } from './score.ts';
 import { dropMovement, initialReservations, updateReservations } from './reservations.ts';
 import { checkStillHolding } from './still-holding.ts';
-import { trackStopped } from './waiting.ts';
+import { trackStopped, waitingOf } from './waiting.ts';
 import { accountDelays, dropDelay } from './delay.ts';
 import { occupancyOf } from './traffic.ts';
 import { runwayAreas, runwaysOccupied } from './occupancy.ts';
@@ -78,6 +78,8 @@ export interface SimOptions extends TowerOptions, RampOptions {
   seed: number;
   /** Ground stops and new release times (traffic-manager.ts, 3B.5). Default none. */
   trafficManager?: TrafficManagerOptions;
+  /** Hand off with nothing said (`autoHandoff`, 3B.9): a setup choice. Default off. */
+  autoHandoffs?: boolean;
 }
 
 /**
@@ -102,7 +104,7 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     tows: [],
     trafficManager: initialTrafficManager(options.trafficManager ?? null, options.seed),
   };
-  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null };
+  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false };
   if (options.warmStart) warmStart(sim, options.warmStart);
   return sim;
 }
@@ -329,6 +331,7 @@ function advance(sim: Sim): void {
     addAircraft(sim, { callsign, type, airline: airline ?? null, terminal: terminal ?? null, at: { kind: 'final', runwayEnd, distanceM: FINAL_SPAWN_M } });
   }
   trafficManagerDecide(sim);
+  if (sim.autoHandoffs) autoHandoff(sim);
   towerDecide(sim);
   updateReservations(sim);
   for (const due of rampTurnarounds(sim)) {
@@ -355,6 +358,20 @@ function advance(sim: Sim): void {
   const events = sim.events.slice(firstEvent);
   if (sim.world.session.state === 'running') recordScore(sim.world.score, events);
   checkRules(sim, events);
+}
+
+/**
+ * Automatic handoffs (3B.9; Q, playtest B: "it should happen automatically when things are in the
+ * right place"): each of ground's aircraft stopped where tower or ramp would take it if handed off
+ * (waiting.ts: its departure hold, its ramp entrance) is handed off, with nothing said, as if the
+ * player had just said "monitor". Before the controllers decide, so they take it this tick.
+ */
+function autoHandoff(sim: Sim): void {
+  for (const ac of sim.world.aircraft) {
+    if (ac.controller !== 'ground') continue;
+    const w = waitingOf(sim, ac.callsign);
+    if (w?.kind === 'handoff') ac.advisories.handoff = { mode: 'monitor', facility: w.facility, frequency: null, tick: sim.world.tick };
+  }
 }
 
 /**

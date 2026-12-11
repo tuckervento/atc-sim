@@ -59,6 +59,8 @@ export interface Setup {
   errors: ErrorRate;
   /** Ground stops (3B.5; Q: "hard mode"). Off by default. */
   groundStops: boolean;
+  /** Handoffs made with nothing said (3B.9, an assist). Off by default, until Q has played both. */
+  autoHandoffs: boolean;
 }
 
 export type SetupParamsResult = { ok: true; setup: Setup; skip: boolean } | { ok: false; message: string };
@@ -69,7 +71,7 @@ function orList(xs: readonly string[], last: string): string {
 }
 
 /**
- * The setup from `?seed=`, `?level=`, `?config=`, `?errors=` (3A.4) and `?groundstops=` (3B.5), each
+ * The setup from `?seed=`, `?level=`, `?config=`, `?errors=` (3A.4), `?groundstops=` (3B.5) and `?handoffs=` (3B.9), each
  * defaulting when absent or empty. `skip`: the URL has a seed, so the session starts without the setup screen (as links
  * from before 3A.4 do, and as Start leaves the URL: a reload replays the session).
  */
@@ -92,7 +94,9 @@ export function parseSetupParams(search: string, airport: Airport): SetupParamsR
   }
   const groundStops = params.get('groundstops') || 'off';
   if (groundStops !== 'on' && groundStops !== 'off') return { ok: false, message: `Bad groundstops "${groundStops}": use on or off, e.g. ?groundstops=on.` };
-  return { ok: true, setup: { seed: seed.seed, level: level as TrafficLevel, config, errors: errors as ErrorRate, groundStops: groundStops === 'on' }, skip: (params.get('seed') ?? '') !== '' };
+  const handoffs = params.get('handoffs') || 'said';
+  if (handoffs !== 'auto' && handoffs !== 'said') return { ok: false, message: `Bad handoffs "${handoffs}": use auto or said, e.g. ?handoffs=auto.` };
+  return { ok: true, setup: { seed: seed.seed, level: level as TrafficLevel, config, errors: errors as ErrorRate, groundStops: groundStops === 'on', autoHandoffs: handoffs === 'auto' }, skip: (params.get('seed') ?? '') !== '' };
 }
 
 /**
@@ -105,6 +109,7 @@ export function setupSearch(airportId: string, setup: Setup, previous = ''): str
   if (setup.config !== undefined) q.set('config', setup.config);
   q.set('errors', setup.errors);
   q.set('groundstops', setup.groundStops ? 'on' : 'off');
+  q.set('handoffs', setup.autoHandoffs ? 'auto' : 'said');
   for (const [key, value] of new URLSearchParams(previous)) if (!q.has(key)) q.append(key, value);
   return `?${q.toString()}`;
 }

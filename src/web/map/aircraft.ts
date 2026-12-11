@@ -30,6 +30,8 @@ export interface MapAircraft {
   destination: string;
   /** The player's tug (3A.8): on its way, or towing it back (drawn at the nose). Absent: none. */
   tug?: 'coming' | 'towing';
+  /** It has just crossed a runway without tower's approval (3B.9): ringed in red. Absent: not. */
+  alert?: true;
 }
 
 /** What the sim's `AircraftView` doesn't carry yet, so the caller supplies it. */
@@ -39,6 +41,8 @@ export interface MapAircraftExtras {
   delayed: boolean;
   /** The player's tug for it (3A.8), if any. Optional: null or left out, none. */
   tug?: 'coming' | 'towing' | null;
+  /** It has just crossed a runway without approval (3B.9). Optional: false or left out, not. */
+  alert?: boolean;
 }
 
 export function fromAircraftView(view: AircraftView, extras: MapAircraftExtras): MapAircraft {
@@ -52,5 +56,6 @@ export function fromAircraftView(view: AircraftView, extras: MapAircraftExtras):
     role: extras.delayed ? 'delayed' : view.role,
     destination: extras.destination,
     ...(extras.tug ? { tug: extras.tug } : {}),
+    ...(extras.alert ? { alert: true as const } : {}),
   };
 }

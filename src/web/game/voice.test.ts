@@ -398,7 +398,8 @@ describe('no arrival call once already handed off (P.14)', () => {
 
   it("a departure handed to tower before its hold doesn't call holding short on the air; the log still has it", () => {
     const v = scene();
-    v.type('DAL4 monitor tower');
+    // Cleared to 27, as a handoff to tower needs (3B.9).
+    v.type('DAL4 taxi 27 via A, monitor tower');
     v.wait(10);
     const before = v.speaker.trace.length;
     v.speaker.events([atHold], v.sim);
@@ -417,7 +418,8 @@ describe('no arrival call once already handed off (P.14)', () => {
 
   it("an arrival handed to ramp before its entrance doesn't call on the air; the log still has it", () => {
     const v = scene();
-    v.type('JBU11 contact ramp');
+    // Cleared to a ramp entrance, as a handoff to ramp needs (3B.9).
+    v.type('JBU11 taxi ramp T1 via #7, contact ramp');
     v.wait(10);
     const before = v.speaker.trace.length;
     v.speaker.events([atEntrance], v.sim);

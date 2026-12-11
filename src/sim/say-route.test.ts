@@ -236,13 +236,14 @@ describe('sayRoute marks at TEST', () => {
 
   it('a hold-short mark at a runway hold line says "hs" that runway', () => {
     const route = said(sayRoute(TEST, AT_RAMP_7, DEP27, { holdShorts: [7], crossings: [] }));
-    expect(route.taxi.holdShort).toEqual([{ kind: 'runway', name: '18' }]);
+    // The end in use in TEST's west flow, as tower says it (3B.9).
+    expect(route.taxi.holdShort).toEqual([{ kind: 'runway', name: '36' }]);
     expect(route.path.clearanceHolds[0]?.at.map((p) => p.index)).toContain(7);
   });
 
   it('a crossing mark at a runway hold line says "cross" that runway at the taxiway, after the taxi', () => {
     const route = said(sayRoute(TEST, AT_RAMP_7, DEP27, { holdShorts: [], crossings: [7] }));
-    expect(route.instructions).toEqual([route.taxi, { type: 'cross', runways: ['18'], at: 'A' }]);
+    expect(route.instructions).toEqual([route.taxi, { type: 'cross', runways: ['36'], at: 'A' }]);
   });
 
   it("can't say a hold-short where none holds, a crossing off a runway hold line, or holding short of a runway it's told to cross", () => {
@@ -298,6 +299,20 @@ describe('sayRoute: a drawn route that ends off a destination pulls back to its 
     const route = said(sayRoute(TEST, AT_RAMP_7, drawn));
     expect(route.sentTo).toBe(7);
     expect(route.taxi.to).toMatchObject({ kind: 'limit', target: { kind: 'runway' } });
+  });
+
+  it("drawn past a departure line's front onto its runway, it's a taxi to that runway (3B.9: playtest B's `taxi via G Z hs 13R`)", () => {
+    const start: RouteStart = { node: 'n4068921630', arrivedVia: 'w162541291-n4068921630-n10709945044', terminal: null };
+    const drawn: DrawnPath = { nodes: ['n4068921630', 'n8025529445', 'n5763789081'], edges: ['w5938318-n4068921630-n8025529445', 'w5938318-n8025529445-n5763789081'] };
+    const route = said(sayRoute(KJFK, start, drawn));
+    expect(route.sentTo).toBe(1);
+    expect(toTerse({ type: 'transmission', callsign: 'D1', instructions: route.instructions })).toBe('D1 taxi 31L via Z');
+  });
+
+  it('names a runway by the end in use, as tower does: drawn onto 31L at JA, it holds short of 31L, not 13R', () => {
+    const start: RouteStart = { node: 'n5324450221', arrivedVia: 'w5786911-n5324436613-n5324450221', terminal: null };
+    const drawn: DrawnPath = { nodes: ['n5324450221', 'n8025529443', 'n5324436614'], edges: ['w551324794-n5324450221-n8025529443', 'w551324794-n8025529443-n5324436614'] };
+    expect(said(sayRoute(KJFK, start, drawn)).taxi.to).toEqual({ kind: 'limit', target: { kind: 'runway', name: '31L' } });
   });
 
   it("with no named taxiway or runway to hold short of on the way, it can't be said", () => {

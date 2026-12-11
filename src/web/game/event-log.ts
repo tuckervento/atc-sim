@@ -94,6 +94,12 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
       return { kind: 'tower', text: `TWR: ${event.callsign} crossing ${runways(event.designators)} cancelled: ${event.reason}` };
     case 'unable':
       return { kind: 'unable', text: `${event.callsign} unable (${event.instruction.type}): ${event.reason}` };
+    case 'unauthorized-crossing': {
+      // Said as it happens (3B.9; playtest B: 7 in the report, none noticed), as a warning.
+      if (!context.holdLine) throw new Error('the log has no holdLine to say where it crossed');
+      const { runways, taxiway } = context.holdLine(event.holdShort);
+      return { kind: 'unable', text: `UNAUTHORIZED CROSSING: ${event.callsign} crossed ${runways.join(' and ')}${taxiway === null ? '' : ` at ${taxiway}`} without tower's approval` };
+    }
     case 'ramp-waiting':
       return { kind: 'tower', text: `RAMP: ${event.callsign} waiting for a gate${event.terminal === null ? '' : ` at ${event.terminal}`}` };
     case 'ramp-entrance-closed': {
