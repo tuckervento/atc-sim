@@ -66,7 +66,7 @@ import { emit, type Aircraft, type Gridlock, type RuleOrigin, type RuleParty, ty
 export const GRIDLOCK_S = 60;
 
 export function initialRulesState(): RulesState {
-  return { unauthorizedCrossings: [], jams: [], gridlocks: [], tows: [], missedReleases: [], gateHolds: [] };
+  return { unauthorizedCrossings: [], jams: [], gridlocks: [], tows: [], missedReleases: [], gateHolds: [], groundStops: [] };
 }
 
 /** This tick's rule checks. `events`: what the tick emitted, oldest first. */

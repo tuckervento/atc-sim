@@ -1,5 +1,5 @@
 // The setup screen (Phase 3, 3A.4; PRD §4.1): before a session the player picks the runway
-// configuration, the traffic level, the pilot error rate and the seed. `setupChoices` is the pure
+// configuration, the traffic level, the pilot error rate, hard mode's ground stops (3B.5) and the seed. `setupChoices` is the pure
 // part (what's offered); `showSetup` is the DOM, a card in place of the page until Start.
 
 import type { Airport } from '../../airport/types.ts';
@@ -93,6 +93,13 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
     }));
   }
 
+  const hardSection = section('Hard mode');
+  hardSection.append(
+    checkbox('groundstops', 'Ground stops: about once an hour, nothing leaves for one city for 8 to 15 minutes', chosen.groundStops, (on) => {
+      chosen = { ...chosen, groundStops: on };
+    }),
+  );
+
   const seedSection = section('Seed');
   const seed = el('input', 'seed');
   seed.type = 'number';
@@ -103,7 +110,7 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
 
   const start = el('button', 'start', 'Start');
   start.type = 'submit';
-  card.append(configSection, levelSection, errorSection, seedSection, start);
+  card.append(configSection, levelSection, errorSection, hardSection, seedSection, start);
   page.append(card);
   container.replaceChildren(page);
   start.focus();
@@ -139,6 +146,17 @@ function radio(name: string, value: string, text: string, checked: boolean, onPi
   input.addEventListener('change', () => {
     if (input.checked) onPick();
   });
+  label.append(input, document.createTextNode(` ${text}`));
+  return label;
+}
+
+function checkbox(name: string, text: string, checked: boolean, onChange: (on: boolean) => void): HTMLLabelElement {
+  const label = el('label', 'choice');
+  const input = el('input', '');
+  input.type = 'checkbox';
+  input.name = name;
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
   label.append(input, document.createTextNode(` ${text}`));
   return label;
 }

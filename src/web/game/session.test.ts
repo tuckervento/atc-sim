@@ -200,3 +200,15 @@ describe('startAtFirstCall (P.8)', () => {
     expect(() => createSession(noTerminals, { seed: 7, startAtFirstCall: true })).toThrow(/seed 7: no call to ground within 30 sim minutes/);
   });
 });
+
+describe('the traffic manager (3B.5)', () => {
+  it('new release times at busy and peak only (PRD §8.5); ground stops only when chosen, at any level (Q: "hard mode")', () => {
+    const at = (level?: 'light' | 'moderate' | 'busy' | 'peak', groundStops = false) =>
+      createSession(loadAirport(testAirport), { seed: 1, groundStops, ...(level ? { level } : {}) }).sim.trafficManager;
+    expect([at(), at('light'), at('moderate')]).toEqual([null, null, null]);
+    expect(at('busy')).toEqual({ releaseEveryS: [900, 1500], stopEveryS: null, delayS: [480, 900] });
+    expect(at('peak')).toEqual({ releaseEveryS: [480, 780], stopEveryS: null, delayS: [480, 900] });
+    expect(at('light', true)).toEqual({ releaseEveryS: null, stopEveryS: [2400, 4800], delayS: [480, 900] });
+    expect(at('peak', true)).toEqual({ releaseEveryS: [480, 780], stopEveryS: [2400, 4800], delayS: [480, 900] });
+  });
+});

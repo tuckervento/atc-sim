@@ -322,8 +322,9 @@ export function buildStatusBar(): StatusBarView {
   elapsed.title = 'Time elapsed';
   const config = el('span', 'config');
   const tower = el('span', 'tower');
+  const notice = el('span', 'notice');
   const counts = el('span', 'counts');
-  element.append(clock, elapsed, config, tower, counts);
+  element.append(clock, elapsed, config, notice, tower, counts);
   return {
     element,
     set(bar, paused) {
@@ -332,6 +333,8 @@ export function buildStatusBar(): StatusBarView {
       elapsed.textContent = bar.elapsed;
       config.textContent = bar.config;
       tower.textContent = bar.tower;
+      notice.textContent = bar.notice;
+      notice.hidden = bar.notice === '';
       counts.textContent = bar.counts;
     },
   };

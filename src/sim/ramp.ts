@@ -154,6 +154,7 @@ import { drawRelease, expectedTaxiOutS, type ReleaseOptions } from './release.ts
 import { createRng, nextFloat, nextInRange, type Rng } from './rng.ts';
 import { meterDepartures } from './metering.ts';
 import { nodeAt } from './stops.ts';
+import { groundStopOf } from './traffic-manager.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
 import { emit, type Aircraft, type RampAircraft, type RampState, type Sim } from './world.ts';
 
@@ -937,8 +938,9 @@ function edgeOf(index: AirportIndex, id: EdgeId): Edge {
 export function rampDecide(sim: Sim): void {
   const ramp = sim.world.ramp;
   const tick = sim.world.tick;
-  // Boarded departures ask to push, as metering releases them (metering.ts, 3B.4).
-  const due = ramp.aircraft.filter((r) => r.phase === 'at-gate' && r.readyTick !== null && tick >= r.readyTick);
+  // Boarded departures ask to push, as metering releases them (metering.ts, 3B.4), but for those bound
+  // where the traffic manager has stopped departures (3B.5): they stay at their gates.
+  const due = ramp.aircraft.filter((r) => r.phase === 'at-gate' && r.readyTick !== null && tick >= r.readyTick && !groundStopOf(sim, aircraftOf(sim, r.callsign)));
   for (const r of meterDepartures(sim, due)) [r.phase, r.since] = ['ready', tick];
   for (const r of ramp.aircraft) {
     if (r.phase === 'pushed' && tick >= r.since + PUSH_SETTLE_S * TICK_HZ) startTaxiOut(sim, r);
@@ -1600,7 +1602,8 @@ function checkIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   const releases = sim.ramp.releases;
   if (releases !== null && ac.role === 'departure') {
     const tick = drawRelease(sim.world.ramp.releaseRng, releases.share, sim.world.tick, expectedTaxiOutS(sim, handoff.node), releases.lateS);
-    ac.release = tick === null ? null : { tick };
+    // Not over one the traffic manager gave it on the ramp (3B.5). Drawn either way, so later draws don't move.
+    if (ac.release === null && tick !== null) ac.release = { tick };
   }
   emit(sim, { type: 'check-in', tick: sim.world.tick, callsign: ac.callsign, rampHandoff: handoff.id, taxilane: handoff.name, atis, release: ac.release });
 }

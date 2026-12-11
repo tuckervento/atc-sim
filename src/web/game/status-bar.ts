@@ -1,7 +1,7 @@
 // The status bar's text (Phase 3 PLAN 3A.6; PRD §5): the clock (the session's time of day, 3B.1,
 // and the time elapsed, as the log writes it), the runway configuration in use,
-// tower's pending crossing requests, and the live counts. ATIS (3C.1) and traffic-flow notices
-// (3B.5) join it later. Pure: no DOM.
+// tower's pending crossing requests, the traffic manager's notices (3B.5), and the live counts. ATIS
+// (3C.1) joins it later. Pure: no DOM.
 
 import { configurationIdOf } from '../../airport/graph.ts';
 import { crossingRequests, TICK_HZ } from '../../sim/sim.ts';
@@ -19,11 +19,15 @@ export interface StatusBar {
   config: string;
   /** Crossings asked of tower and not yet approved: "TWR: DAL4 36 requested · JBU12 36 held". */
   tower: string;
+  /** The traffic manager's notices (3B.5): "GROUND STOP ATL until 14:52 · NEW RELEASE DAL4 15:07". Empty: none. */
+  notice: string;
   /** The live counters on one line (counters.ts): "DEP 12 ARR 15 · 27 · 14.2/h · peak 20.0/h · unauth 0". */
   counts: string;
 }
 
 const PLACEHOLDER = '—';
+/** How long a new release time shows, seconds; after that it's on the strip. */
+const NEW_RELEASE_S = 120;
 
 export function statusBar(session: Session): StatusBar {
   return {
@@ -31,6 +35,7 @@ export function statusBar(session: Session): StatusBar {
     elapsed: formatSimTime(session.sim.world.tick / TICK_HZ),
     config: configText(session),
     tower: towerText(session),
+    notice: noticeText(session),
     counts: countsText(session.counters.read()),
   };
 }
@@ -51,6 +56,17 @@ function towerText(session: Session): string {
   const pending = crossingRequests(session.sim).filter((r) => r.state !== 'approved');
   if (pending.length === 0) return `TWR: ${PLACEHOLDER}`;
   return `TWR: ${pending.map((r) => [r.callsign, ...r.runways, r.state].join(' ')).join(' · ')}`;
+}
+
+function noticeText(session: Session): string {
+  const { tick, trafficManager } = session.sim.world;
+  if (!trafficManager) return '';
+  const { groundStop, newRelease } = trafficManager;
+  const at = (t: number) => timeOfDay(session.startOfDayMin, t);
+  return [
+    ...(groundStop ? [`GROUND STOP ${groundStop.destination} until ${at(groundStop.untilTick)}`] : []),
+    ...(newRelease && tick - newRelease.tick < NEW_RELEASE_S * TICK_HZ ? [`NEW RELEASE ${newRelease.callsign} ${at(newRelease.releaseTick)}`] : []),
+  ].join(' · ');
 }
 
 export function countsText(v: CounterValues | null): string {

@@ -25,6 +25,7 @@ import type { Airport, PeakTraffic, Terminal, TerminalId } from '../../airport/t
 import { isAircraftType } from '../../sim/aircraft-types.ts';
 import { departurePlanFor, TURNAROUND_NARROWBODY_S, TURNAROUND_WIDEBODY_S, WIDEBODY_SPAN_M } from '../../sim/ramp.ts';
 import { AIRCRAFT_TYPES, canDepartFrom, type AircraftTypeCode, type ArrivalStream, type DepartureStream, type Sim, type WarmStartTerminal } from '../../sim/sim.ts';
+import type { TrafficManagerOptions } from '../../sim/traffic-manager.ts';
 
 export interface TrafficRates {
   /** Arrivals an hour to each runway end that lands in the configuration. */
@@ -291,6 +292,22 @@ export type TrafficLevel = keyof typeof TRAFFIC_LEVELS;
 export const RELEASE_SHARE: Readonly<Record<TrafficLevel, number>> = { light: 0.1, moderate: 0.2, busy: 0.3, peak: 0.4 };
 /** A release's late offset past the expected taxi-out, seconds (release.ts): up to 15 minutes. Mine, as RELEASE_SHARE. */
 export const RELEASE_LATE_S = [0, 15 * 60] as const;
+/**
+ * How often the traffic manager (traffic-manager.ts, 3B.5) gives a departure a new release time, by
+ * level: at busy and peak, none below (PRD §8.5). Mine, as RELEASE_SHARE.
+ */
+export const NEW_RELEASE_EVERY_S: Readonly<Record<TrafficLevel, readonly [number, number] | null>> = { light: null, moderate: null, busy: [15 * 60, 25 * 60], peak: [8 * 60, 13 * 60] };
+/** How often it issues a ground stop, for a player who asked for them (Q: "hard mode", and not often): about one an hour. Mine. */
+export const GROUND_STOP_EVERY_S = [40 * 60, 80 * 60] as const;
+/** How long a ground stop lasts, and how far off a new release time is. Mine. */
+export const RESTRICTION_S = [8 * 60, 15 * 60] as const;
+
+/** The session's traffic manager: new release times by `level`, and ground stops if the player chose them. null: neither. */
+export function trafficManagerFor(level: TrafficLevel, groundStops: boolean): TrafficManagerOptions | null {
+  const releaseEveryS = NEW_RELEASE_EVERY_S[level];
+  if (releaseEveryS === null && !groundStops) return null;
+  return { releaseEveryS, stopEveryS: groundStops ? GROUND_STOP_EVERY_S : null, delayS: RESTRICTION_S };
+}
 /** The game's level until the setup screen (3A.4) chooses one (Q). */
 export const DEFAULT_LEVEL: TrafficLevel = 'moderate';
 

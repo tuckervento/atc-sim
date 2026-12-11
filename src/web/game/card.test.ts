@@ -120,6 +120,8 @@ describe('cardLines: waiting', () => {
     [{ kind: 'hold-short', target: { kind: 'runway', name: '4L' }, sinceTick: 0 }, 'holding short of runway 4L, until you say "continue"'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: null, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L'],
     [{ kind: 'gate-hold', cause: 'traffic', sinceTick: 0 }, 'held at the gate: departures backed up'],
+    [{ kind: 'ground-stop', destination: 'ATL', sinceTick: 0 }, 'held at the gate: ground stop ATL'],
+    [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'ground-stop', destination: 'ATL' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: ground stop ATL'],
     [{ kind: 'gate-hold', cause: 'player', sinceTick: 0 }, 'held at the gate: departures backed up (your congestion)'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'behind', callsign: 'UAL1' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: behind UAL1 in the queue'],
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'beat' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: tower has just taken it'],

@@ -28,7 +28,7 @@ import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
 import type { Zap } from '../src/sim/test/harness.ts';
 import { runSession } from '../src/web/soak/run.ts';
-import { RELEASE_LATE_S } from '../src/web/game/traffic.ts';
+import { RELEASE_LATE_S, trafficManagerFor } from '../src/web/game/traffic.ts';
 import { peakRates, scaledRates } from '../src/web/soak/traffic.ts';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -57,6 +57,8 @@ interface Run {
   goArounds: number;
   /** With --releases only: the share given, and the missed windows (3B.2): how many, and by how many flights. */
   releases?: { share: number; missed: number; flights: number };
+  /** With --traffic-manager only (3B.5): the level given, its ground stops, the new release times it gave, and the departures the bot parked. */
+  trafficManager?: { level: ManagedLevel; groundStops: number; newReleases: number; parks: number };
   /** Takeoffs an hour after the first FILL_MIN; null if the run was no longer than that. */
   steadyTakeoffsPerHour: number | null;
   maxCrossingWaitS: Record<string, number>;
@@ -77,11 +79,22 @@ function sortOf(failure: string | null, cause: SessionEndCause | null): string {
   return 'look';
 }
 
-function runOne(load: number, seed: number, minutes: number, zap: boolean, releaseShare: number | null): Run {
+/** The traffic levels with a traffic manager (3B.5). */
+type ManagedLevel = 'busy' | 'peak';
+
+/** What a run adds to the soak, off by default: release times (3B.2) and the traffic manager (3B.5). As JSON, a child's last argument. */
+interface Extras {
+  releaseShare: number | null;
+  trafficManager: ManagedLevel | null;
+  groundStops: boolean;
+}
+
+function runOne(load: number, seed: number, minutes: number, zap: boolean, { releaseShare, trafficManager, groundStops }: Extras): Run {
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
   const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
+  const manager = trafficManager === null ? null : trafficManagerFor(trafficManager, groundStops);
   const releases = releaseShare === null ? undefined : { share: releaseShare, lateS: RELEASE_LATE_S };
-  const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), load), flows: KJFK_FLOWS, zapStuck: zap, ...(releases ? { releases } : {}) });
+  const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), load), flows: KJFK_FLOWS, zapStuck: zap, ...(releases ? { releases } : {}), ...(manager ? { trafficManager: manager } : {}) });
   const missed = r.sim.world.rules.missedReleases;
   const cause = r.session.state === 'ended' ? r.session.cause : null;
   const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
@@ -107,6 +120,7 @@ function runOne(load: number, seed: number, minutes: number, zap: boolean, relea
     bot: { opposingHolds: r.bot.opposingHolds, reroutes: r.bot.reroutes, holdingUses: r.bot.holdingUses, cancelledCrossings: r.bot.cancelledCrossings },
     wallS: r.wallS,
     ...(releaseShare === null ? {} : { releases: { share: releaseShare, missed: missed.length, flights: new Set(missed.map((m) => m.callsign)).size } }),
+    ...(trafficManager === null ? {} : { trafficManager: { level: trafficManager, groundStops: r.sim.world.rules.groundStops.length, newReleases: r.newReleases, parks: r.bot.parks } }),
   };
 }
 
@@ -125,9 +139,9 @@ function zapLine(z: Zap): string {
   return `  zap ${z.after + 1} at t${z.tick} (${(z.tick / 600).toFixed(1)} min): ${z.callsign}: ${why}`;
 }
 
-function child(load: number, seed: number, minutes: number, zap: boolean, releaseShare: number | null): Promise<Run> {
+function child(load: number, seed: number, minutes: number, zap: boolean, extras: Extras): Promise<Run> {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [SELF, '--one', String(load), String(seed), String(minutes), zap ? 'zap' : 'no-zap', ...(releaseShare === null ? [] : [String(releaseShare)])], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [SELF, '--one', String(load), String(seed), String(minutes), zap ? 'zap' : 'no-zap', JSON.stringify(extras)], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     p.stdout.on('data', (d: Buffer) => (out += d.toString()));
@@ -156,9 +170,9 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === '--one') {
     const [load, seed, minutes] = argv.slice(1, 4).map(Number);
     const zap = argv[4];
-    if (load === undefined || seed === undefined || minutes === undefined || (zap !== 'zap' && zap !== 'no-zap')) throw new Error('--one: expected <load> <seed> <minutes> zap|no-zap [release share]');
-    const share = argv[5] === undefined ? null : Number(argv[5]);
-    process.stdout.write(`${JSON.stringify(runOne(load, seed, minutes, zap === 'zap', share))}\n`);
+    if (load === undefined || seed === undefined || minutes === undefined || (zap !== 'zap' && zap !== 'no-zap')) throw new Error('--one: expected <load> <seed> <minutes> zap|no-zap [extras as JSON]');
+    const extras: Extras = argv[5] === undefined ? { releaseShare: null, trafficManager: null, groundStops: false } : (JSON.parse(argv[5]) as Extras);
+    process.stdout.write(`${JSON.stringify(runOne(load, seed, minutes, zap === 'zap', extras))}\n`);
     return 0;
   }
   const zap = !argv.includes('--no-zap');
@@ -167,7 +181,7 @@ async function main(argv: string[]): Promise<number> {
   for (let i = 0; i < args.length; i += 2) {
     const [k, v] = [args[i], args[i + 1]];
     if (k === undefined || !k.startsWith('--') || v === undefined) {
-      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3]');
+      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]]');
       return 2;
     }
     opts.set(k.slice(2), v);
@@ -181,13 +195,18 @@ async function main(argv: string[]): Promise<number> {
   const releaseOpt = opts.get('releases');
   const releaseShare = releaseOpt === undefined ? null : Number(releaseOpt);
   if (releaseShare !== null && !(releaseShare >= 0 && releaseShare <= 1)) throw new Error(`--releases: expected a share 0–1, got '${releaseOpt}'`);
+  const groundStops = opts.get('ground-stops') ?? 'off';
+  if (groundStops !== 'on' && groundStops !== 'off') throw new Error(`--ground-stops: expected on or off, got '${groundStops}'`);
+  // New release times (3B.5), and ground stops with --ground-stops on: off by default, as in the soak.
+  const trafficManager = opts.get('traffic-manager') ?? null;
+  if (trafficManager !== null && trafficManager !== 'busy' && trafficManager !== 'peak') throw new Error(`--traffic-manager: expected busy or peak, got '${trafficManager}'`);
   const queue = loads.flatMap((load) => seeds.map((seed) => ({ load, seed })));
   const runs: Run[] = [];
   let crashed = 0;
   const worker = async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
       try {
-        const r = await child(next.load, next.seed, minutes, zap, releaseShare);
+        const r = await child(next.load, next.seed, minutes, zap, { releaseShare, trafficManager, groundStops: groundStops === 'on' });
         runs.push(r);
         console.info(line(r));
       } catch (e) {
@@ -201,7 +220,7 @@ async function main(argv: string[]): Promise<number> {
   const out = opts.get('out');
   if (out !== undefined) writeFileSync(out, runs.map((r) => JSON.stringify(r)).join('\n') + '\n');
   console.info(`\nload | seed | minutes | sort | failure${zap ? ' | zaps' : ''}`);
-  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.failure ?? ''}${zap ? ` | ${r.zaps.map((z) => z.callsign).join(', ')}` : ''}${r.releases ? ` | missed ${r.releases.missed} (${r.releases.flights} flights)` : ''}`);
+  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.failure ?? ''}${zap ? ` | ${r.zaps.map((z) => z.callsign).join(', ')}` : ''}${r.releases ? ` | missed ${r.releases.missed} (${r.releases.flights} flights)` : ''}${r.trafficManager ? ` | ${r.trafficManager.groundStops} stops, ${r.trafficManager.newReleases} new releases, ${r.trafficManager.parks} parked` : ''}`);
   return crashed === 0 ? 0 : 1;
 }
 

@@ -57,6 +57,8 @@ export interface Setup {
   /** A configuration id of the airport; undefined only for an airport with none. */
   config: string | undefined;
   errors: ErrorRate;
+  /** Ground stops (3B.5; Q: "hard mode"). Off by default. */
+  groundStops: boolean;
 }
 
 export type SetupParamsResult = { ok: true; setup: Setup; skip: boolean } | { ok: false; message: string };
@@ -67,8 +69,8 @@ function orList(xs: readonly string[], last: string): string {
 }
 
 /**
- * The setup from `?seed=`, `?level=`, `?config=` and `?errors=` (3A.4), each defaulting when absent
- * or empty. `skip`: the URL has a seed, so the session starts without the setup screen (as links
+ * The setup from `?seed=`, `?level=`, `?config=`, `?errors=` (3A.4) and `?groundstops=` (3B.5), each
+ * defaulting when absent or empty. `skip`: the URL has a seed, so the session starts without the setup screen (as links
  * from before 3A.4 do, and as Start leaves the URL: a reload replays the session).
  */
 export function parseSetupParams(search: string, airport: Airport): SetupParamsResult {
@@ -88,7 +90,9 @@ export function parseSetupParams(search: string, airport: Airport): SetupParamsR
   if (!(ERROR_RATES as readonly string[]).includes(errors)) {
     return { ok: false, message: `Bad errors "${errors}": use ${orList(ERROR_RATES, 'or')}, e.g. ?errors=low.` };
   }
-  return { ok: true, setup: { seed: seed.seed, level: level as TrafficLevel, config, errors: errors as ErrorRate }, skip: (params.get('seed') ?? '') !== '' };
+  const groundStops = params.get('groundstops') || 'off';
+  if (groundStops !== 'on' && groundStops !== 'off') return { ok: false, message: `Bad groundstops "${groundStops}": use on or off, e.g. ?groundstops=on.` };
+  return { ok: true, setup: { seed: seed.seed, level: level as TrafficLevel, config, errors: errors as ErrorRate, groundStops: groundStops === 'on' }, skip: (params.get('seed') ?? '') !== '' };
 }
 
 /**
@@ -100,6 +104,7 @@ export function setupSearch(airportId: string, setup: Setup, previous = ''): str
   const q = new URLSearchParams({ airport: airportId, seed: String(setup.seed), level: setup.level });
   if (setup.config !== undefined) q.set('config', setup.config);
   q.set('errors', setup.errors);
+  q.set('groundstops', setup.groundStops ? 'on' : 'off');
   for (const [key, value] of new URLSearchParams(previous)) if (!q.has(key)) q.append(key, value);
   return `?${q.toString()}`;
 }

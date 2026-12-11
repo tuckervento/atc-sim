@@ -144,6 +144,7 @@ function waitText(w: Waiting, tick: number): string {
     case 'gate': return `awaiting gate assignment${w.terminal === null ? '' : ` at ${w.terminal}`}`;
     case 'handoff': return `awaiting handoff to ${w.facility}`;
     case 'instructions': return 'awaiting instructions';
+    case 'ground-stop': return `held at the gate: ground stop ${w.destination}`;
     case 'gate-hold': return `held at the gate: departures backed up${w.cause === 'player' ? ' (your congestion)' : ''}`;
     default: return w satisfies never;
   }
@@ -161,6 +162,7 @@ function holdText(h: DepartureHold): string {
     case 'arrival': return `arrival ${h.callsign} on final`;
     case 'rolling': return 'lined up, about to roll';
     case 'release': return 'waiting for its release window';
+    case 'ground-stop': return `ground stop ${h.destination}`;
     default: return h satisfies never;
   }
 }

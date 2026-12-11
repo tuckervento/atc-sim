@@ -11,6 +11,7 @@ import type { ReachedDestination, RouteStart, RoutePath } from './route.ts';
 import type { RampSetup } from './ramp.ts';
 import type { ReservationState } from './reservations.ts';
 import type { TowerSetup } from './tower.ts';
+import type { TrafficManagerOptions } from './traffic-manager.ts';
 import type { Track } from './track.ts';
 
 /** A running simulation: the airport, the state, and the events not yet drained. */
@@ -25,6 +26,8 @@ export interface Sim {
   readonly tower: TowerSetup;
   /** Derived from the airport and the options, not state: stands, departure streams, and plan caches. */
   readonly ramp: RampSetup;
+  /** The options: the traffic manager's intervals (traffic-manager.ts). null: none. */
+  readonly trafficManager: TrafficManagerOptions | null;
 }
 
 /**
@@ -73,6 +76,29 @@ export interface World {
   score: ScoreState;
   /** The tugs the player has called and not yet finished (tow.ts, 3A.8), in the order called. */
   tows: Tow[];
+  /** The traffic manager (traffic-manager.ts, 3B.5). null: none. */
+  trafficManager: TrafficManagerState | null;
+}
+
+/** The traffic manager's state (traffic-manager.ts, 3B.5). */
+export interface TrafficManagerState {
+  /** Its own generator, so its draws move nothing else. */
+  rng: Rng;
+  /** When it next gives a new release time, or tries to. null: it doesn't. */
+  nextReleaseTick: number | null;
+  /** When it next issues a ground stop, or tries to. null: it doesn't. */
+  nextStopTick: number | null;
+  /** The ground stop in force, or null. */
+  groundStop: GroundStop | null;
+  /** The last new release time it gave (for the status bar): whose, when, and the time. null: none yet. */
+  newRelease: { callsign: string; tick: number; releaseTick: number } | null;
+}
+
+/** No departure for `destination` (a city code) takes off from `fromTick` until `untilTick`. */
+export interface GroundStop {
+  destination: string;
+  fromTick: number;
+  untilTick: number;
 }
 
 /**
@@ -158,6 +184,8 @@ export interface RulesState {
   missedReleases: MissedRelease[];
   /** Ramp metering's gate holds (metering.ts, 3B.4), for delay accounting (3B.6): one per hold and cause, in order. */
   gateHolds: GateHold[];
+  /** Every ground stop issued (traffic-manager.ts, 3B.5), in order, for delay accounting (3B.6). */
+  groundStops: GroundStop[];
 }
 
 /** Why ramp meters departures (metering.ts): heavy traffic, or the player's congestion (PRD §8.3). */
@@ -367,7 +395,9 @@ export type DepartureHold =
   /** Lined up, in the pause before the roll. */
   | { kind: 'rolling' }
   /** At the front before its release window opens at `opensTick` (3B.2; PRD §4.4). */
-  | { kind: 'release'; opensTick: number };
+  | { kind: 'release'; opensTick: number }
+  /** Bound for a destination the traffic manager has stopped (3B.5). */
+  | { kind: 'ground-stop'; destination: string };
 
 /** Where a crossing request is for: the hold line it's at, or will next stop at. */
 export interface CrossingTarget {
@@ -705,6 +735,11 @@ export type SimEvent =
   | (AircraftEvent & { type: 'unauthorized-crossing'; holdShort: HoldShortId; runways: RunwayId[] })
   /** A collision ended the session (rules.ts). Emitted once. The aircraft are in `cause`. */
   | { tick: number; type: 'session-ended'; callsign: null; cause: SessionEndCause }
+  /** The traffic manager (traffic-manager.ts, 3B.5) stopped departures for `destination` until `untilTick`: `affected` are those out already. */
+  | { tick: number; type: 'ground-stop-issued'; callsign: null; destination: string; untilTick: number; affected: string[] }
+  | { tick: number; type: 'ground-stop-lifted'; callsign: null; destination: string }
+  /** The traffic manager gave it a new, later release time; `releaseTick`: the one it had, if any. */
+  | (AircraftEvent & { type: 'release-changed'; releaseTick: number | null; newReleaseTick: number })
   /** Ramp metering (metering.ts, 3B.4) started holding departures at their gates (with why), changed why, or stopped. */
   | { tick: number; type: 'metering'; callsign: null; on: boolean; cause: GateHoldCause | null }
   /** It missed its release window (3B.2): its new release is `newReleaseTick` (release.ts). */

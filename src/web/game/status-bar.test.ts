@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { addAircraft } from '../../sim/sim.ts';
+import { addAircraft, step } from '../../sim/sim.ts';
 import { createSession, submit } from './session.ts';
 import { countsText, statusBar } from './status-bar.ts';
 
@@ -13,6 +13,7 @@ describe('the status bar (3A.6): clock, configuration, pending tower requests, c
       elapsed: '0:00',
       config: '27 DEP/ARR · 36 ARR',
       tower: 'TWR: —',
+      notice: '',
       counts: 'DEP — ARR — · — · —/h · peak —/h · unauth —',
     });
   });
@@ -23,6 +24,22 @@ describe('the status bar (3A.6): clock, configuration, pending tower requests, c
     const asked = submit(s, 'DAL4 request-crossing 36');
     if (!asked.ok) throw new Error(asked.error.message);
     expect(statusBar(s).tower).toBe('TWR: DAL4 36 requested');
+  });
+
+  it("the traffic manager's notices (3B.5): a ground stop while it's in force, and a new release time for two minutes", () => {
+    const s = createSession(loadAirport(testAirport), { seed: 1, level: 'busy' });
+    const tm = s.sim.world.trafficManager;
+    if (!tm) throw new Error('no traffic manager at busy');
+    tm.nextReleaseTick = null;
+    expect(statusBar(s).notice).toBe('');
+    // 52 and 67 minutes after the 14:00 start.
+    tm.groundStop = { destination: 'ATL', fromTick: 0, untilTick: 52 * 600 };
+    tm.newRelease = { callsign: 'DAL4', tick: 0, releaseTick: 67 * 600 };
+    expect(statusBar(s).notice).toBe('GROUND STOP ATL until 14:52 · NEW RELEASE DAL4 15:07');
+    step(s.sim, 1200);
+    expect(statusBar(s).notice).toBe('GROUND STOP ATL until 14:52');
+    tm.groundStop = null;
+    expect(statusBar(s).notice).toBe('');
   });
 
   it('the counts on one line', () => {

@@ -18,7 +18,7 @@ import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
-import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
+import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, trafficManagerFor, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
 import { SESSION_START_MIN, timeOfDay } from './time-of-day.ts';
@@ -44,6 +44,8 @@ export interface SessionOptions {
   level?: TrafficLevel;
   /** How often pilots make mistakes, chosen at setup (3A.4). Kept on the session; no effect until 3C.2. Default low. */
   errors?: ErrorRate;
+  /** Ground stops, chosen at setup (3B.5; Q: "hard mode"). Default false. */
+  groundStops?: boolean;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -157,6 +159,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     terminals.set(f.callsign, f.terminal ?? null);
     return f;
   };
+  const trafficManager = trafficManagerFor(options.level ?? DEFAULT_LEVEL, options.groundStops ?? false);
   const sim = createSim(index, {
     seed: options.seed,
     arrivals: traffic.arrivals.map((s) => ({ ...s, flight: remembered(s.flight) })),
@@ -174,6 +177,8 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     },
     // A share of departures get release times at check-in, by level (3B.1).
     releases: { share: RELEASE_SHARE[options.level ?? DEFAULT_LEVEL], lateS: RELEASE_LATE_S },
+    // New release times at busy and peak, and ground stops if chosen (3B.5).
+    ...(trafficManager ? { trafficManager } : {}),
   });
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);

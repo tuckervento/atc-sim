@@ -4,37 +4,90 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-18 of 32 tasks done: 3A.1–3A.13, 3B.1, 3B.2, 3B.4, 3D.1 and 3D.4.
+20 of 32 tasks done: 3A.1–3A.13, 3B.1–3B.5, 3D.1 and 3D.4.
 
-**3B.4:** ramp holds departures at the gate when departures back up, and releases them one at a
-time as they clear.
-- **Backed up** means 5 departures out (off their gates, not yet airborne) for each runway end
-  departing: 10 at KJFK's 31s (Q's pick, 2026-12-10). A held one hasn't called yet.
-- **Each hold is recorded with its cause,** traffic's or the player's congestion, for 3B.6. It's
-  the player's while a departure out has waited on the player 30 s (no clearance, no handoff at
-  the front, held, an unasked crossing, its own hold-short).
-- **Seen:** the card says "held at the gate: departures backed up", plus "(your congestion)" when
-  it's the player's. The log says when ramp starts and stops holding.
-- **With the soak's bot it rarely engages:** never at 0.75. At load 1 it changed 4 seeds of 10,
-  holding 4–5 departures each for up to 0.9 min. Load-1 zaps 30 → 29, takeoffs 1003 → 999: it
-  didn't cut the jams, as I'd expected. A slower player should back up more.
-- **Q's play check is pending.**
+**3B.3:** a plane can be got back out of a departure line after it's handed off.
+- **A new taxi takes back one tower has accepted at the front,** until it starts lining up (Q). If
+  the pilot can't follow the taxi, it stays tower's. At KJFK that helps at 31L only, and only
+  across the runway to the Zulu pad; 31R's front has no way out.
+- **A taxi elsewhere drops a stored handoff,** so tower doesn't take it by surprise when it comes
+  back.
+- **A departure parked on a pad no longer counts** toward ramp metering's backup (a gap in 3B.4).
+- The bot parks an early release departure where a pad trip can pay.
 
-**Fixed after it: the load-1 collision** (Q, 2026-12-10; not a PLAN task;
-`investigations/load1-seed5-gate-turn-collision.md`).
-- A B77W's tail swung out over A as it turned in to T8 32F, into a passing A359. It predates 3B.4.
-- Ground's traffic now holds off the ground that an aircraft taxiing in to its gate holds ahead,
-  as it already did for a pushback.
-- **Load 1 now runs all 10 seeds for 180 min** (8 before: seed 5's collision, and seed 3's
-  gridlock, the same cause). Zaps 29 both, gridlock zaps 7 both. At 0.75, zaps 13 → 12.
+**3B.5:** the traffic manager: new release times, and ground stops for those who want them.
+- **New release times** at busy (every 15–25 min) and peak (8–13), each 8–15 min off.
+- **Ground stops are "Hard mode" on the setup screen, off by default** (Q): about one an hour, at any
+  traffic level, the first 10–40 min in, each 8–15 min. Tower doesn't launch one bound there, ramp
+  keeps those at their gates, and a release window closing under it isn't a miss.
+- **Trapped planes** (past their line's last exit) can be hit, but rarely (Q).
+- **Seen:** a status-bar notice, a `GS ATL` strip flag, the card, and `TMU:` log lines. Looked at in a
+  browser.
+- **What new release times cost the soak's bot** (opt-in sweeps, over check-in releases alone):
 
-**Checks:**
-- typecheck exit 0; `npm test` 1137 of 1137.
-- **Soak 10 of 10.**
+  | | takeoffs | zaps |
+  |---|---|---|
+  | 0.75, busy's | 840 → 831 | 14 → 24 |
+  | load 1, peak's | 1029 → 939 | 62 → 112 |
 
-3B.4 committed (26adc89). The collision fix not committed. Next: Q orders.
+- **Found by these runs, not this task's:** the collision fix (1a22d03) can cause a standoff at a
+  turn-in (seed 10 of the ground-stop sweep). Q: fix it next.
+- **Q's play check is pending,** for both.
+
+**Checks:** typecheck exit 0; `npm test` 1166 of 1166; **soak 10 of 10**; the 0.75 and load-1
+sweeps identical to before either task.
+
+The collision fix committed (1a22d03), and 3B.3's shrink (4c7af76). Next: the standoff (Q).
 
 ## Completed
+
+- [x] 3B.5 — The traffic manager — done 2026-12-10 (me, inline on main, with 3B.3).
+  Q's verdict in play **pending**. Decisions in Deviations "3B.5". Verified:
+  - **Issuing** (new `src/sim/traffic-manager.ts`; `SimOptions.trafficManager`): its own generator and a
+    clock for each kind, before tower each tick. `traffic-manager.test.ts` 12 in all. Among them:
+    none without the option; each kind only if asked for, each for one that's out, whole minutes,
+    8–15 min, repeatable (8 seeds each); one stop at a time, lifted on time; a new time is always
+    later; and trapped ones hit 10% ± 3% of 2,000 (fails, by mutation, with no sparing).
+  - **A ground stop** (`tower.ts`, `ramp.ts`, `waiting.ts`), red then green but the second:
+    - **acceptance:** with busy's numbers on KJFK, one it's issued for reaches 31L's front, tower
+      takes it, and it isn't lined up until the stop lifts; then it takes off;
+    - one lining up goes, and one bound elsewhere is untouched;
+    - a window closing under it isn't a miss, and gets a new time when it lifts;
+    - ramp keeps one at its gate while another pushes.
+  - **Seen:** status bar, strips, card, log: tests red then green. Radio silent.
+  - **Hard mode** (`setup.ts`, `params.ts` `?groundstops=on`, `session.ts`): tests red then green.
+  - **In a browser** (headless, a scratch copy with the waits cut short): the checkbox, the notice, the
+    flags and the log. It found two faults, both fixed:
+    - ramp's draw at check-in overwrote a release time given on the ramp (a test, red then green);
+    - in a small window the notice pushed tower's crossing requests off the bar. It shrinks now.
+  - **Bot:** `bot.test.ts` +1, red then green.
+  - **Soak:** **10 of 10**. The 0.75 sweep identical to 3B.3's, wall time aside (load 1's too, before the
+    change to hard mode).
+  - **Opt-in sweeps** (`soak-sweep --traffic-manager busy|peak`, `--ground-stops on`):
+    - **busy** (0.75, `--releases 0.3`): 10 of 10. 89 new release times in 30 h.
+    - **busy with ground stops:** 9 of 10. 31 stops in 30 h, 93 new release times; takeoffs 831, zaps
+      22. Seed 10 ends in a gridlock: the collision fix's standoff.
+    - **peak** (load 1, `--releases 0.4`): 10 of 10. 170 new release times in 30 h.
+  - **Before Q's change** (half of restrictions were ground stops: 2 an hour at busy), busy's zaps were
+    39, and 27 of those had spent over half their last 10 min behind one held for a stop or a release.
+    17 of its 155 hits were trapped planes.
+- [x] 3B.3 — Out of the departure line — done 2026-12-10 (me, inline on main, with
+  3B.5). Q's verdict in play **pending**. Decisions in Deviations "3B.3". Verified:
+  - **Stored handoff** (`commands.ts` `handoffStands`; `apply.ts`; `understood.ts`):
+    `departure-line.test.ts` +1, red then green; `understood.test.ts` +1.
+  - **Taken back** (`tower.ts` `recallable`, `recallDeparture`; `apply.ts`): `departure-line.test.ts`
+    +4 at KJFK. Red then green: 31L's front to Zulu across the runway, the next becoming tower's;
+    31R's front unable, still tower's, and it takes off. **Acceptance:** the third, short of J, exits
+    for the penalty box and the fourth moves up. Anything but a taxi goes unheard.
+    - Voice lists it (`context.ts`, +1 red then green), and a map click routes it.
+    - `tower.test.ts`: "waiting at the hold" now refuses a taxi it can't follow, rather than not
+      hearing it. Q's change.
+  - **Metering** (`metering.ts`): +1, red then green.
+  - **Bot** (`park`, `recheckParking`): `bot.test.ts` +2. 3B.2's deferred-handoff test now waits 90 s
+    rather than 10 min, which it would park for.
+  - **Soak:** **10 of 10**. 0.75 and load-1 sweeps identical to the collision fix's. With releases
+    0.3: missed windows 20 → 14, takeoffs 837 → 840, zaps 12 → 14. JBU1460, zapped waiting at the
+    front, still is: predicted otherwise.
 
 - [x] 3B.4 — Ramp metering — done 2026-12-10 (me, inline on main; committed as 26adc89). Q's verdict in
   play **pending**. Decisions in Deviations "3B.4". Verified:
@@ -1358,6 +1411,30 @@ time as they clear.
 - **The soak stays release-free:** turning releases on for the scored soak is 3B.7. The opt-in
   sweep shows the bot's path at scale, not as a gate.
 
+### 3B.5 — The traffic manager (2026-12-10)
+
+- **Ground stops are hard mode: a setting, off by default, and rare** (Q, on seeing two an hour at
+  busy: "not that frequent … closer to 'hard mode'. New release times are okay"). The PRD's §8.5
+  (busy and peak, [Proposal]) still holds for new release times. A player who asks for ground stops
+  gets them at any level.
+- **A stop takes the city of a departure that's out, picked at random.** A city picked any other way
+  would usually stop no one: 4–5 are out at once, rarely two to one city.
+- **Trapped ones are rare, not exempt** (Q): considered in 1 restriction in 5 (`TRAPPED_CHANCE`).
+- **Ramp keeps stopped departures at their gates,** so the player handles only those out already.
+- **A new release time is past the present one,** if that's still to come.
+- **All the numbers are mine,** for playtest B.
+- **No pilots' own problems** (PLAN's open question; its default). Nothing checks that the player
+  told the pilot.
+
+### 3B.3 — Out of the departure line (2026-12-10)
+
+- **The open question: a taxi takes it back** (Q), with nothing said to tower first. Anything else
+  still goes unheard.
+- **A packed line can't use its last exit.** At 31L the third has stopped past J, or is boxed in by
+  the second. Held short of J, or still rolling, it can go. The acceptance test holds it short.
+- **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
+  departures, 6 would wait over 5 min, and 2 could be parked and back in time.
+
 ### The load-1 collision (2026-12-10; after 3B.4, not a PLAN task)
 
 - **See-and-avoid counts an aircraft taxiing in to its gate as the ground it holds**
@@ -1397,16 +1474,18 @@ time as they clear.
 
 ## Next Up
 
-- **Q orders the next task.** Eligible by PLAN: 3B.3 (shrunk), 3B.5 (the traffic manager), 3A.14 (4L/4R; design
-  with Q first), 3D.2 and 3D.3.
-- **3B.3 is shrunk** (Q, 2026-12-10), in PLAN: 3D.4 covers sending a plane ground controls
-  anywhere. Left: getting back one tower has accepted at the front, dropping a stored handoff, and
-  the bot pulling out an early release departure. Its KJFK test of leaving the line mid-queue
-  stays: today only the route's resolution is tested (`route.test.ts:465`), on TEST.
+- **Q orders the next task.** Eligible by PLAN:
+  - 3B.6 (delay accounting) and 3B.7 (the soak at full peak), both now unblocked;
+  - 3C.1 (ATIS; left out of earlier lists by mistake);
+  - 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
+- **For 3B.7:** at load 1, check-in releases take zaps from 29 to 62, and new release times to 112. The
+  bot leaves held departures at the front, and the harness's 10 min "unmoved" and "same blocker"
+  bounds zap them and the line behind.
 - **Carry:**
   - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
     say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
-    running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime), 3B.4
-    (gate holds; 5 per departing end).
+    running 50 m past the stop), 3B.2 (releases held and retimed; the 10-minute retime), 3B.3
+    (taking one back), 3B.4 (gate holds; 5 per departing end), 3B.5 (new times at busy and peak;
+    hard mode's ground stops; the notice; how often).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
-  - The soak's zaps (13 at 0.75), still not read one by one.
+  - The soak's zaps (12 at 0.75), still not read one by one.

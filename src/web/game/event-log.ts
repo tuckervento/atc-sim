@@ -44,7 +44,7 @@ export interface LogContext {
   holdLine?: (holdShortId: string) => { runways: string[]; taxiway: string | null };
   /** A ramp entrance's name, e.g. "KG". Needed for an arrival at an entrance; a log without it throws on one. */
   entranceName?: (rampHandoffId: string) => string;
-  /** A sim tick as the session's time of day, "15:07" (time-of-day.ts). Needed for a missed release window; a log without it throws on one. */
+  /** A sim tick as the session's time of day, "15:07" (time-of-day.ts). Needed for release times and ground stops; a log without it throws on one. */
   clock?: (tick: number) => string;
   /** The line for the session's end (session-end.ts). Needed for session-ended; a log without it throws on one. */
   endLine?: (ended: { tick: number; cause: Extract<SimEvent, { type: 'session-ended' }>['cause'] }) => string;
@@ -131,6 +131,17 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     case 'metering':
       if (!event.on) return { kind: 'info', text: 'RAMP: departures released' };
       return { kind: 'info', text: `RAMP: holding departures at the gate, lines backed up${event.cause === 'player' ? ' (your congestion)' : ''}` };
+    // The traffic manager's (3B.5): TMU, as controllers call the Traffic Management Unit.
+    case 'ground-stop-issued': {
+      if (!context.clock) throw new Error('the log has no clock to say when a ground stop ends');
+      const who = event.affected.length === 0 ? '' : ` (${event.affected.join(', ')})`;
+      return { kind: 'info', text: `TMU: ground stop ${event.destination} until ${context.clock(event.untilTick)}${who}` };
+    }
+    case 'ground-stop-lifted':
+      return { kind: 'info', text: `TMU: ground stop ${event.destination} lifted` };
+    case 'release-changed':
+      if (!context.clock) throw new Error('the log has no clock to say a new release time');
+      return { kind: 'info', text: `TMU: ${event.callsign} new release ${context.clock(event.newReleaseTick)}` };
     case 'release-missed': {
       if (!context.clock) throw new Error('the log has no clock to say a new release time');
       return { kind: 'info', text: `${event.callsign} missed its release window: new release ${context.clock(event.newReleaseTick)}` };

@@ -45,6 +45,7 @@ import { bodySpans } from '../occupancy.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
 import { releaseWindow } from '../release.ts';
 import { parseTerse } from '../terse.ts';
+import { groundStopOf } from '../traffic-manager.ts';
 import { placeOf, pointOf } from '../track.ts';
 import type { Aircraft, Sim, SimEvent } from '../world.ts';
 import type { FlowRules } from './flows.ts';
@@ -367,9 +368,10 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
 
   const taxiTicks = (lengthM: number): number => (lengthM / TAXI_MPS) * 10;
 
-  /** The first tick it may take off: its release window's opening. null: any time. */
+  /** The first tick it may take off: its release window's opening, or the end of a ground stop for where it's bound (3B.5). null: any time. */
   function goTick(ac: Aircraft): number | null {
-    return ac.release === null ? null : releaseWindow(ac.release).opensTick;
+    const ticks = [ac.release && releaseWindow(ac.release).opensTick, groundStopOf(sim, ac)?.untilTick ?? null].filter((t) => t !== null);
+    return ticks.length === 0 ? null : Math.max(...ticks);
   }
 
   /**

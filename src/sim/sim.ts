@@ -42,6 +42,7 @@ import { bodyAxisOf } from './footprint.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, recallable, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
+import { groundStopOf, initialTrafficManager, trafficManagerDecide, type TrafficManagerOptions } from './traffic-manager.ts';
 import { dropTow, towDecide, towMove } from './tow.ts';
 import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, startWarmTurnaround, WARM_FULL_MISSES, warmStartAt, type RampOptions, type WarmStart } from './ramp.ts';
 import { checkRules, initialRulesState } from './rules.ts';
@@ -74,6 +75,8 @@ export type { Advisories, AircraftStatus, Controller, CrossingClearance, Gridloc
 export interface SimOptions extends TowerOptions, RampOptions {
   /** Seeds the RNG. The same seed and the same commands give the same session. */
   seed: number;
+  /** Ground stops and new release times (traffic-manager.ts, 3B.5). Default none. */
+  trafficManager?: TrafficManagerOptions;
 }
 
 /**
@@ -96,8 +99,9 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     score: initialScore(),
     reservations: initialReservations(),
     tows: [],
+    trafficManager: initialTrafficManager(options.trafficManager ?? null, options.seed),
   };
-  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp };
+  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null };
   if (options.warmStart) warmStart(sim, options.warmStart);
   return sim;
 }
@@ -322,6 +326,7 @@ function advance(sim: Sim): void {
     const { runwayEnd, callsign, type, airline, terminal } = flight;
     addAircraft(sim, { callsign, type, airline: airline ?? null, terminal: terminal ?? null, at: { kind: 'final', runwayEnd, distanceM: FINAL_SPAWN_M } });
   }
+  trafficManagerDecide(sim);
   towerDecide(sim);
   updateReservations(sim);
   for (const due of rampTurnarounds(sim)) {
@@ -442,6 +447,8 @@ export interface AircraftView {
   destination: string | null;
   /** A departure's release time (release.ts), drawn at check-in. null: none. */
   release: { tick: number } | null;
+  /** Held by a ground stop for its destination (traffic-manager.ts, 3B.5). */
+  groundStopped: boolean;
   /** Its terminal: a departure's, or the one an arrival is bound for. null: none known. */
   terminal: TerminalId | null;
   controller: Controller;
@@ -594,6 +601,7 @@ function view(sim: Sim, ac: Aircraft): AircraftView {
     airline: ac.airline,
     destination: ac.destination,
     release: ac.release && { ...ac.release },
+    groundStopped: groundStopOf(sim, ac) !== null,
     terminal: ac.terminal,
     controller: ac.controller,
     recallable: recallable(sim, ac),

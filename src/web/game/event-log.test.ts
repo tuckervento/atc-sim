@@ -58,6 +58,22 @@ describe('logEvents: ramp metering (3B.4)', () => {
   });
 });
 
+describe('logEvents: the traffic manager (3B.5)', () => {
+  it('says a ground stop with those out that it holds, its lifting, and a new release time', () => {
+    const context: LogContext = { ...CONTEXT, clock: (tick) => (tick === 7200 ? '14:12' : '?') };
+    const events: SimEvent[] = [
+      { tick: 10, type: 'ground-stop-issued', callsign: null, destination: 'ATL', untilTick: 7200, affected: ['DAL4', 'DAL1204'] },
+      { tick: 20, type: 'ground-stop-lifted', callsign: null, destination: 'ATL' },
+      { tick: 30, type: 'release-changed', callsign: 'DAL4', releaseTick: null, newReleaseTick: 7200 },
+    ];
+    expect(logEvents(initialLog(), events, context).lines.map((l) => [l.kind, l.callsign, l.text])).toEqual([
+      ['info', null, 'TMU: ground stop ATL until 14:12 (DAL4, DAL1204)'],
+      ['info', null, 'TMU: ground stop ATL lifted'],
+      ['info', 'DAL4', 'TMU: DAL4 new release 14:12'],
+    ]);
+  });
+});
+
 describe('logEvents: a missed release window (3B.2)', () => {
   it('says the new release as a time of day', () => {
     const context: LogContext = { ...CONTEXT, clock: (tick) => (tick === 7200 ? '15:07' : '?') };

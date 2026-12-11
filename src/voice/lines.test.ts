@@ -170,6 +170,10 @@ describe('eventLine', () => {
       { tick: 1, type: 'release-missed', callsign: 'DAL4', releaseTick: 600, newReleaseTick: 7200 },
       // Ramp metering (3B.4): the log says it.
       { tick: 1, type: 'metering', callsign: null, on: true, cause: 'traffic' },
+      // The traffic manager (3B.5): the status bar, the strips and the log.
+      { tick: 1, type: 'ground-stop-issued', callsign: null, destination: 'ATL', untilTick: 6000, affected: ['DAL4'] },
+      { tick: 1, type: 'ground-stop-lifted', callsign: null, destination: 'ATL' },
+      { tick: 1, type: 'release-changed', callsign: 'DAL4', releaseTick: null, newReleaseTick: 6000 },
       { tick: 1, type: 'say-again-callsign', callsign: null },
       { tick: 1, type: 'took-off', callsign: 'DAL4', runwayEnd: '31L' },
       { tick: 1, type: 'arrived', callsign: 'DAL4', destination: { kind: 'pad', holdingArea: 'kilo', spot: 'n' } },

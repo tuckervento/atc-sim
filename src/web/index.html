@@ -64,9 +64,22 @@
       }
       .status .tower {
         color: #ffb454;
-        flex: 1 1 auto;
+        flex: 1 0 auto;
+        max-width: 40%;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      /* The traffic manager's notices (3B.5): they change what the player should be doing. */
+      .status .notice {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding: 1px 8px;
+        border-radius: 3px;
+        font-weight: bold;
+        color: #0a0e14;
+        background: #ff8f40;
       }
       .status .counts {
         margin-left: auto;

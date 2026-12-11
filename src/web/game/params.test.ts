@@ -55,12 +55,12 @@ describe('parseSetupParams (3A.4): the setup screen\'s choices from the URL', ()
   const TEST = loadAirport(testAirport);
   const parse = (q: string) => parseSetupParams(q, TEST);
 
-  it("defaults: seed 1, moderate, the airport's configuration, low errors; and the screen shows (no seed in the URL)", () => {
-    expect(parse('?airport=TEST')).toEqual({ ok: true, setup: { seed: 1, level: 'moderate', config: 'west', errors: 'low' }, skip: false });
+  it("defaults: seed 1, moderate, the airport's configuration, low errors, no ground stops; and the screen shows (no seed in the URL)", () => {
+    expect(parse('?airport=TEST')).toEqual({ ok: true, setup: { seed: 1, level: 'moderate', config: 'west', errors: 'low', groundStops: false }, skip: false });
   });
 
   it('reads each choice, and skips the screen only when the URL has a seed', () => {
-    expect(parse('?seed=7&level=busy&config=east&errors=off')).toEqual({ ok: true, setup: { seed: 7, level: 'busy', config: 'east', errors: 'off' }, skip: true });
+    expect(parse('?seed=7&level=busy&config=east&errors=off&groundstops=on')).toEqual({ ok: true, setup: { seed: 7, level: 'busy', config: 'east', errors: 'off', groundStops: true }, skip: true });
     expect(parse('?level=peak')).toMatchObject({ ok: true, skip: false });
   });
 
@@ -68,22 +68,25 @@ describe('parseSetupParams (3A.4): the setup screen\'s choices from the URL', ()
     expect(parse('?level=huge')).toEqual({ ok: false, message: 'Bad level "huge": use light, moderate, busy or peak, e.g. ?level=busy.' });
     expect(parse('?config=north')).toEqual({ ok: false, message: 'Bad config "north": TEST has west and east, e.g. ?config=west.' });
     expect(parse('?errors=lots')).toEqual({ ok: false, message: 'Bad errors "lots": use off, low, medium or high, e.g. ?errors=low.' });
+    expect(parse('?groundstops=yes')).toEqual({ ok: false, message: 'Bad groundstops "yes": use on or off, e.g. ?groundstops=on.' });
     expect(parse('?seed=x')).toMatchObject({ ok: false });
   });
 
   it('setupSearch writes the choices back, and they read back the same, now skipping the screen', () => {
-    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high' } as const;
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: true } as const;
     const q = setupSearch('TEST', setup);
-    expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high');
+    expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=on');
     expect(parse(q)).toEqual({ ok: true, setup, skip: true });
+    // Turned off again from a URL that had it on, it's off.
+    expect(parse(setupSearch('TEST', { ...setup, groundStops: false }, q))).toMatchObject({ setup: { groundStops: false } });
   });
 });
 
 describe('setupSearch', () => {
   it("keeps the URL's other parameters (dev switches), after the setup's own, so Start doesn't drop them (3D.1)", () => {
-    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high' } as const;
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false } as const;
     const q = setupSearch('TEST', setup, '?airport=TEST&radiofx=off&seed=3&interp=json');
-    expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&radiofx=off&interp=json');
+    expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&radiofx=off&interp=json');
     expect(parseRadioFxParam(q)).toEqual({ ok: true, radioFx: 'off' });
   });
 });

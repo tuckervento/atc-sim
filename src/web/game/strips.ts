@@ -67,7 +67,10 @@ function stripOf(session: Session, v: AircraftView, requests: CrossingRequestVie
     handoff: heard?.handoff ? HANDOFF_TAG[heard.handoff.facility] : null,
     crossing: crossingText(v, requests),
     gate: v.role === 'arrival' ? gateText(session, v) : null,
-    flags: v.release === null ? [] : [`REL ${timeOfDay(session.startOfDayMin, v.release.tick)}`],
+    flags: [
+      ...(v.groundStopped && v.destination !== null ? [`GS ${v.destination}`] : []),
+      ...(v.release === null ? [] : [`REL ${timeOfDay(session.startOfDayMin, v.release.tick)}`]),
+    ],
   };
 }
 

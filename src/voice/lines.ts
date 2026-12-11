@@ -403,6 +403,11 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'release-missed':
     // Ramp metering on or off (3B.4): the event log says it; ramp's held departures haven't called.
     case 'metering':
+    // The traffic manager's (3B.5): the status bar, the strips and the log say them; telling the
+    // pilot is the player's (C12).
+    case 'ground-stop-issued':
+    case 'ground-stop-lifted':
+    case 'release-changed':
       return null;
     default:
       return event satisfies never;

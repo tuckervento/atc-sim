@@ -121,6 +121,7 @@ import { MAX_DECEL_MPS2 } from './braking.ts';
 import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOutEnding } from './exit-guards.ts';
 import { ACCEL_MPS2, DECEL_MPS2, KNOT_MPS, LOOKAHEAD_M, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S, turnSpeedMps } from './movement.ts';
 import { releaseWindow, retimeRelease } from './release.ts';
+import { groundStopOf } from './traffic-manager.ts';
 import { bodySpans } from './occupancy.ts';
 import { nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
@@ -428,6 +429,8 @@ const COMMITTED: ReadonlySet<Aircraft['status']> = new Set(['lining-up', 'lined-
 function checkReleases(sim: Sim): void {
   for (const ac of sim.world.aircraft) {
     if (ac.release === null || ac.airborne || COMMITTED.has(ac.status)) continue;
+    // Under a ground stop, its window closing isn't a miss (3B.5): it gets a new time when that lifts.
+    if (groundStopOf(sim, ac)) continue;
     if (sim.world.tick > releaseWindow(ac.release).closesTick) retimeRelease(sim, ac);
   }
 }
@@ -610,6 +613,12 @@ function decideDepartures(sim: Sim): void {
 }
 
 function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
+  // The traffic manager has stopped departures for where it's bound (3B.5): not until it lifts.
+  const stop = groundStopOf(sim, ac);
+  if (stop) {
+    d.hold = { kind: 'ground-stop', destination: stop.destination };
+    return;
+  }
   const end = setupOf(sim, d.runwayEnd);
   const destination = ac.clearance?.path.destination;
   if (destination?.kind !== 'runway') throw new Error(`${ac.callsign}: a waiting departure has no runway clearance`);

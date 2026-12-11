@@ -64,6 +64,21 @@ describe('flight strips (3A.6): one per aircraft on ground frequency, Departures
     expect(strip('JBU5')?.flags).toEqual([]);
   });
 
+  it("a departure bound where the traffic manager has stopped departures (3B.5) flags GS and the city, before REL; another, none", () => {
+    const s = createSession(loadAirport(testAirport), { seed: 1, level: 'peak' });
+    addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', destination: 'ATL', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    addAircraft(s.sim, { callsign: 'JBU5', type: 'A320', terminal: 'T1', destination: 'LHR', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    const dal4 = s.sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    const tm = s.sim.world.trafficManager;
+    if (!dal4 || !tm) throw new Error('no DAL4 or no traffic manager');
+    dal4.release = { tick: 52 * 60 * TICK_HZ };
+    const flags = (cs: string) => stripsOf(s).departures.find((x) => x.callsign === cs)?.flags;
+    expect(flags('DAL4')).toEqual(['REL 14:52']);
+    tm.groundStop = { destination: 'ATL', fromTick: 0, untilTick: 6000 };
+    expect(flags('DAL4')).toEqual(['GS ATL', 'REL 14:52']);
+    expect(flags('JBU5')).toEqual([]);
+  });
+
   it('after a taxi: the route as the game understood it, in console syntax, and where it goes', () => {
     const s = session();
     addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });

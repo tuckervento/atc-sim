@@ -23,6 +23,7 @@ import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.
 import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
 import type { ReleaseOptions } from '../../sim/release.ts';
+import type { TrafficManagerOptions } from '../../sim/traffic-manager.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
 
 export interface RunOptions {
@@ -40,6 +41,8 @@ export interface RunOptions {
    * (`soak-sweep --releases`). Default none: the soak itself has none until 3B.7.
    */
   releases?: ReleaseOptions;
+  /** Ground stops and new release times (3B.5), as `releases`, for trying the bot with them (`soak-sweep --traffic-manager`). Default none. */
+  trafficManager?: TrafficManagerOptions;
 }
 
 /** A handoff the bot gave (to tower with a departure's taxi, to ramp with an arrival's), and the tick it was scored: took off, or at its gate. */
@@ -60,6 +63,8 @@ export interface RunResult {
   tookOffBy: Record<string, number>;
   landedBy: Record<string, number>;
   goArounds: number;
+  /** New release times the traffic manager gave (3B.5). */
+  newReleases: number;
   /** Each aircraft's first handoff to tower or ramp, in order. */
   handoffs: Handoff[];
   /** Seconds from each crossing request to its approval, by runway end crossed. */
@@ -80,13 +85,14 @@ export function runSession(options: RunOptions): RunResult {
   const started = Date.now();
   const index = indexAirport(options.airport);
   const traffic = soakTraffic(options.airport, options.seed, options.rates, createSim(index, { seed: options.seed }));
-  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}) });
+  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}), ...(options.trafficManager ? { trafficManager: options.trafficManager } : {}) });
   const flows = options.flows === null ? null : flowRules(index, options.flows, configuredExits(index));
   const bot = createBot(sim, { flows });
   const harness = createHarness(sim, options.bounds ?? DEFAULT_BOUNDS);
   const tookOffBy: Record<string, number> = {};
   const landedBy: Record<string, number> = {};
   let goArounds = 0;
+  let newReleases = 0;
   const handoffs = new Map<string, Handoff>();
   const asked = new Map<string, number>();
   const crossingWaitsS: Record<string, number[]> = {};
@@ -124,6 +130,7 @@ export function runSession(options: RunOptions): RunResult {
       if (e.type === 'took-off') tookOffBy[e.runwayEnd] = (tookOffBy[e.runwayEnd] ?? 0) + 1;
       if (e.type === 'landed') landedBy[e.runwayEnd] = (landedBy[e.runwayEnd] ?? 0) + 1;
       if (e.type === 'go-around') goArounds += 1;
+      if (e.type === 'release-changed') newReleases += 1;
       if (e.type === 'command-applied' && e.instruction.type === 'handoff' && (e.instruction.facility === 'tower' || e.instruction.facility === 'ramp') && !handoffs.has(e.callsign)) {
         handoffs.set(e.callsign, { callsign: e.callsign, to: e.instruction.facility, tick: e.tick, scoredTick: null });
       }
@@ -160,6 +167,7 @@ export function runSession(options: RunOptions): RunResult {
     tookOffBy,
     landedBy,
     goArounds,
+    newReleases,
     handoffs: [...handoffs.values()],
     crossingWaitsS,
     failure,

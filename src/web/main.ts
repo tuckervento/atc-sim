@@ -110,6 +110,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     seed,
     level: setup.level,
     errors: setup.errors,
+    groundStops: setup.groundStops,
     startAtFirstCall: true,
     counters: scoreCounters(),
     radio: air.speaker,

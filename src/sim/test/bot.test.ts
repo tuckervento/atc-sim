@@ -132,6 +132,22 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(sim.world.rules.missedReleases).toEqual([]);
   });
 
+  it('a ground stop for one already taxiing: pulled out and parked, not handed off, back when it lifts (3B.5)', () => {
+    const sim = createSim(KJFK, { seed: 1, trafficManager: { releaseEveryS: null, stopEveryS: [60, 60], delayS: [480, 900] } });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', destination: 'ATL', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
+    const tm = sim.world.trafficManager;
+    if (!tm) throw new Error('no traffic manager');
+    tm.nextStopTick = null;
+    const bot = createBot(sim, { flows: RULES });
+    play(sim, bot, (e) => e.type === 'crossed-runway', 15);
+    const until = sim.world.tick + 18000;
+    tm.groundStop = { destination: 'ATL', fromTick: sim.world.tick, untilTick: until };
+    const events = play(sim, bot, (e) => e.type === 'took-off', 60);
+    expect(bot.stats.parks).toBe(1);
+    expect(events.some((e) => e.type === 'tower-accepted' && e.tick < until - 600)).toBe(false);
+    expect(events.find((e) => e.type === 'took-off')?.tick).toBeGreaterThanOrEqual(until);
+  });
+
   it("a T7 departure out by VA: the flows' one exception (21 m of A the wrong way), then off", () => {
     const sim = createSim(KJFK, { seed: 1 });
     addAircraft(sim, { callsign: 'ANA2', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T7', 'A320', 'rhVA') } });

@@ -17,6 +17,7 @@ import type { RunwayEndDesignator, TerminalId } from '../airport/types.ts';
 import { departureHold } from './still-holding.ts';
 import { nextStop, nodeAt } from './stops.ts';
 import { designators } from './tower.ts';
+import { groundStopOf } from './traffic-manager.ts';
 import type { Aircraft, DepartureHold, GateHoldCause, Sim } from './world.ts';
 
 /** What an aircraft is waiting on. In precedence order: the first that applies is the one. */
@@ -40,7 +41,9 @@ export type WaitReason =
   /** Ground's, with no clearance or at the end of one. */
   | { kind: 'instructions' }
   /** Ramp's, held at its gate by metering (metering.ts, 3B.4): departures backed up, and whose backup it is. */
-  | { kind: 'gate-hold'; cause: GateHoldCause };
+  | { kind: 'gate-hold'; cause: GateHoldCause }
+  /** Ramp's, kept at its gate by a ground stop for where it's bound (traffic-manager.ts, 3B.5). */
+  | { kind: 'ground-stop'; destination: string };
 
 export type Waiting = WaitReason & { sinceTick: number };
 
@@ -51,6 +54,10 @@ export function waitingOf(sim: Sim, callsign: string): Waiting | null {
   // Held at its gate by ramp metering (3B.4): since this hold's cause began.
   const gateHold = sim.world.rules.gateHolds.find((h) => h.callsign === callsign && h.toTick === null);
   if (gateHold) return { kind: 'gate-hold', cause: gateHold.cause, sinceTick: gateHold.fromTick };
+  // Boarded, and kept at its gate by a ground stop (3B.5).
+  const stop = groundStopOf(sim, ac);
+  const readyTick = sim.world.ramp.aircraft.find((r) => r.callsign === callsign && r.phase === 'at-gate')?.readyTick ?? null;
+  if (stop && readyTick !== null && sim.world.tick >= readyTick) return { kind: 'ground-stop', destination: stop.destination, sinceTick: Math.max(readyTick, stop.fromTick) };
   if (ac.stoppedSince === null) return null;
   const reason = reasonOf(sim, ac);
   return reason && { ...reason, sinceTick: ac.stoppedSince };
