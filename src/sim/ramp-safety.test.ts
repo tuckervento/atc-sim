@@ -13,6 +13,7 @@ import { departurePlanFor } from './ramp.ts';
 import { createRng, nextFloat, type Rng } from './rng.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, removeAircraft, stateHash, step, type Session, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import { seeds } from './test/deep.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -251,7 +252,7 @@ describe('opposing ramp movements in one lane', () => {
     }
   }, 60_000);
 
-  it('complete without deadlock or overlap across 100 seeds: departures out to Kilo Foxtrot against arrivals in from Kilo Golf, in one T4 alley (KJFK)', () => {
+  it('complete without deadlock or overlap across 100 seeds (5 outside the soak): departures out to Kilo Foxtrot against arrivals in from Kilo Golf, in one T4 alley (KJFK)', () => {
     // Arrivals from KG to 793, 795 and 797 come up the lane that departures from 794, 796 and 798
     // push into and taxi out along to KF. Every other usable T4 gate is taken, so those are the
     // arrivals' gates (and the departures', once they've left).
@@ -287,7 +288,7 @@ describe('opposing ramp movements in one lane', () => {
       boundTicks: 11 * 60 * 10,
     };
     expect(fillers.length).toBeGreaterThan(0);
-    for (let seed = 1; seed <= 100; seed++) {
+    for (const seed of seeds(100, 5)) {
       expect(run(scenario, seed)).toMatchObject({ checkIns: 3, atGate: 3, session: { state: 'running' }, gridlocks: 0 });
     }
   }, 120_000);

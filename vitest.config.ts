@@ -7,5 +7,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     exclude: [...configDefaults.exclude, 'spikes/**'],
     environment: 'node',
+    // src/sim/test/deep.ts: the slow tests run a few of their seeds here, and all of them in the soak.
+    provide: { deep: false },
   },
 });

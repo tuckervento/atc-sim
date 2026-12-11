@@ -15,6 +15,7 @@ import { loadAirport } from '../airport/load.ts';
 import type { RunwayId } from '../airport/types.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, removeAircraft, stateHash, step, type ArrivalStream, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import { seeds } from './test/deep.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -299,10 +300,11 @@ const SESSION_TICKS = 20 * 60 * 10; // 20 simulated minutes
 
 describe('runway safety', () => {
   for (const [name, scenario] of [['TEST (west flow: 27 mixed, crossings of 27 and 36)', TEST_WEST], ['KJFK (the 31s: 31L mixed, 31R arrivals, crossings of 31L at KE)', KJFK_31S]] as const) {
-    it(`acceptance: across 50 seeds, tower's own actions never put two aircraft on a runway in conflict — ${name}`, () => {
+    it(`acceptance: across 50 seeds (KJFK: 5 outside the soak), tower's own actions never put two aircraft on a runway in conflict — ${name}`, () => {
       const started = Date.now();
       const totals = { landed: 0, tookOff: 0, approved: 0, goArounds: 0 };
-      for (let seed = 1; seed <= 50; seed++) {
+      const all = scenario === KJFK_31S ? seeds(50, 5) : Array.from({ length: 50 }, (_, i) => i + 1);
+      for (const seed of all) {
         const { sim, stats } = run(scenario, seed, SESSION_TICKS, true);
         expect(stats.conflicts, `seed ${seed}`).toEqual([]);
         // Nor a collision or a gridlock (rules.ts), which the per-tick checks don't see.
@@ -317,7 +319,7 @@ describe('runway safety', () => {
         totals.approved += stats.approved;
         totals.goArounds += stats.goArounds;
       }
-      console.info(`${name}: 50 × 20 min in ${((Date.now() - started) / 1000).toFixed(1)} s;`, JSON.stringify(totals));
+      console.info(`${name}: ${all.length} × 20 min in ${((Date.now() - started) / 1000).toFixed(1)} s;`, JSON.stringify(totals));
     }, 60_000);
   }
 });

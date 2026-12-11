@@ -15,6 +15,7 @@ import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, listAircraft, removeAircraft, step, type Session } from './sim.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { parseTerse } from './terse.ts';
+import { seeds } from './test/deep.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -66,7 +67,7 @@ describe('a mixed runway’s capacity (Q, 2026-11-15)', () => {
     it(`acceptance: with a full departure queue and 15 arrivals an hour, ≥ 28 takeoffs and ≥ 14 landings an hour, no go-arounds — ${name}`, () => {
       const q = QUEUES[name];
       if (!q) throw new Error(name);
-      for (const seed of [1, 2, 3]) {
+      for (const seed of name === 'KJFK 31L' ? seeds(3, 1) : [1, 2, 3]) {
         const got = capacity(q, 15, seed);
         console.info(`${name}, seed ${seed}, 15 arrivals an hour:`, JSON.stringify(got));
         // No collision ended it, and no gridlock was logged (rules.ts): the counts alone wouldn't show one.
@@ -143,7 +144,7 @@ function peak(seed: number): { takeoffs: Record<string, number>; landings: numbe
 
 describe('the 31s at the FAA peak (1.14a)', () => {
   it('acceptance: with both lines full in the generated mix and 15 + 25 arrivals an hour, ≥ 41 takeoffs and ≥ 39 landings an hour, no go-arounds (KJFK)', () => {
-    for (const seed of [1, 2, 3]) {
+    for (const seed of seeds(3, 1)) {
       const got = peak(seed);
       console.info(`KJFK 31s peak, seed ${seed}:`, JSON.stringify(got));
       expect(got.session, `seed ${seed}`).toEqual({ state: 'running' });
