@@ -3,16 +3,18 @@
 import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
+import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { departurePlansFor } from '../ramp.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step, type Controller, type RuleParty } from '../sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step, type Controller, type RuleParty, type SimEvent } from '../sim.ts';
 import { parseTerse } from '../terse.ts';
 import { createBot } from './bot.ts';
 import { configuredExits, flowRules } from './flows.ts';
 import { createHarness, DEFAULT_BOUNDS } from './harness.ts';
 import { KJFK_FLOWS } from './kjfk-flows.ts';
 
+const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
 const RULES = flowRules(KJFK, KJFK_FLOWS, configuredExits(KJFK));
 /** On Z at G/Z, heading for 31L's line: a ground aircraft with no clearance. */
@@ -114,6 +116,51 @@ describe('the soak harness', () => {
     expect(arrived).toBe(true);
     for (let t = 0; t < 120 * 10; t++) play();
     expect(harness.report().stuck).toEqual([]);
+  });
+
+  it("doesn't call one waiting out its release stuck, nor the one behind it (3B.7); without a release, both are", () => {
+    const line = (release: { tick: number } | null) => {
+      const sim = createSim(TEST, { seed: 1 });
+      const harness = createHarness(sim, { ...DEFAULT_BOUNDS, unmovedS: 120, sameBlockerS: 120, checkInToTakeoffS: 300 });
+      addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+      addAircraft(sim, { callsign: 'FOLL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+      const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+      if (!lead) throw new Error('no LEAD1');
+      lead.release = release;
+      for (const text of ['LEAD1 taxi 27 via A', 'FOLL2 taxi 27 via A, monitor tower']) {
+        const parsed = parseTerse(text);
+        if (!parsed.ok) throw new Error(parsed.error.message);
+        applyCommand(sim, parsed.command);
+      }
+      for (let t = 0; t < 8 * 60 * 10; t++) {
+        step(sim, 1);
+        const checkIns: SimEvent[] = t === 1 ? ['LEAD1', 'FOLL2'].map((callsign) => ({ type: 'check-in', tick: 1, callsign, rampHandoff: 'rh7', taxilane: '7', atis: null, release })) : [];
+        harness.observe([...checkIns, ...drainEvents(sim)]);
+      }
+      return harness.report().stuck.map((s) => `${s.callsign} ${s.bound}`).sort();
+    };
+    expect(line(null)).toEqual(['FOLL2 check-in to took-off', 'FOLL2 same blocker', 'FOLL2 unmoved', 'LEAD1 check-in to took-off', 'LEAD1 unmoved']);
+    // Its window opens 15 minutes in.
+    expect(line({ tick: 20 * 600 })).toEqual([]);
+  });
+
+  it('still calls an arrival with no gate stuck, and the one behind it (3B.7: soak seed 10, where one left at a ramp entrance backed up to a runway)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    const harness = createHarness(sim, { ...DEFAULT_BOUNDS, unmovedS: 120, sameBlockerS: 120 });
+    for (const [callsign, gate] of [['UAE1', 'T2-B1'], ['UAE2', 'T2-B2']] as const) addAircraft(sim, { callsign, type: 'A320', role: 'arrival', at: { kind: 'gate', gate } });
+    addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
+    addAircraft(sim, { callsign: 'BAW2', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aJ', arrivedVia: 'aJ-aH1' } });
+    for (const text of ['BAW1 taxi ramp via TC, monitor ramp', 'BAW2 taxi ramp via A TC']) {
+      const parsed = parseTerse(text);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      applyCommand(sim, parsed.command);
+    }
+    for (let t = 0; t < 6 * 60 * 10; t++) {
+      step(sim, 1);
+      harness.observe(drainEvents(sim));
+    }
+    expect(sim.world.rules.cantGo).toContain('BAW1');
+    expect(harness.report().stuck.map((s) => `${s.callsign} ${s.bound}`)).toEqual(expect.arrayContaining(['BAW1 unmoved', 'BAW2 same blocker']));
   });
 
   it('reports nothing wrong for a departure the bot takes from its gate to lift-off and away', () => {

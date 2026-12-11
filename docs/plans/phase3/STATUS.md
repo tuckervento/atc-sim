@@ -4,7 +4,13 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 
 ## Snapshot
 
-21 of 32 tasks done: 3A.1–3A.13, 3B.1–3B.6, 3D.1 and 3D.4.
+22 of 32 tasks done: 3A.1–3A.13, 3B.1–3B.7, 3D.1 and 3D.4.
+
+**3B.7:** the soak runs at full peak, with release times and new ones, and passes **10 of 10**.
+- **A ramp deadlock fixed,** that Q would have met: at T4, an arrival waiting at an entrance and another
+  sent in past it blocked each other for good. Ramp now prefers a gate it can get to past it.
+- **The soak's "stuck" doesn't count waiting for a release time or a ground stop.**
+- **The everyday check** (`npm run test:smoke`) is seeds 1–3 for 120 min: about 3 minutes.
 
 **3B.6:** delay accounting: what the player delayed, and which missed windows were theirs.
 - **Only an aircraft that's stopped is delayed** (Q), and what it's waiting on says whose its delay is.
@@ -17,11 +23,26 @@ _Last updated: 2026-12-09 (3A.13 done, Q's play check pending; next: Q orders 3A
 - **Magenta on the map means "can't go yet"** (Q): early for its release, a ground stop, or no gate.
 - **Q's play check is pending.**
 
-**Checks:** typecheck exit 0; `npm test` 1191 of 1191; soak seeds 1–3, 3 of 3 and **identical to
-before**, so nothing moves differently. Next: Q orders.
+**Checks:** typecheck exit 0; `npm test` 1197 of 1197; **soak 10 of 10 at full peak**. Next: Q orders;
+3B.8 (playtest B) is all that's left of 3B.
 
 ## Completed
 
+- [x] 3B.7 — The soak at full peak — done 2026-12-11 (me, inline on main).
+  Decisions in Deviations "3B.7". Verified:
+  - **The gate:** `npm run test:soak` **10 of 10**, 180 min each, at 1.0 of the peak with its release times
+    and new ones (19 of 19 with the slow tests; 19 min on battery). Jammed 0, collisions 0, lost 0.
+    480 released takeoffs, every roll inside its window. 945 takeoffs, 60 zaps; the last load-1
+    sweep's were 955 and 109.
+  - **It took two runs.** The first was 8 of 10, both the test's doing: seed 5 ran past its 15 min
+    limit (30 now), and seed 10 was the new "stuck" rule's (below).
+  - **The deadlock** (`ramp.ts` `getsByEntrances`): `ramp.test.ts` +3. Two reproduce the soak's cases,
+    at G and HB, red without the fix and green with it. One: with only a gate past it left, it's
+    still given that.
+  - **"Stuck"** (`harness.ts`): +2, red then green. One waiting out a release isn't, nor the one behind
+    it; an arrival with no gate still is.
+  - **The window check** (PRD §9.3): a soak fault (`soak.test.ts`, red then green), and in
+    `scoring-path.test.ts`: one tower takes with 5 min or more of its window left makes it.
 - [x] 3B.6 — Delay accounting — done 2026-12-11 (me, inline on main).
   Q's verdict in play **pending**. Decisions in Deviations "3B.6". Verified:
   - **The rule** (new `src/sim/delay.ts`; `rules.delays`, `cantGo`, `trapped`), counted once a second
@@ -1438,6 +1459,22 @@ before**, so nothing moves differently. Next: Q orders.
 - **KJFK's pads are far:** the nearest is about a 10 min round trip. Of seed 5's 23 release
   departures, 6 would wait over 5 min, and 2 could be parked and back in time.
 
+### 3B.7 — The soak at full peak (2026-12-11)
+
+- **Not bot work, as I'd told Q it would be.** The gate is sim faults, not zaps, and the last load-1
+  sweep already passed. What was in the way was the deadlock.
+- **No ground stops in it:** they're hard mode, off by default. `soak-sweep --ground-stops on` has them.
+- **The deadlock fix is a preference.** With no gate but one past a waiting arrival, ramp still gives
+  that, and they can jam. A refusal could leave two refusing each other for good. None in 10 runs.
+- **Nor does it cover** one sent to an entrance after another is already taxiing past it: the player
+  can see that (Q's rule).
+- **"Stuck" excuses departures only.** Excusing every aircraft that can't go (3B.6's `cantGo`) let an
+  arrival with no gate sit at a ramp entrance 19 min; the line behind it shut 31R's exit, and the
+  runway jammed (seed 10 of the first run). Q chose to narrow it.
+- **The window is judged on the roll,** as tower does. Of 129 in a probe, 3 lifted off 6–15 s after the
+  close. 17 were missed after tower took them, with 208 s left at most: hence the 5 min.
+- **Still the bot's:** early departures left at the front, and head-ons on P at MD.
+
 ### 3B.6 — Delay accounting (2026-12-11)
 
 - **Not PRD §4.4's rule** (actual less unimpeded, less system), for Q's "only stopped time". Measured:
@@ -1508,12 +1545,9 @@ before**, so nothing moves differently. Next: Q orders.
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - 3B.7 (the soak at full peak);
+  - 3B.8 (playtest B), the last of 3B, for Q to play;
   - 3C.1 (ATIS; left out of earlier lists by mistake);
   - 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
-- **For 3B.7:** at load 1, check-in releases take zaps from 29 to 62, and new release times to 112. The
-  bot leaves held departures at the front, and the harness's 10 min "unmoved" and "same blocker"
-  bounds zap them and the line behind. Its penalty-box trips also jam head-on on P at MD.
 - **Carry:**
   - **Q's play checks:** 3A.12 (a miss while drawing keeps the route), 3A.13 (31R exits, and Q's
     say on the orders), 3D.4 (limits; the 50 m set-back; the faded tail; the dashed line ahead
@@ -1522,4 +1556,4 @@ before**, so nothing moves differently. Next: Q orders.
     hard mode's ground stops; the notice; how often), 3B.6 (is the ATC delay believable, the gate
     holds above all; magenta).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
-  - The soak's zaps (12 at 0.75), still not read one by one.
+  - The soak's zaps (60 at full peak), still not read one by one.

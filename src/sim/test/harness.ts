@@ -8,6 +8,10 @@
 //   or stopped behind the same aircraft. The
 //   last two catch what the sim's gridlock rule can't: a wait that's no cycle (rules.ts counts
 //   only aircraft blocked by each other), such as one held behind an aircraft that's idle.
+//   A departure waiting for its release time or a ground stop (the sim's `rules.cantGo`), or any
+//   stopped behind one, is waiting, not stuck (3B.7): that time counts toward neither of those
+//   two, nor toward its check-in to takeoff. A release can mean a longer wait than the bounds. Not an
+//   arrival with no gate, which can't go either: one left at a ramp entrance backs up the taxiways.
 // - Problems: the session ending (a collision), a gridlock (logged; 3A.8, the session runs on),
 //   and any unauthorized crossing.
 // - "Ramp and tower never jam themselves" (PLAN 1.14): the bounds only the controllers' own
@@ -105,6 +109,8 @@ interface Life {
   still: { key: string; since: number };
   blocker: { by: string; since: number } | null;
   flagged: Set<StuckBound>;
+  /** Ticks since its check-in it waited for a release or a ground stop, or was behind one that did. */
+  excused: number;
 }
 
 export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
@@ -185,6 +191,20 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
     stuck.push({ callsign, bound, since, tick: sim.world.tick, state });
   }
 
+  /** It's a departure that can't go yet, or behind one, however many are between them. */
+  function waitsOnRelease(ac: Sim['world']['aircraft'][number]): boolean {
+    const seen = new Set<string>();
+    let callsign: string | null = ac.callsign;
+    while (callsign !== null && !seen.has(callsign)) {
+      const at: string = callsign;
+      const x = sim.world.aircraft.find((a) => a.callsign === at);
+      if (x?.role === 'departure' && sim.world.rules.cantGo.includes(at)) return true;
+      seen.add(at);
+      callsign = x?.blockedBy ?? null;
+    }
+    return false;
+  }
+
   function watch(): void {
     const now = sim.world.tick;
     const present = new Set<string>();
@@ -194,15 +214,17 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       const key = `${ac.track.nodes[0] ?? ''}|${ac.track.lengthM.toFixed(1)}|${ac.s.toFixed(2)}`;
       let life = lives.get(ac.callsign);
       if (!life) {
-        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, flagged: new Set() };
+        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, flagged: new Set(), excused: 0 };
         lives.set(ac.callsign, life);
         counts.seen += 1;
       }
       const state = `${ac.controller}/${ac.status}${ac.blockedBy === null ? '' : ` behind ${ac.blockedBy}`}`;
+      const excused = waitsOnRelease(ac);
+      if (excused && life.at['check-in'] !== undefined) life.excused += 1;
       const over = (since: number | undefined, limitS: number) => since !== undefined && now - since > limitS * 10;
       const { at } = life;
       if (at['took-off'] === undefined) {
-        if (over(at['check-in'], bounds.checkInToTakeoffS)) flag(ac.callsign, life, 'check-in to took-off', at['check-in'] ?? now, state);
+        if (over(at['check-in'] === undefined ? undefined : at['check-in'] + life.excused, bounds.checkInToTakeoffS)) flag(ac.callsign, life, 'check-in to took-off', at['check-in'] ?? now, state);
         if (over(at['tower-accepted'], bounds.acceptedToTakeoffS)) flag(ac.callsign, life, 'tower-accepted to took-off', at['tower-accepted'] ?? now, state);
       }
       if (at['arrived-at-gate'] === undefined) {
@@ -215,9 +237,9 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       // holding area: soak seed 1, CPA8416 at Zulu).
       const destination = ac.clearance?.path.destination.kind;
       const holding = ac.status === 'arrived' && destination !== undefined && destination !== 'runway' && destination !== 'ramp' && destination !== 'limit';
-      if (key !== life.still.key || ac.airborne || ac.status === 'parked' || parkedByRamp.has(ac.callsign) || holding) life.still = { key, since: now };
+      if (key !== life.still.key || ac.airborne || ac.status === 'parked' || parkedByRamp.has(ac.callsign) || holding || excused) life.still = { key, since: now };
       else if (over(life.still.since, bounds.unmovedS)) flag(ac.callsign, life, 'unmoved', life.still.since, state);
-      if (ac.blockedBy === null) life.blocker = null;
+      if (ac.blockedBy === null || excused) life.blocker = null;
       else if (life.blocker?.by !== ac.blockedBy) life.blocker = { by: ac.blockedBy, since: now };
       else if (over(life.blocker.since, bounds.sameBlockerS)) flag(ac.callsign, life, 'same blocker', life.blocker.since, state);
     }

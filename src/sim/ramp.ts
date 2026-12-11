@@ -1053,12 +1053,41 @@ function assignGate(sim: Sim, ac: Aircraft, handoff: RampHandoff): GateId | null
   if (!terminal) return null;
   const place = placeOf(ac.track, ac.s);
   if (place.kind !== 'node' || nodeOf(ac.track, place.i) !== handoff.node) throw new Error(`${ac.callsign}: given a gate away from its entrance ${handoff.id}`);
-  const free = acceptableGates(sim, ac, terminal.id, trailOf(ac, place.i), arrivedEdge(sim, ac));
+  const [trail, arrived] = [trailOf(ac, place.i), arrivedEdge(sim, ac)];
+  const free = acceptableGates(sim, ac, terminal.id, trail, arrived);
+  if (free.length === 0) return null;
   // Preferred: a gate that leaves each arrival ground has cleared to an entrance a gate from it;
   // failing that, any (a refusal would leave `ac` waiting at its entrance, as likely in their way).
   // Untested: KJFK's geometry never reaches the fallback (3A.11: at T8 only 31C shuts NC, and a
   // B738 at NC always has a gate that passes), so it guards other airports' geometry (Q, option 1).
-  return pickGate(sim, free, terminal.airlines, ac.airline, keepsEntrancesOpen(sim, ac, terminal.id)) ?? pickGate(sim, free, terminal.airlines, ac.airline);
+  // Before that, one it can get to past the others waiting at entrances (3B.7): one it can't is a jam.
+  const [keepsOpen, getsBy] = [keepsEntrancesOpen(sim, ac, terminal.id), getsByEntrances(sim, ac, handoff, trail, arrived)];
+  const pick = (passes: (g: Gate) => boolean) => pickGate(sim, free, terminal.airlines, ac.airline, passes);
+  return pick((g) => keepsOpen(g) && getsBy(g)) ?? pick(getsBy) ?? pick(keepsOpen) ?? pick(() => true);
+}
+
+/**
+ * Whether `ac`'s way in from entrance `handoff` to a gate stays clear of every other arrival stopped
+ * at the other entrance ground has cleared it to (on its way there, or there): 3B.7 (the peak
+ * soak's seeds 1 and 2, T4). Its body there is in the way of one going past, which then stops in its
+ * own way in, and neither moves: the reservations can't grant either.
+ */
+function getsByEntrances(sim: Sim, ac: Aircraft, handoff: RampHandoff, trail: { nodes: NodeId[]; edges: EdgeId[] }, arrived: Edge): (g: Gate) => boolean {
+  const stopped: ParkedSpec[] = [];
+  for (const other of sim.world.aircraft) {
+    if (other === ac || other.controller !== 'ground' || other.role !== 'arrival') continue;
+    const d = other.clearance?.path.destination;
+    if (!other.clearance || d?.kind !== 'ramp' || d.rampHandoff === handoff.id) continue;
+    const end = other.clearance.pathOffset + other.clearance.path.nodes.length - 1;
+    const from = placeOf(other.track, Math.max(0, nodeAt(other.track, end) - other.lengthM)).i;
+    const { nodes, edges } = other.track;
+    stopped.push({ id: `${other.callsign} entrance`, nodes: nodes.slice(from, end + 1), edges: edges.slice(from, end), s: nodeAt(other.track, end) - nodeAt(other.track, from), lengthM: other.lengthM, wingspanM: other.wingspanM });
+  }
+  if (stopped.length === 0) return () => true;
+  return (g) => {
+    const spec = wayInSpec(sim, ac, trail, arrived, g.id, ac.cruiseMps);
+    return spec !== null && !stopped.some((p) => parkedBlocksWay(sim, p, spec));
+  };
 }
 
 /**

@@ -501,7 +501,7 @@ If C11 is cut, the player can get the same result with C3, C4 and re-routing. **
   - The only exception is a blockage the player caused.
 - **Ramp and tower never jam themselves:** the simulated controllers must not block each other or a lane indefinitely.
 - **Soak tests:** a scripted "perfect player" runs multi-hour peak sessions, and no plane may get stuck or lost.
-  - **As built:** `npm run test:soak` runs 10 seeds × 180 min at 0.75 of peak and fails on sim faults only (a collision, a gridlock holding tower's or ramp's aircraft, a lost aircraft, an unauthorized crossing). An aircraft stuck by the bot's own play, or by more traffic than the airport can hold, is removed and logged, not failed. Full peak is measured, not gated (`soak-sweep --loads 1`). **[Q]** (2026-11-21, 2026-11-22)
+  - **As built:** `npm run test:soak` runs 10 seeds × 180 min at full peak, with release times and new ones, and fails on sim faults only (a collision, a gridlock holding tower's or ramp's aircraft, one of theirs stuck, a lost aircraft, an unauthorized crossing, a takeoff roll outside its release window). An aircraft stuck by the bot's own play, or by more traffic than the airport can hold, is removed and logged, not failed. **[Q]** (2026-11-21, 2026-11-22; at 0.75 of peak until Phase 3's 3B.7, 2026-12-11)
   - Capacity jams aren't sim faults. Phase 3's traffic manager, which meters traffic, is what should remove them. **[Q]** (2026-12-05)
 - **Rule-check tests:** scripted scenarios check that collisions, gridlock, unauthorized crossings and uncaught mistakes are each detected and counted correctly.
 - **Delay-accounting tests:** scripted scenarios check that system delays (release times, ground stops, occupied gates) aren't charged to the player, and that delays the player caused are.
@@ -605,7 +605,7 @@ Resolved:
 | Hardstand parking and hangars as taxi destinations (2026-11-14) | Q |
 | 31s: depart 31L and 31R too; 31R arrivals have priority (2026-11-17) | Q |
 | Pilots' traffic rules; a hazard a scanning player could see is the player's (2026-11-16, 2026-11-21) | Q |
-| Soak gate: 0.75 of peak, sim faults only; capacity jams are Phase 3's traffic manager's (2026-11-21, 2026-12-05) | Q |
+| Soak gate: sim faults only, at 0.75 of peak, then full peak from 3B.7; capacity jams are Phase 3's traffic manager's (2026-11-21, 2026-12-05, 2026-12-11) | Q |
 | Ramp: turnarounds and hangar tows; no gate a departure can't leave or a taxi-in would shut (2026-11-16, 2026-11-21) | Q |
 | Route refinements: connectors are turns, straight on within 10° and 3× shorter ways taken without asking, ramp stubs, arrival entrances, refusals name the joining taxiway (2026-11-15 to 2026-12-05) | Q |
 | Interpreter answers in terse syntax, not strict JSON (2026-11-22) | Q |

@@ -15,6 +15,7 @@ import { addAircraft, createSim, drainEvents, stateHash, step, TICK_HZ, type Sim
 import { createBot } from '../../sim/test/bot.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
 import { runSession, type Handoff } from './run.ts';
+import { SOAK_RELEASES, SOAK_TRAFFIC_MANAGER } from './soak.ts';
 import { peakRates } from './traffic.ts';
 
 const KJFK = loadAirport(kjfkBase, kjfkOverrides);
@@ -24,6 +25,8 @@ const PEAK = peakRates(KJFK);
 /** The bounds from handoff to what it scores for, minutes (Q, 2026-11-18: 30 to the gate, as the harness's clear-to-gate bound). */
 const TO_TAKEOFF_MIN = 30;
 const TO_GATE_MIN = 30;
+/** How much of its release window a departure must have left when tower takes it to be sure of making it, seconds (3B.7). Measured: 17 misses, 208 s left at most. */
+const TOWER_MARGIN_S = 300;
 
 /** The handoffs given at least `bound` minutes before `endTick` that weren't scored within it. */
 function late(handoffs: Handoff[], to: Handoff['to'], boundMin: number, endTick: number): Handoff[] {
@@ -32,15 +35,16 @@ function late(handoffs: Handoff[], to: Handoff['to'], boundMin: number, endTick:
 }
 
 describe('the scoring path (1.14)', () => {
-  it(`KJFK at the peak, seed 1, 30 min: every departure handed to tower takes off within ${TO_TAKEOFF_MIN} min, every arrival handed to ramp reaches its gate within ${TO_GATE_MIN} min, nothing lost or stuck`, () => {
-    const r = runSession({ airport: KJFK, seed: 1, minutes: 30, rates: PEAK, flows: KJFK_FLOWS });
+  it(`KJFK at the peak, seed 1, 30 min: every departure handed to tower takes off within ${TO_TAKEOFF_MIN} min, every arrival handed to ramp reaches its gate within ${TO_GATE_MIN} min, nothing lost or stuck; each with a release time rolls inside its window (3B.7)`, () => {
+    if (!SOAK_TRAFFIC_MANAGER) throw new Error('no traffic manager at the peak');
+    const r = runSession({ airport: KJFK, seed: 1, minutes: 30, rates: PEAK, flows: KJFK_FLOWS, releases: SOAK_RELEASES, trafficManager: SOAK_TRAFFIC_MANAGER });
     const endTick = r.sim.world.tick;
     const minutes = (h: Handoff) => (h.scoredTick === null ? null : (h.scoredTick - h.tick) / TICK_HZ / 60);
     const maxOf = (to: Handoff['to']) => Math.max(0, ...r.handoffs.filter((h) => h.to === to).flatMap((h) => minutes(h) ?? []));
     const count = (to: Handoff['to']) => r.handoffs.filter((h) => h.to === to);
     console.info(
       `scoring path KJFK seed 1, ${r.minutes.toFixed(0)} min: ${count('tower').length} departures handed to tower, ${count('tower').filter((h) => h.scoredTick !== null).length} took off (max ${maxOf('tower').toFixed(1)} min); ` +
-        `${count('ramp').length} arrivals handed to ramp, ${count('ramp').filter((h) => h.scoredTick !== null).length} at gate (max ${maxOf('ramp').toFixed(1)} min); session ${r.session.state}; ${r.wallS.toFixed(1)} s`,
+        `${count('ramp').length} arrivals handed to ramp, ${count('ramp').filter((h) => h.scoredTick !== null).length} at gate (max ${maxOf('ramp').toFixed(1)} min); ${r.releasedRolls} released takeoffs, missed with tower ${JSON.stringify(r.missedWithTower)}; session ${r.session.state}; ${r.wallS.toFixed(1)} s`,
     );
     expect(r.failure).toBeNull();
     expect(r.session).toEqual({ state: 'running' });
@@ -49,6 +53,11 @@ describe('the scoring path (1.14)', () => {
     expect(count('ramp').length).toBeGreaterThan(0);
     expect(late(r.handoffs, 'tower', TO_TAKEOFF_MIN, endTick)).toEqual([]);
     expect(late(r.handoffs, 'ramp', TO_GATE_MIN, endTick)).toEqual([]);
+    // PRD §9.3: one handed to tower takes off within its window. By its roll, as tower judges it.
+    expect(r.releasedRolls).toBeGreaterThan(0);
+    expect(r.rolledOutside).toEqual([]);
+    // Taken by tower with less than this left, its spacing can miss the window; with more, never.
+    expect(r.missedWithTower.filter((m) => m.leftS >= TOWER_MARGIN_S)).toEqual([]);
   }, 120_000);
 
   it('TEST, scripted: one departure from T1 and one arrival on 27 to T1, each handed off by the bot and scored within its bound', () => {

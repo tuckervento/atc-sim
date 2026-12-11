@@ -22,7 +22,7 @@ import { createBot, type Bot, type BotStats } from '../../sim/test/bot.ts';
 import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.ts';
 import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
-import type { ReleaseOptions } from '../../sim/release.ts';
+import { releaseWindow, type ReleaseOptions } from '../../sim/release.ts';
 import type { TrafficManagerOptions } from '../../sim/traffic-manager.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
 
@@ -38,7 +38,7 @@ export interface RunOptions {
   zapStuck?: boolean;
   /**
    * Release times for a share of departures (3B.1, 3B.2), for trying the bot with them
-   * (`soak-sweep --releases`). Default none: the soak itself has none until 3B.7.
+   * (`soak-sweep --releases`). Default none; the soak has peak's (3B.7, soak.ts).
    */
   releases?: ReleaseOptions;
   /** Ground stops and new release times (3B.5), as `releases`, for trying the bot with them (`soak-sweep --traffic-manager`). Default none. */
@@ -67,6 +67,11 @@ export interface RunResult {
   newReleases: number;
   /** Each aircraft's first handoff to tower or ramp, in order. */
   handoffs: Handoff[];
+  /** Takeoff rolls by departures with a release time, and those begun outside its window (3B.7): tower's fault. */
+  releasedRolls: number;
+  rolledOutside: { callsign: string; tick: number; releaseTick: number }[];
+  /** Windows missed by a departure tower already had, and how long before the close it took it, seconds (3B.7). */
+  missedWithTower: { callsign: string; tick: number; leftS: number }[];
   /** Seconds from each crossing request to its approval, by runway end crossed. */
   crossingWaitsS: Record<string, number[]>;
   /** What stopped it early, or null. */
@@ -94,6 +99,11 @@ export function runSession(options: RunOptions): RunResult {
   let goArounds = 0;
   let newReleases = 0;
   const handoffs = new Map<string, Handoff>();
+  let releasedRolls = 0;
+  const rolledOutside: RunResult['rolledOutside'] = [];
+  const missedWithTower: RunResult['missedWithTower'] = [];
+  /** Departures tower has, by when it took them and the release they had then. */
+  const accepted = new Map<string, { tick: number; releaseTick: number | null }>();
   const asked = new Map<string, number>();
   const crossingWaitsS: Record<string, number[]> = {};
   let failure: string | null = null;
@@ -131,6 +141,19 @@ export function runSession(options: RunOptions): RunResult {
       if (e.type === 'landed') landedBy[e.runwayEnd] = (landedBy[e.runwayEnd] ?? 0) + 1;
       if (e.type === 'go-around') goArounds += 1;
       if (e.type === 'release-changed') newReleases += 1;
+      if (e.type === 'tower-accepted' || e.type === 'takeoff-roll') {
+        const release = sim.world.aircraft.find((a) => a.callsign === e.callsign)?.release ?? null;
+        if (e.type === 'tower-accepted') accepted.set(e.callsign, { tick: e.tick, releaseTick: release?.tick ?? null });
+        else if (release) {
+          releasedRolls += 1;
+          const { opensTick, closesTick } = releaseWindow(release);
+          if (e.tick < opensTick || e.tick > closesTick) rolledOutside.push({ callsign: e.callsign, tick: e.tick, releaseTick: release.tick });
+        }
+      }
+      if (e.type === 'release-missed') {
+        const took = accepted.get(e.callsign);
+        if (took?.releaseTick === e.releaseTick) missedWithTower.push({ callsign: e.callsign, tick: e.tick, leftS: (releaseWindow({ tick: e.releaseTick }).closesTick - took.tick) / TICK_HZ });
+      }
       if (e.type === 'command-applied' && e.instruction.type === 'handoff' && (e.instruction.facility === 'tower' || e.instruction.facility === 'ramp') && !handoffs.has(e.callsign)) {
         handoffs.set(e.callsign, { callsign: e.callsign, to: e.instruction.facility, tick: e.tick, scoredTick: null });
       }
@@ -169,6 +192,9 @@ export function runSession(options: RunOptions): RunResult {
     goArounds,
     newReleases,
     handoffs: [...handoffs.values()],
+    releasedRolls,
+    rolledOutside,
+    missedWithTower,
     crossingWaitsS,
     failure,
     wallS: (Date.now() - started) / 1000,

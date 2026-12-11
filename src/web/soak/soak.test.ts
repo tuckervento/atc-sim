@@ -1,6 +1,7 @@
 // The soak's percentile (soak.ts): nearest rank, as the soak line reports crossing waits.
 
 import { describe, expect, it } from 'vitest';
+import type { RunResult } from './run.ts';
 import { percentile, simFaults, SOAK_MINUTES, steadyPerHour } from './soak.ts';
 
 describe("the soak line's percentile", () => {
@@ -22,12 +23,13 @@ describe("the soak line's steady-state rate", () => {
   });
 });
 
-describe("the soak's gate (simFaults; 1.14, Q 2026-11-22: sim faults by their cause alone, at 0.75)", () => {
+describe("the soak's gate (simFaults; 1.14, Q 2026-11-22: sim faults by their cause alone)", () => {
   const stuck = (callsign: string, bound: 'unmoved' | 'ramp-accepted to gate') => ({ callsign, bound, since: 1, tick: 6001, state: 'ground/idle' });
-  const run = (over: { failure?: string | null; minutes?: number; jammed?: ReturnType<typeof stuck>[] } = {}) => ({
+  const run = (over: { failure?: string | null; minutes?: number; jammed?: ReturnType<typeof stuck>[]; rolledOutside?: RunResult['rolledOutside'] } = {}) => ({
     failure: over.failure ?? null,
     minutes: over.minutes ?? SOAK_MINUTES,
     report: { jammed: over.jammed ?? [] },
+    rolledOutside: over.rolledOutside ?? [],
   });
 
   it('passes a full run with no failure and nothing jammed, whatever it zapped', () => {
@@ -43,7 +45,13 @@ describe("the soak's gate (simFaults; 1.14, Q 2026-11-22: sim faults by their ca
     expect(simFaults(run({ jammed: [stuck('AAL1', 'ramp-accepted to gate')] }))).toEqual(['jammed: AAL1, ramp-accepted to gate, since tick 1, ground/idle']);
   });
 
+  it('fails on a departure that began its takeoff roll outside its release window (3B.7, PRD §9.3)', () => {
+    expect(simFaults(run({ rolledOutside: [{ callsign: 'DAL4', tick: 9000, releaseTick: 13000 }] }))).toEqual(['rolled outside its release window: DAL4 at tick 9000, release 13000']);
+  });
+
   it('fails a run that stopped short of its minutes', () => {
     expect(simFaults(run({ minutes: 90 }))).toEqual([`ran 90.0 of ${SOAK_MINUTES} min`]);
+    // The smoke check's are shorter.
+    expect(simFaults(run({ minutes: 60 }), 60)).toEqual([]);
   });
 });

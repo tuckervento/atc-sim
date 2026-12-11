@@ -619,6 +619,59 @@ describe("gates an arrival can be given (gatesFor, the ramp's own test)", () => 
     expect(shut).toEqual([]);
   }, 120_000);
 
+  describe("an arrival isn't sent in past an entrance another is cleared to, where neither could get by (3B.7: the soak's seeds 1 and 2 at the peak, T4)", () => {
+    /**
+     * `type` is handed to ramp at T4's A10, with another, `other`, cleared to entrance `via` and
+     * handed to ramp, held where it is for `delayS`. Where it's given a gate past that entrance, it
+     * stops for that one's body there, and that one waits for it to be out of its own way in.
+     * The gate it's given, and whether both reach theirs in 15 min.
+     */
+    function meet(seed: number, type: string, other: { type: string; node: string; arrivedVia: string; via: string }, delayS: number, filled: readonly string[] = []): { gate: string | undefined; both: boolean } {
+      const sim = createSim(KJFK, { seed });
+      for (const gate of filled) addAircraft(sim, { callsign: `PRK${gate}`, type: 'E175', role: 'arrival', at: { kind: 'gate', gate } });
+      addAircraft(sim, { callsign: 'ARR1', type, role: 'arrival', terminal: 'T4', at: { kind: 'node', node: 'n1743805046', arrivedVia: 'w1353799847-n1743805046-n4058549682' } });
+      addAircraft(sim, { callsign: 'ARR2', type: other.type, role: 'arrival', terminal: 'T4', at: { kind: 'node', node: other.node, arrivedVia: other.arrivedVia } });
+      for (const text of ['ARR1 taxi ramp T4 via A10', `ARR2 taxi ramp T4 via ${other.via}, monitor ramp`, 'ARR2 hold', 'ARR1 monitor ramp']) transmit(sim, text);
+      const at = new Set<string>();
+      for (let t = 0; t < 15 * 60 * 10 && at.size < 2; t++) {
+        if (t === delayS * 10) transmit(sim, 'ARR2 continue');
+        step(sim, 1);
+        for (const e of drainEvents(sim)) if (e.type === 'arrived-at-gate') at.add(e.callsign);
+      }
+      return { gate: sim.world.ramp.aircraft.find((r) => r.callsign === 'ARR1')?.gate, both: at.size === 2 };
+    }
+    const AT_G = { type: 'B77W', node: 'n1743805030', arrivedVia: 'w1356437398-n4058549682-n1743805030', via: 'G' };
+    const AT_HB = { type: 'B77W', node: 'n4057398096', arrivedVia: 'w1356437398-n4057398096-n4058549682', via: 'A HB' };
+
+    it('one that gets to G while the other is on its way there', () => {
+      const stuck: number[] = [];
+      for (let delayS = 60; delayS <= 100; delayS += 4) if (!meet(1, 'A359', AT_G, delayS).both) stuck.push(delayS);
+      expect(stuck).toEqual([]);
+    }, 60_000);
+
+    it('one at HB, T4 nearly full: the other is given a gate that isn’t past it', () => {
+      // All a B77W at A10 could have but B49 (g1256904537), past HB, and g744203532.
+      const filled = ['g1009805341', 'g1010401533', 'g1010401553', 'g1010401554', 'g1010401563', 'g1010401566', 'g1256904536', 'g1442037648', 'g744203517', 'g744203519', 'g744203521', 'g744203522', 'g744203523', 'g744203524', 'g744203525', 'g744203526', 'g744203529', 'g744203530', 'g744203534', 'g744203540', 'g744203545', 'g744203549'];
+      const got = Array.from({ length: 8 }, (_, i) => meet(i + 1, 'B77W', AT_HB, 0, filled));
+      expect(got).toEqual(got.map(() => ({ gate: 'g744203532', both: true })));
+    }, 60_000);
+
+    it('with only a gate past it left, it’s still given that one: a preference, so two can’t refuse each other for good', () => {
+      const sim = createSim(KJFK, { seed: 1 });
+      const left = 'g1256904537';
+      addAircraft(sim, { callsign: 'ARR1', type: 'B77W', role: 'arrival', terminal: 'T4', at: { kind: 'node', node: 'n1743805046', arrivedVia: 'w1353799847-n1743805046-n4058549682' } });
+      for (let n = 0, free = gatesFor(sim, 'ARR1', 'rhA10'); free.length > 1; free = gatesFor(sim, 'ARR1', 'rhA10')) {
+        const gate = free.find((g) => g !== left);
+        if (!gate || n > 60) throw new Error(`can't leave ${left} alone: ${free.join(' ')}`);
+        addAircraft(sim, { callsign: `PRK${n++}`, type: 'E175', role: 'arrival', at: { kind: 'gate', gate } });
+      }
+      addAircraft(sim, { callsign: 'ARR2', type: AT_HB.type, role: 'arrival', terminal: 'T4', at: { kind: 'node', node: AT_HB.node, arrivedVia: AT_HB.arrivedVia } });
+      for (const text of ['ARR1 taxi ramp T4 via A10', 'ARR2 taxi ramp T4 via A HB, monitor ramp', 'ARR1 monitor ramp']) transmit(sim, text);
+      step(sim, 20);
+      expect(sim.world.ramp.aircraft.find((r) => r.callsign === 'ARR1')?.gate).toBe(left);
+    });
+  });
+
   it("says so, once, when an entrance an arrival is cleared to stops offering it a gate, naming the entrances that still do; not when it keeps one (3A.11) (KJFK)", () => {
     const closedAfterParking = (gate: string): SimEvent[] => {
       const sim = createSim(KJFK, { seed: 1 });

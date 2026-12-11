@@ -35,14 +35,17 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
 - **Checks for each task** (Q, 2026-12-11: the full soak after every task took most of an hour and
   found little). This replaces "The soak 10 of 10" in the Acceptance lines below, except 3B.7's and
   later playtests'.
-  - **Every task:** typecheck, `npm test`, and `npm run test:smoke` (the soak's seeds 1–3). About 5 minutes.
-  - **A task that changes how aircraft behave:** also one load-1 sweep (`npm run soak-sweep --
-    --loads 1`), with anything new turned on, against the same sweep from before it. About 15 more.
+  - **Every task:** typecheck, `npm test`, and `npm run test:smoke` (the soak's seeds 1–3, 120 min each).
+    About 5 minutes.
+  - **A task that changes how aircraft behave:** also the full soak, `npm run test:soak`, its
+    takeoffs and zaps against the last one's. About 20 more. (Since 3B.7 it's at full peak, so it
+    replaces the load-1 sweep.)
   - **A specific bug:** a targeted scan of that case, not more sweeps.
-  - **The full soak,** `npm run test:soak`: before a playtest, and at 3B.7. It also runs the unit
-    suite's slow tests with all their seeds (`src/sim/test/deep.ts`); `npm test` runs a few.
-- **The soak:** 10 seeds × 180 min. It gates on sim faults only (`src/web/soak/soak.ts`);
-  stuck aircraft are zapped and logged. The bot (`src/sim/test/bot.ts`) issues terse commands and
+  - **Before a playtest:** the full soak. It also runs the unit suite's slow tests with all their
+    seeds (`src/sim/test/deep.ts`); `npm test` runs a few.
+- **The soak:** 10 seeds × 180 min, at full peak with its release times and new ones (3B.7; no
+  ground stops). It gates on sim faults only (`src/web/soak/soak.ts`); stuck aircraft are zapped
+  and logged. The bot (`src/sim/test/bot.ts`) issues terse commands and
   throws on any "unable". **A task that adds something the bot meets (release windows, ground
   stops, line exits) updates the bot in the same task.**
 - **What exists (code map, 2026-12-05):**
