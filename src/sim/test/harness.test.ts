@@ -33,6 +33,26 @@ describe('the soak harness', () => {
     expect(harness.report().lost).toEqual([{ callsign: 'LOS1', tick: 2 }]);
   });
 
+  it("calls two departures each other's push blocker past the bound a push deadlock, the ramp's (jammed); one alone pushes (3A.19: KJFK T1 g632238190 and g632238191, a B77W each)", () => {
+    const run = (gates: string[]) => {
+      const sim = createSim(KJFK, { seed: 1, turnaround: false });
+      const harness = createHarness(sim, DEFAULT_BOUNDS);
+      gates.forEach((gate, i) => addAircraft(sim, { callsign: `CCA${i + 1}`, type: 'B77W', at: { kind: 'gate', gate } }));
+      for (const r of sim.world.ramp.aircraft) r.readyTick = 10;
+      for (let t = 0; t < 10 + (DEFAULT_BOUNDS.pushDeadlockS + 5) * 10; t++) {
+        step(sim, 1);
+        harness.observe(drainEvents(sim));
+      }
+      return harness.report();
+    };
+    const both = run(['g632238190', 'g632238191']);
+    expect(both.jammed.map((s) => [s.callsign, s.bound])).toEqual([
+      ['CCA1', 'push deadlock'],
+      ['CCA2', 'push deadlock'],
+    ]);
+    expect(run(['g632238190']).stuck).toEqual([]);
+  });
+
   it('calls an aircraft that stands still past its bound stuck, once, with when it stopped', () => {
     const sim = createSim(KJFK, { seed: 1 });
     const harness = createHarness(sim, { ...DEFAULT_BOUNDS, unmovedS: 60 });

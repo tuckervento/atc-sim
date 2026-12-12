@@ -116,7 +116,71 @@ describe('gates', () => {
     expect(gatesSpawnedAt(false)).toContain('g632238173');
     expect(gatesSpawnedAt(true)).not.toContain('g632238173');
   });
+
+  it("the departure streams never fill a stand beside a departure when each one's only way out the other blocks (3A.19: KJFK T1 g632238190 and g632238191, a B77W each, held each other 40–65 min in the soak)", () => {
+    const [a, b] = ['g632238190', 'g632238191'];
+    // Each has one plan, and the other parked blocks it: neither could ever go first.
+    for (const g of [a, b]) expect(plansOf(g, 'B77W')).toHaveLength(1);
+    expect(streamGates('T1', 'B77W', null)).toEqual(expect.arrayContaining([a, b]));
+    expect(streamGates('T1', 'B77W', { gate: a, type: 'B77W' })).not.toContain(b);
+    expect(streamGates('T1', 'B77W', { gate: b, type: 'B77W' })).not.toContain(a);
+  });
+
+  it('nor two narrowbodies (3A.19: KJFK T4 g1010401581 and g1010401583, a B738 and a B739, held each other 110 min in 3A.18\'s soak)', () => {
+    const [a, b] = ['g1010401581', 'g1010401583'];
+    expect(plansOf(a, 'B738')).toHaveLength(1);
+    expect(plansOf(b, 'B739')).toHaveLength(1);
+    expect(streamGates('T4', 'B738', null)).toContain(a);
+    expect(streamGates('T4', 'B739', null)).toContain(b);
+    expect(streamGates('T4', 'B738', { gate: b, type: 'B739' })).not.toContain(a);
+    expect(streamGates('T4', 'B739', { gate: a, type: 'B738' })).not.toContain(b);
+  });
+
+  it('a departure whose way out something parked since has shut pushes by another of its plans (3A.19: KJFK T8 g1011515877, an E175, a B77W parked at g1011515879 after it)', () => {
+    const sim = createSim(KJFK, { seed: 1, turnaround: false });
+    addAircraft(sim, { callsign: 'DAL1', type: 'E175', at: { kind: 'gate', gate: 'g1011515877' } });
+    const dal = sim.world.ramp.aircraft.find((r) => r.callsign === 'DAL1');
+    expect(dal).toMatchObject({ plan: 0, swingInto: 'g1011515878' });
+    addAircraft(sim, { callsign: 'UAE1', type: 'B77W', role: 'arrival', at: { kind: 'gate', gate: 'g1011515879' } });
+    const events = runUntil(sim, (e) => e.type === 'pushback' && e.callsign === 'DAL1', 5 * 60 * 10);
+    expect(events.filter((e) => e.type === 'pushback').map((e) => e.callsign)).toEqual(['DAL1']);
+    expect(dal).toMatchObject({ plan: 2, swingInto: 'g1011515876' });
+    // The stand it no longer swings into is free again.
+    expect(getGate(sim, 'g1011515878').occupant).toBeNull();
+  });
 });
+
+/** A `type`'s pushback plans from `gate` on KJFK; throws if it has none. */
+function plansOf(gate: string, type: 'B77W' | 'B738' | 'B739'): ReturnType<typeof departurePlansFor> & unknown[] {
+  const plans = departurePlansFor(createSim(KJFK, { seed: 1 }), gate, type);
+  if ('unable' in plans) throw new Error(plans.unable);
+  return plans;
+}
+
+/**
+ * The gates a KJFK departure stream of `type` from `terminal` spawns its first 40 at (each removed as it
+ * appears), with `beside` a departure of its own held at its gate (it never asks to push), if given.
+ */
+function streamGates(terminal: string, type: 'B77W' | 'B738' | 'B739', beside: { gate: string; type: 'B77W' | 'B738' | 'B739' } | null): string[] {
+  const sim = createSim(KJFK, { seed: 1, turnaround: false, departures: [{ perHour: 360, flight: (n) => ({ callsign: `CCA${n + 1}`, type, terminal }) }] });
+  if (beside) {
+    addAircraft(sim, { callsign: 'DAL1', type: beside.type, at: { kind: 'gate', gate: beside.gate } });
+    const held = sim.world.ramp.aircraft.find((r) => r.callsign === 'DAL1');
+    if (!held) throw new Error('DAL1 not at its gate');
+    held.readyTick = Number.MAX_SAFE_INTEGER;
+  }
+  const gates: string[] = [];
+  for (let t = 0; t < 40 * 15 * 10 && gates.length < 40; t++) {
+    step(sim, 1);
+    drainEvents(sim);
+    for (const r of sim.world.ramp.aircraft.filter((x) => x.callsign.startsWith('CCA'))) {
+      gates.push(r.gate);
+      removeAircraft(sim, r.callsign);
+    }
+  }
+  expect(gates).toHaveLength(40);
+  return gates;
+}
 
 /** Steps until `done` matches an event (returning the events so far, drained), or fails after `maxTicks`. */
 function runUntil(sim: Sim, done: (e: SimEvent) => boolean, maxTicks: number): SimEvent[] {

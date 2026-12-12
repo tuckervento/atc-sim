@@ -15,7 +15,8 @@
 // - Problems: the session ending (a collision), a gridlock (logged; 3A.8, the session runs on),
 //   and any unauthorized crossing.
 // - "Ramp and tower never jam themselves" (PLAN 1.14): the bounds only the controllers' own
-//   aircraft can break, tower's (accepted to lift-off) and ramp's (accepted to the gate).
+//   aircraft can break, tower's (accepted to lift-off) and ramp's (accepted to the gate, and two
+//   `ready` departures each the other's push blocker, `RampAircraft.pushBlocker`: 3A.19).
 // The sim has no per-aircraft lifecycle record, so the harness keeps one: when each callsign
 // first appears in `world.aircraft`, and the tick of each milestone event.
 
@@ -31,6 +32,8 @@ export interface StuckBounds {
   crossingApprovalS: number;
   unmovedS: number;
   sameBlockerS: number;
+  /** Two `ready` departures each the other's push blocker (3A.19): neither can ever go first. */
+  pushDeadlockS: number;
 }
 
 /** The plan's starting bounds (1.14), to be tuned with Q at checkpoint C3. */
@@ -43,9 +46,11 @@ export const DEFAULT_BOUNDS: StuckBounds = {
   crossingApprovalS: 10 * 60,
   unmovedS: 10 * 60,
   sameBlockerS: 10 * 60,
+  // A deadlock from the start; the minute only rides out a blocker that's a movement for a moment (3A.19).
+  pushDeadlockS: 60,
 };
 
-export type StuckBound = 'check-in to took-off' | 'tower-accepted to took-off' | 'clear-of-runway to gate' | 'ramp-accepted to gate' | 'crossing approval' | 'unmoved' | 'same blocker';
+export type StuckBound = 'check-in to took-off' | 'tower-accepted to took-off' | 'clear-of-runway to gate' | 'ramp-accepted to gate' | 'crossing approval' | 'unmoved' | 'same blocker' | 'push deadlock';
 
 export interface Stuck {
   callsign: string;
@@ -98,7 +103,7 @@ export interface Harness {
 type Milestone = 'check-in' | 'tower-accepted' | 'took-off' | 'departed' | 'landed' | 'clear-of-runway' | 'ramp-accepted' | 'arrived-at-gate' | 'towed-to-hangar' | 'turnaround';
 const MILESTONES: ReadonlySet<string> = new Set<Milestone>(['check-in', 'tower-accepted', 'took-off', 'departed', 'landed', 'clear-of-runway', 'ramp-accepted', 'arrived-at-gate', 'towed-to-hangar', 'turnaround']);
 const ENDS: ReadonlySet<string> = new Set<Milestone>(['departed', 'towed-to-hangar', 'turnaround']);
-const CONTROLLERS: ReadonlySet<StuckBound> = new Set<StuckBound>(['tower-accepted to took-off', 'ramp-accepted to gate']);
+const CONTROLLERS: ReadonlySet<StuckBound> = new Set<StuckBound>(['tower-accepted to took-off', 'ramp-accepted to gate', 'push deadlock']);
 
 interface Life {
   at: Partial<Record<Milestone, number>>;
@@ -108,6 +113,8 @@ interface Life {
   crossingSince: number | null;
   still: { key: string; since: number };
   blocker: { by: string; since: number } | null;
+  /** A `ready` departure: the one it and its push blocker are each other's, and since when. */
+  pushDeadlock: { with: string; since: number } | null;
   flagged: Set<StuckBound>;
   /** Ticks since its check-in it waited for a release or a ground stop, or was behind one that did. */
   excused: number;
@@ -209,12 +216,13 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
     const now = sim.world.tick;
     const present = new Set<string>();
     const parkedByRamp = new Set(sim.world.ramp.aircraft.filter((r) => r.phase === 'at-gate' || r.phase === 'ready' || r.phase === 'parked').map((r) => r.callsign));
+    const ready = new Map(sim.world.ramp.aircraft.filter((r) => r.phase === 'ready').map((r) => [r.callsign, r.pushBlocker]));
     for (const ac of sim.world.aircraft) {
       present.add(ac.callsign);
       const key = `${ac.track.nodes[0] ?? ''}|${ac.track.lengthM.toFixed(1)}|${ac.s.toFixed(2)}`;
       let life = lives.get(ac.callsign);
       if (!life) {
-        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, flagged: new Set(), excused: 0 };
+        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, pushDeadlock: null, flagged: new Set(), excused: 0 };
         lives.set(ac.callsign, life);
         counts.seen += 1;
       }
@@ -242,6 +250,12 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       if (ac.blockedBy === null || excused) life.blocker = null;
       else if (life.blocker?.by !== ac.blockedBy) life.blocker = { by: ac.blockedBy, since: now };
       else if (over(life.blocker.since, bounds.sameBlockerS)) flag(ac.callsign, life, 'same blocker', life.blocker.since, state);
+      // Ready to push, its blocker ready too and blocked by it: neither can go first.
+      const pushBlocker = ready.get(ac.callsign) ?? null;
+      const mutual = pushBlocker !== null && ready.get(pushBlocker) === ac.callsign ? pushBlocker : null;
+      if (mutual === null) life.pushDeadlock = null;
+      else if (life.pushDeadlock?.with !== mutual) life.pushDeadlock = { with: mutual, since: now };
+      else if (over(life.pushDeadlock.since, bounds.pushDeadlockS)) flag(ac.callsign, life, 'push deadlock', life.pushDeadlock.since, `ramp/ready, each the other's push blocker with ${mutual}`);
     }
     for (const [callsign, life] of lives) {
       if (life.ended || present.has(callsign)) continue;

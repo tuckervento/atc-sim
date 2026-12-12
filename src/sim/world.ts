@@ -539,6 +539,12 @@ export interface RampAircraft {
   plan: number | null;
   /** A departure whose pushback swings its tail into another gate's stand: that gate, claimed until it has left. */
   swingInto: GateId | null;
+  /**
+   * A `ready` departure the ramp couldn't start pushing on its last try: the aircraft in its way
+   * (the reservations' blocker; 3A.19). null otherwise. Two that are each other's are deadlocked
+   * (the harness's 'push deadlock').
+   */
+  pushBlocker: string | null;
   /** While the ramp taxis it slowly: its pilot's own taxi speed, given back at the check-in. */
   pilotCruiseMps: number | null;
   /**

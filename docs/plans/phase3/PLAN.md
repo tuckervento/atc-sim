@@ -350,10 +350,33 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     - **More widebodies towed off their gates** at a turnaround, as JFK does with long ones
       (`TURNAROUND_DEPART_SHARE`, today 0.8 for all). The share is mine, for Q to judge.
     - Departure streams and the warm start follow the same weighting.
-  - Depends on: 3A.3, 3A.10
+  - Depends on: 3A.3, 3A.10, 3A.19 (its soak lost takeoffs to 3A.19's deadlock; re-soak on top of it)
   - Acceptance: each terminal's average use of its widebody and narrowbody stands, at busy and peak,
     measured and recorded, none chronically full; seed 12345 at T8 before and after; the soak 10 of 10;
     Q's verdict in play. Some backing up stays: it's part of the game (Q).
+
+- [ ] **3A.19 — Neighbours that can't push** (added 2026-12-11, Q, from 3A.18's soak;
+  `investigations/3a18-soak.md`)
+  - Why: two departures at neighbouring gates, each one's push blocked by the other parked, both
+    `ready`: neither ever goes until something else changes, for 40–110 min. Each holds one of
+    metering's 10 places all that time, so the airport's other departures wait at their gates. On
+    main: 2 of 10 soak seeds (T1 g632238190 ↔ g632238191, two B77Ws), and `ready` departures blocked
+    by a departure up to 200 min a seed, the most on the seeds with the fewest takeoffs. 3A.18 adds
+    a T4 pair (g1010401581 ↔ g1010401583, B738/B739, 110 min on seed 4). The soak doesn't see it (jammed 0).
+  - Scope (Q: a separate task, both fixes):
+    - **A blocked push tries its other plans.** `startPushback` (`src/sim/ramp.ts`) re-picks the plan
+      only for an arrival-bound entrance; the plan is fixed at the gate (`adoptAtGate`, `choosePlan`).
+      When a parked aircraft is in its way, it takes another plan whose way is clear, if there is one.
+    - **No stands occupied together that can't both leave.** Wherever the ramp puts an aircraft at a gate
+      that will push (arrivals' gate assignment, departures added at a gate, the warm start), it doesn't
+      if that aircraft or a neighbour already there would then have no push clear of the other. Fewer
+      stands usable at once: measured and recorded.
+    - **A check in the soak** for departures that are each other's blocker, in the line and in
+      `simFaults` (the ramp's, by its cause alone).
+  - Depends on: none
+  - Acceptance: tests: the T1 pair (two B77Ws) and the T4 pair (B738/B739) both push; a parked
+    neighbour in the way, the other plan is taken. The soak 10 of 10 with no mutual blocks, takeoffs
+    against main's 926 (expected up, not down); 3A.18 then re-soaked on top.
 
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,

@@ -448,7 +448,10 @@ export function rampSpawns(sim: Sim): (DepartureFlight & { gate: GateId })[] {
     const free = sim.index.airport.gates.filter(
       (g) => g.terminal === terminal.id && gateOccupant(sim, g.id) === null && choosePlan(sim, g.id, type) !== null && parkedConflict(sim, parkedAt(sim, flight.callsign, g.id, type)) === null,
     );
-    const gate = pickGate(sim, free, terminal.airlines, flight.airline ?? null);
+    // Not where it or a neighbour that will push back couldn't both leave (3A.19): its own way out
+    // clear of what's parked next door, departures too, and each neighbour's kept (keepsWaysOut).
+    // Asked lazily (pickGate): they're the costly tests.
+    const gate = pickGate(sim, free, terminal.airlines, flight.airline ?? null, (g) => choosePlan(sim, g.id, type, true) !== null && keepsWaysOut(sim, g.id, type));
     if (gate === null) continue;
     state.count += 1;
     const intervalS = (3600 / stream.perHour) * nextInRange(sim.world.rng, 1 - DEPARTURE_JITTER, 1 + DEPARTURE_JITTER);
@@ -605,13 +608,14 @@ export function adoptAtGate(sim: Sim, callsign: string, gateId: GateId, role: 'd
   const tick = sim.world.tick;
   const [lo, hi] = PUSH_READY_S;
   const readyTick = role === 'departure' ? tick + Math.round(nextInRange(sim.world.rng, lo, hi) * TICK_HZ) : null;
-  const plan = role === 'departure' ? choosePlan(sim, gateId, ac.type) : null;
+  // The plan clear of departures next door too, if there is one (3A.19); else any it can use now.
+  const plan = role === 'departure' ? (choosePlan(sim, gateId, ac.type, true) ?? choosePlan(sim, gateId, ac.type)) : null;
   if (role === 'departure' && plan === null) throw new Error(`${callsign}: no pushback from ${gateId} now`);
   const plans = plan === null ? null : departurePlansFor(sim, gateId, ac.type);
   const swingInto = plans && !('unable' in plans) && plan !== null ? (plans[plan]?.swing ?? null) : null;
   const blocker = reserveParked(sim, parkedAt(sim, callsign, gateId, ac.type));
   if (blocker !== null) throw new Error(`${callsign}: parked at ${gateId}, in the way of ${blocker}`);
-  sim.world.ramp.aircraft.push({ callsign, phase: role === 'departure' ? 'at-gate' : 'parked', gate: gateId, since: tick, readyTick, rampHandoff: null, pushTo: null, plan, swingInto, pilotCruiseMps: null, turnaround: null });
+  sim.world.ramp.aircraft.push({ callsign, phase: role === 'departure' ? 'at-gate' : 'parked', gate: gateId, since: tick, readyTick, rampHandoff: null, pushTo: null, plan, swingInto, pushBlocker: null, pilotCruiseMps: null, turnaround: null });
 }
 
 /** Forgets an aircraft that's leaving the sim: its gate, the stand it claimed, and its gate hold are free, and it's no longer waiting for one. */
@@ -629,13 +633,14 @@ export function gateOccupant(sim: Sim, gateId: GateId): string | null {
 
 /**
  * The plan a `type` departing `gateId` would use now: the first (most preferred) whose stand to
- * swing into, if any, is free, and that no arrival at another gate blocks (wayOutBlocker). Its
- * index, or null: none now (or no plans at all).
+ * swing into, if any, is free, and that no arrival at another gate blocks (wayOutBlocker); with
+ * `departures`, that no departure at its gate next door blocks either (3A.19). Its index, or null:
+ * none now (or no plans at all).
  */
-function choosePlan(sim: Sim, gateId: GateId, type: AircraftTypeCode): number | null {
+function choosePlan(sim: Sim, gateId: GateId, type: AircraftTypeCode, departures = false): number | null {
   const plans = departurePlansFor(sim, gateId, type);
   if ('unable' in plans) return null;
-  const i = plans.findIndex((p, k) => (p.swing === null || gateOccupant(sim, p.swing) === null) && wayOutBlocker(sim, gateId, type, k) === null);
+  const i = plans.findIndex((p, k) => (p.swing === null || gateOccupant(sim, p.swing) === null) && wayOutBlocker(sim, gateId, type, k, departures) === null);
   return i < 0 ? null : i;
 }
 
@@ -644,11 +649,14 @@ function choosePlan(sim: Sim, gateId: GateId, type: AircraftTypeCode): number | 
  * blocks plan `k` of a `type` departing `gateId`, or null. 1.14 F3 (0.75, seeds 1 and 7): the
  * departure streams placed departures at gates whose only way out an arrival parked next door
  * already blocked, and they waited there until it left (one for 88 min). Departures next door
- * aren't counted: they're leaving (ramp-safety's T2 TD test pushes two side by side).
+ * aren't counted unless `departures`: they're leaving (ramp-safety's T2 TD test pushes two side by
+ * side). With it, one at its gate (boarding or ready) is (3A.19): one held there, by metering or by
+ * a departure it blocks in turn, kept another's only way out shut for up to 110 min in the soak.
  */
-function wayOutBlocker(sim: Sim, gateId: GateId, type: AircraftTypeCode, k: number): RampAircraft | null {
+function wayOutBlocker(sim: Sim, gateId: GateId, type: AircraftTypeCode, k: number, departures = false): RampAircraft | null {
   for (const r of sim.world.ramp.aircraft) {
-    if (r.gate === gateId || (r.phase !== 'called' && r.phase !== 'taxi-in' && r.phase !== 'parked')) continue;
+    const atGate = r.phase === 'called' || r.phase === 'taxi-in' || r.phase === 'parked' || (departures && (r.phase === 'at-gate' || r.phase === 'ready'));
+    if (r.gate === gateId || !atGate) continue;
     if (planBlockedByParked(sim, gateId, type, k, r.gate, aircraftOf(sim, r.callsign).type)) return r;
   }
   return null;
@@ -986,7 +994,7 @@ function callArrivals(sim: Sim): void {
     }
     const blocker = reserveParked(sim, parkedAt(sim, gateHoldId(ac.callsign), gate, ac.type));
     if (blocker !== null) throw new Error(`${ac.callsign}: gate ${gate} was free, but holding it is in the way of ${blocker}`);
-    ramp.aircraft.push({ callsign: ac.callsign, phase: 'called', gate, since: sim.world.tick, readyTick: null, rampHandoff: handoff.id, pushTo: null, plan: null, swingInto: null, pilotCruiseMps: null, turnaround: null });
+    ramp.aircraft.push({ callsign: ac.callsign, phase: 'called', gate, since: sim.world.tick, readyTick: null, rampHandoff: handoff.id, pushTo: null, plan: null, swingInto: null, pushBlocker: null, pilotCruiseMps: null, turnaround: null });
   }
   ramp.waiting = stillWaiting;
 }
@@ -1427,23 +1435,47 @@ function startPushback(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   if (r.plan === null) throw new Error(`${ac.callsign}: asking to push with no plan`);
   const plans = departurePlansFor(sim, r.gate, ac.type);
   if ('unable' in plans) throw new Error(`${ac.callsign}: asking to push from ${r.gate}: ${plans.unable}`);
+  // A plan it may take instead of its own: its swing stand free (or already its claim), its entrance not arrival-bound.
+  const takeable = (p: DeparturePlan) => !arrivalBound(sim, p.rampHandoff) && (p.swing === null || p.swing === r.swingInto || gateOccupant(sim, p.swing) === null);
   if (arrivalBound(sim, plans[r.plan]?.rampHandoff ?? null)) {
-    const other = plans.findIndex((p) => !arrivalBound(sim, p.rampHandoff) && (p.swing === null || p.swing === r.swingInto || gateOccupant(sim, p.swing) === null));
+    const other = plans.findIndex(takeable);
     if (other < 0) return;
     Object.assign(r, { plan: other, swingInto: plans[other]?.swing ?? null });
   }
   if (r.plan === null) throw new Error(`${ac.callsign}: no plan`);
-  const { plan, push, out } = departureTracks(sim, r.gate, ac.type, r.plan);
+  // Arrivals taxiing in, taken in no later than this one was ready, go first (the header's "Priority").
+  const yieldTo = sim.world.ramp.aircraft.filter((a) => a.phase === 'taxi-in' && a.since <= r.since).map((a) => a.callsign);
+  let blocker = admitPush(sim, r, ac, r.plan, yieldTo);
+  // Something parked in its way won't move soon: another plan whose way is clear, if it has one (3A.19).
+  if (blocker !== null && staysPut(sim, blocker)) {
+    const other = plans.findIndex((p, i) => i !== r.plan && takeable(p) && admitPush(sim, r, ac, i, yieldTo) === null);
+    if (other >= 0) {
+      Object.assign(r, { plan: other, swingInto: plans[other]?.swing ?? null });
+      blocker = null;
+    }
+  }
+  r.pushBlocker = blocker === null ? null : blocker.replace(/ gate$/, '');
+  if (blocker !== null) return;
+  const { plan, push } = departureTracks(sim, r.gate, ac.type, r.plan);
+  Object.assign(r, { phase: 'pushback', since: sim.world.tick, pushTo: plan.pushTo, rampHandoff: plan.rampHandoff });
+  Object.assign(ac, { track: copyTrack(push), s: push.lengthM, v: 0, status: 'pushing-back' });
+  emit(sim, { type: 'pushback', tick: sim.world.tick, callsign: ac.callsign, gate: r.gate });
+}
+
+/** Asks the reservations to start `r`'s push and taxi-out by plan `i` (admit): null if admitted (and reserved), else the blocker's id. */
+function admitPush(sim: Sim, r: RampAircraft, ac: Aircraft, i: number, yieldTo: readonly string[]): string | null {
+  const { plan, push, out } = departureTracks(sim, r.gate, ac.type, i);
   const legs: Leg[] = [
     { nodes: push.nodes, edges: push.edges, from: push.lengthM, to: plan.pushTo, seeAndAvoid: false, lookaheadM: PUSH_LOOKAHEAD_M },
     { nodes: out.nodes, edges: out.edges, from: plan.pushTo, to: out.lengthM, seeAndAvoid: true, lookaheadM: taxiLookahead(ac.cruiseMps) },
   ];
-  // Arrivals taxiing in, taken in no later than this one was ready, go first (the header's "Priority").
-  const yieldTo = sim.world.ramp.aircraft.filter((a) => a.phase === 'taxi-in' && a.since <= r.since).map((a) => a.callsign);
-  if (admit(sim, { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs, stays: false }, 0, yieldTo) !== null) return;
-  Object.assign(r, { phase: 'pushback', since: sim.world.tick, pushTo: plan.pushTo, rampHandoff: plan.rampHandoff });
-  Object.assign(ac, { track: copyTrack(push), s: push.lengthM, v: 0, status: 'pushing-back' });
-  emit(sim, { type: 'pushback', tick: sim.world.tick, callsign: ac.callsign, gate: r.gate });
+  return admit(sim, { id: ac.callsign, lengthM: ac.lengthM, wingspanM: ac.wingspanM, legs, stays: false }, 0, yieldTo);
+}
+
+/** Whether reservation `id` is something parked (an aircraft at its gate, or a gate held for one): done, and staying. */
+function staysPut(sim: Sim, id: string): boolean {
+  const m = sim.world.reservations.movements.find((x) => x.id === id);
+  return m !== undefined && m.done && m.stays;
 }
 
 /**

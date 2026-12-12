@@ -1,10 +1,19 @@
 # STATUS
 
-_Last updated: 2026-12-11 (3A.15–3A.17 done, Q's play checks pending; 3A.18 built, held for a look at the soak)_
+_Last updated: 2026-12-12 (3A.19 done: the ramp deadlock 3A.18's soak found; 3A.18 re-soaked on top, not yet committed)_
 
 ## Snapshot
 
-28 of 39 tasks done: 3A.1–3A.13, 3A.15–3A.17, 3B.1–3B.10, 3D.1 and 3D.4.
+29 of 40 tasks done: 3A.1–3A.13, 3A.15–3A.17, 3A.19, 3B.1–3B.10, 3D.1 and 3D.4.
+
+**3A.19:** neighbours that can't push. Two departures at neighbouring gates, each one's only push blocked
+by the other parked, held each other 40–110 min and metering's places with them (`investigations/3a18-soak.md`).
+- **The departure streams don't fill such a stand:** a new one's own way out must be clear of what's
+  parked next door, departures too, and every neighbour that will push keeps a way out (`keepsWaysOut`,
+  as arrivals and the warm start already had).
+- **A push blocked by something parked tries its other plans** (rare at KJFK: 5–8 gates a type have more than one).
+- **The soak catches it:** `RampAircraft.pushBlocker`, and a harness bound `'push deadlock'` (60 s, the ramp's: jammed).
+- **Soak takeoffs 926 → 964**; with 3A.18 on top, 976 (seeds 4 and 8: 68 → 93, 70 → 93).
 
 **3A.15:** declutter.
 - **A help screen:** `?` or the Help button; Esc closes it. The console's command help and the map's
@@ -107,6 +116,25 @@ Next: the look at 3A.18's soak, then Q orders.
     correctly. Q to try it in play.
   - typecheck exit 0; `npm test` 1234 of 1234 with 3A.15, 3A.16 and 3A.18; `npm run test:smoke` 3 of 3
     (the bot never calls a tug); the full soak 10 of 10, with 3A.18.
+- [x] 3A.19 — Neighbours that can't push — done 2026-12-12 (me, inline on main; not committed). No play
+  check: it's the ramp's own. Decisions in Deviations "3A.19". Verified:
+  - **The streams** (`rampSpawns`, `choosePlan`/`wayOutBlocker` with departures, `keepsWaysOut`):
+    `ramp.test.ts`, T1 g632238190/191 (B77W) and T4 g1010401581/583 (B738/B739). Red on main (spawned at
+    the other gate of each pair beside a departure held at its gate), green after; without one held, both gates are used.
+  - **Re-picking a blocked push** (`startPushback`, `admitPush`, `staysPut`): T8 g1011515877, an E175,
+    a B77W parked at g1011515879 after it: red (no pushback in 5 min), then green (plan 2, swinging into
+    g1011515876; g1011515878 freed).
+  - **The harness** (`'push deadlock'`, `pushDeadlockS` 60): two B77Ws at the T1 pair (placed by
+    addAircraft, which still allows it), both jammed; one alone, nothing. Red, then green.
+  - typecheck exit 0; `npm test` 1230 of 1230 (main 1226, +4); smoke 3 of 3, jammed 0.
+  - **Soak 10 of 10, jammed 0;** takeoffs 926 → 964 (seed 1 88→95, 2 93→106, 10 85→106; 4 89→85, 9 92→90).
+    The first run failed two by timeout (soak-04 2105 s against 1800 s; ramp-safety's T4 alley 145 s
+    against 120 s): a probe of mine was running alongside. Rerun alone: 744 s (the same line), 71 s.
+  - **Scan, seeds 1, 4 and 10** (`investigations/3a18-seeds-scan.mjs`): `ready` departures blocked by a
+    departure 200 / 39 / 91 min on main → 0 / 0 / 0; no mutual blocks. What's left of `ready` is
+    arrival-bound entrances (the bot's arrivals).
+  - **3A.18 on top, soak 10 of 10,** jammed 0: 976 takeoffs (3A.18 alone 894). Seed 2 still 81 (23 missed
+    windows, the most ATC delay): 3A.18's to look at.
 - [x] 3B.10 — Staging the 31L line — done 2026-12-11 (me, inline on main). Q's verdict in
   play **pending**. Decisions in Deviations "3B.10". Verified:
   - **The lines** (`KJFK.overrides.json`): KJFK validates, with the same 3 warnings as before.
@@ -1612,6 +1640,20 @@ Next: the look at 3A.18's soak, then Q orders.
 - **Crossings name the runway by the end in use.** Gridlocks list the aircraft in the cycle's order.
 - **The bottom-left box hides while a report is up** (mine): it covered the report's buttons.
 
+### 3A.19 — Neighbours that can't push (2026-12-12)
+
+- **Separate from 3A.18, both fixes** (Q): the deadlock was on main already (2 of 10 seeds).
+- **The streams refuse one-way blocks too** (mine): a new departure's own way out must be clear of a
+  departure next door, not only the other way round. A deadlock needs both ways; one way still cost in
+  the soak (CPA2060 behind ASA599, held at its gate by metering, 39 min). Same-type stand pairs this rules
+  out while a departure is at one: B77W 32, A320 62, B738 22 one way; B77W 5, A320 1, B738 1 both ways.
+- **Re-pick only when the blocker stays put** (parked, or a gate held): a moving one is waited for, as
+  before, so a few seconds' wait doesn't send a departure the long way.
+- **`addAircraft` still places anything** a gate can hold: tests and scripts may set up a deadlock (the
+  harness test does). Only the streams avoid them.
+- **The deadlock is the ramp's** (in `CONTROLLERS`, so jammed fails the soak), 60 s to ride out a blocker
+  that's a movement for a moment.
+
 ### 3A.17 — Cancel a tug (2026-12-11)
 
 - **The same call again calls it off,** while the tug is still coming: T, or `DAL4 tow`. No new command.
@@ -1736,6 +1778,19 @@ Next: the look at 3A.18's soak, then Q orders.
 
 - **3A.18 (gates for the traffic a terminal gets): built, not committed,** held for a look at its soak
   (Q, 2026-12-11): seeds 2, 4 and 8 took off fewer than at 3B.10, and seed 8 had go-arounds.
+  - **Handoff (uncommitted):** the change is branch `3A.18-on-main` (d973a19, on main). The soak
+    comparison, theories and next step are in `investigations/3a18-soak.md`. Its STATUS entry isn't written yet.
+  - **The look (2026-12-11): the lost takeoffs are a ramp deadlock, already on main.** Two departures at
+    neighbouring gates, each the other's push blocker, both `ready`, hold metering's places for up to 110
+    min. Main has it on 2 of 10 seeds (T1's g632238190 ↔ g632238191); 3A.18 adds a T4 pair and more
+    seeds. Seed 8's go-arounds: DAL9032 stuck on its exit behind VIR9519 with JAL112 lined up behind it
+    (whose VIR9519 is, not looked at). **Q: fix it first, as its own task, both ways: 3A.19.** 3A.18 waits
+    for it, then is re-soaked.
+- **3A.19: done (2026-12-12), not committed.** 3A.18 re-soaked on top: 10 of 10, 976 takeoffs. 3A.18 resumes:
+  - Rebase `3A.18-on-main` onto 3A.19 (it applied cleanly in a scratch worktree), write its STATUS entry.
+  - Seed 2 is still low on 3A.18 (81 against 106 on 3A.19 alone; 23 missed windows): look before merging.
+  - `willPushBack` counts arrivals on their way as future pushers by `departShare > 0` only; 3A.18's
+    `widebodyDepartShare` isn't looked at.
 - **Then Q orders the next task.** Eligible by PLAN:
   - from playtest B: 3B.11 (gentler missed windows);
   - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
