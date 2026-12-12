@@ -1,10 +1,24 @@
 # STATUS
 
-_Last updated: 2026-12-12 (3A.18 done: gates for the traffic a terminal gets, on 3A.19; seed 2's drop logged under 3B.11)_
+_Last updated: 2026-12-12 (3B.11, 3C.1 and 3D.3 done, a batch of three helpers; 3A.14 designed with Q)_
 
 ## Snapshot
 
-30 of 40 tasks done: 3A.1–3A.13, 3A.15–3A.19, 3B.1–3B.10, 3D.1 and 3D.4.
+33 of 40 tasks done: 3A.1–3A.13, 3A.15–3A.19, 3B.1–3B.11, 3C.1, 3D.1, 3D.3 and 3D.4.
+
+**The batch (2026-12-12): 3B.11, 3C.1 and 3D.3,** one helper each in a worktree; reviewed, finished and merged by me.
+- **3B.11, gentler missed windows:** a dev switch `?misses=strict|late|short` (strict by default until Q has
+  played all three). Seeds 1–3, takeoffs strict / late / short: 281 / 287 / 316; misses after tower took
+  the aircraft 16 / 7 / 10. Seed 2 (the 3A.18 loop): 81 / 85 / 102.
+- **3C.1, ATIS:** a seeded letter that advances every 40–70 min; check-ins carry it; `ATIS V ▸` first in the
+  status bar, a click opens the readout (weather for the configuration's runways, NOTAMs).
+- **3D.3, interpreter to 90%:** lines 21/22 now expect a refusal (Q); two paid runs, 33 and 31 of 33, with
+  no prompt change. Spend $0.0725.
+- **3A.14 designed** (Q): land 4R / depart 4L, picked on setup, a smoke run now (PLAN.md). Not built.
+- **Checks, all three merged:** typecheck exit 0; `npm test` 1261 of 1261; smoke 3 of 3 (takeoffs as
+  before); **soak 10 of 10**, jammed 0, collisions 0: takeoffs seed by seed as at 3A.18, 976 (strict is
+  the default; ATIS has its own generator). Ramp-safety's T4 alley timed out beside the seeds again
+  (163 s against 120 s; 60 s alone): Q, 2026-12-12: left as is, it may be reported now and then.
 
 **3A.18:** gates for the traffic a terminal gets (Q, seed 12345: T8's widebodies queued, its narrowbody stands empty).
 - **Arrivals go to terminals by size:** widebodies by the widebody stands a terminal can fill at once,
@@ -88,6 +102,59 @@ with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18
 Next: Q orders.
 
 ## Completed
+
+- [x] 3B.11 — Gentler missed windows — done 2026-12-12 (a helper in a worktree; finished, reviewed and
+  merged by me). Q's pick in play **pending** (`?misses=late` or `short`; strict stays the default until
+  then). Decisions in Deviations "3B.11". Verified:
+  - **The modes** (`tower.test.ts`, 7 tests): a tower-caused miss at the front in `late` goes inside the
+    grace, recorded, not a miss; past the grace re-timed; `short` re-times 5 min on, a whole minute; a
+    player's miss re-timed in every mode. The first was seen red; the others were checked by mutation
+    (the grace ignored, 600 s always, `missIsPlayers` forced true: each failed), the `strict` case of the
+    player's-miss test never red (today's behaviour). `?misses=` (`params.test.ts`, 3): red then green.
+    `RunOptions.missedWindows`: red then green. `session.test.ts`'s plumbing test not seen red.
+  - **Mine, finishing it:** in `late` the soak's rolled-outside check counted the late launches as sim
+    faults (seed 2: 4, the same 4 callsigns, 9–89 s past the close). `rolledOutsideWindow` (run.ts) lets a
+    recorded late launch inside the grace through; +1 test, red (not a function) then green. Seed 2 `late`
+    rerun: 0 outside, all else identical.
+  - **Measured** (soak settings, 180 min, full peak; the soak's bot):
+
+    | seed | takeoffs strict / late / short | missed (the bot's) | missed after tower took it | late launches |
+    |---|---|---|---|---|
+    | 1 | 102 / 101 / 108 | 10 (4) / 10 (7) / 6 (4) | 1 / 0 / 1 | 0 / 1 / 0 |
+    | 2 | 81 / 85 / 102 | 23 (11) / 18 (8) / 10 (5) | 10 / 7 / 6 | 0 / 4 / 0 |
+    | 3 | 98 / 101 / 106 | 10 (4) / 4 (0) / 7 (2) | 5 / 0 / 3 | 0 / 2 / 0 |
+
+    No failures, nothing rolled outside after the fix. **The acceptance's "mostly gone" is half met:** in
+    `late` misses after tower took the aircraft go 16 → 7, all 7 on seed 2 (past the grace or the player's).
+    `short` gives seed 2 its takeoffs back (102; 3A.19 alone 106).
+  - In its worktree, idle: typecheck exit 0, `npm test` 1252 of 1252 (the helper's 4 failures were
+    timeouts beside soak-length runs). Merged: see the batch's checks.
+- [x] 3C.1 — ATIS — done 2026-12-12 (a helper in a worktree; reviewed and merged by me). Q's look in play
+  **pending**. Decisions in Deviations "3C.1". Verified:
+  - **Sim** (`src/sim/atis.ts`, `atis.test.ts`): the letter advances every 40–70 min, deterministic per
+    seed, Z wraps to A, in the state hash: red (no module) then green. A check-in carries the current
+    letter, also after a change: red (`atis: null`) then green. C9 still overrides: green from the start
+    (a guard).
+  - **Web** (`src/web/game/atis.ts`, `atis.test.ts`): the readout names the configuration's runways (red
+    then green), the wind stays 290–340° for 31s over 40 seeds × 3 letters, deterministic. The status bar's
+    `atis` field: red then green. The log's "ATIS: information P is current": not seen red.
+  - **Updated tests:** `ramp.test.ts` (check-ins now carry the letter), `ramp-turnaround.test.ts` (ignores
+    `atis-changed` over two hours at a gate), `manual-test.test.ts` (the check-in cue has ", information X"),
+    `status-bar.test.ts`. **The doc twin** (`docs/phase1-manual-test.md`, mine): the two check-in cues show
+    information E; times unchanged.
+  - **In a browser** (the helper; KJFK, seed 12345): `ATIS V ▸` opens the readout (I looked at the
+    screenshot: information V, 14:00, wind 310° at 10, overcast 1,500, altimeter 29.76, "Landing 31L and 31R,
+    departing 31L and 31R", two NOTAMs); Esc closes it. Not checked: it doesn't refresh while open.
+- [x] 3D.3 — Interpreter accuracy to 90% — done 2026-12-12 (a helper in a worktree; reviewed and merged
+  by me). Decisions in Deviations "3D.3". Verified:
+  - **Lines 21/22 expect a refusal** (Q): `Line.refusal` (fixture.ts, script.md's expected kept and
+    pinned), `scoreRefusal` (exact only when no command came; +2 tests), a test that KC and KK aren't
+    KJFK's. Scored lines stay 33.
+  - **Paid runs** (`--variant terse`, the current prompt, unchanged), from the run logs: run 1 **33 of 33**
+    exact ($0.0364; lines 19, 23, 29 right; 21/22 refused, "no taxiway KC/KK at KJFK"); run 2 **31 of 33**
+    ($0.0361; 19 dropped `at KE` and added `hs 31R`; 29 echoed the readback's `via B J`). Total **$0.0725**.
+    Run 1's header said "31 scored" (a print bug fixed before run 2; its score line says 33/33).
+  - No prompt change: acceptance met without one. Run-to-run variance: 33 vs 31 on the same prompt.
 
 - [x] 3A.18 — Gates for the traffic a terminal gets — done 2026-12-12 (built 2026-12-11 on branch
   `3A.18-on-main`, held for its soak; cherry-picked onto 3A.19 and finished inline on main). Q's verdict in
@@ -1696,6 +1763,41 @@ Next: Q orders.
 - **Crossings name the runway by the end in use.** Gridlocks list the aircraft in the cycle's order.
 - **The bottom-left box hides while a report is up** (mine): it covered the report's buttons.
 
+### 3B.11 — Gentler missed windows (2026-12-12)
+
+- **Three modes behind `?misses=`** (Q): `strict` (default), `late`, `short`. URL-only, dev builds, like
+  `?interp=`; `soak-sweep --misses`; `RunOptions.missedWindows`.
+- **`late`'s grace: RELEASE_LATE_GRACE_S 180 s** (the helper's, [Builder]): about a spacing interval and
+  a line-up. Only tower's own aircraft, and only a miss not the player's (`missIsPlayers`); one still
+  taxiing with ground is re-timed at the close as before. A launch in the grace is `rules.lateLaunches` /
+  'release-late', recorded at line-up from tower's roll estimate (the real rolls were within 5 s): not a
+  miss, no report row yet.
+- **`short`: RELEASE_RETIME_SHORT_S 300 s.** The traffic manager's own new times unchanged in every mode.
+- **The soak lets a late launch inside the grace roll after the close** (mine, `rolledOutsideWindow`);
+  past the grace it's still a fault.
+- **Seed 2's loop** (from 3A.18): `short` breaks it (102), `late` barely (85): its misses there are
+  mostly past the grace or the player's.
+
+### 3C.1 — ATIS (2026-12-12)
+
+- **The letter is sim state** (`world.atis`, its own `ATIS_SEED_MIX`, so no other draw moves): a seeded
+  first letter, then one on every 40–70 min ([Builder]: real ATIS is hourly plus specials). 3C.2 reads it.
+- **A check-in carries `advisories.atis` if C9 set one, else the current letter.**
+- **The readout is the web's, from the session seed and the letter** ([Builder]): wind from 20° left to
+  30° right of the first arrival runway (31s: 290–340°; a 4s configuration gets its own), 4–16 kt, gusts
+  30% of the time; visibility mostly 10; one of six skies; 6–26 °C; altimeter 29.70–30.30; NOTAMs that
+  close nothing. The time shown is the letter's.
+- **One overlay pattern copied** (`buildAtis`, the help card's classes), not a framework. Esc or `?`
+  closes the ATIS first.
+
+### 3D.3 — Interpreter accuracy to 90% (2026-12-12)
+
+- **A refusal is a scored outcome** (Q): lines 21/22's taxiways don't exist at KJFK, so "not
+  understood" is right; any command there is wrong on every field.
+- **No prompt change** (the helper): the current prompt met the bar. The two run-2 misses suggest
+  general rules for later, not made: a correction's route replaces the readback's; never add a
+  hold-short not said.
+
 ### 3A.18 — Gates for the traffic a terminal gets (2026-12-12)
 
 - **By size, not by terminal** (Q): each terminal's widebody arrivals by the widebody stands it can fill at
@@ -1713,8 +1815,8 @@ Next: Q orders.
 - **Stand use is measured in the soak's harness** (mine): the game has no bot to play the traffic. The soak
   tows every arrival, the game departs 80%; times at the gate are the same draw.
 - **Seed 2's drop is 3B.11's** (Q): logged there, re-checked after it.
-- **Ramp-safety's T4 alley times out beside the soak's seeds** (60 s alone, 120 s limit; twice now): not
-  changed. Q's call: raise its timeout or leave it.
+- **Ramp-safety's T4 alley times out beside the soak's seeds** (60 s alone, 120 s limit; three times by
+  2026-12-12): left as is (Q): it may be reported now and then.
 
 ### 3A.19 — Neighbours that can't push (2026-12-12)
 
@@ -1853,16 +1955,22 @@ Next: Q orders.
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - from playtest B: 3B.11 (gentler missed windows), now with soak seed 2 on 3A.18 to re-check (106 → 81,
-    a missed-window loop at 31L's front; PLAN.md 3B.11, `investigations/3a18-soak.md`);
-  - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
+  - 3A.14 (4L/4R: designed with Q 2026-12-12, PLAN.md; land 4R / depart 4L, setup choice, smoke now);
+  - 3C.2 (pilots make mistakes: needs 3C.1, done); 3D.2 (pipeline latency).
+- **Open from the batch, for Q:**
+  - 3B.11: play `?misses=late` and `?misses=short` and pick the default (strict until then). `late` halves
+    the misses after tower took the aircraft (16 → 7); `short` gives seed 2 its takeoffs back.
+  - 3C.1: a look at the ATIS readout in play.
+  - 3D.3: the two optional prompt rules (Deviations "3D.3"), if a margin is wanted.
 - **Open from 3A.18, for Q:**
-  - ramp-safety's T4 alley times out inside the soak suite (contention; 60 s alone, 120 s limit): raise it?
+  - ramp-safety's T4 alley times out inside the soak suite now and then (contention; 60 s alone, 120 s
+    limit): Q, 2026-12-12, left as is; a report of it there alone isn't a regression.
   - T7 at peak is the tightest terminal for widebodies (10 arrival-minutes in 3 seeds): watch in play?
   - Not looked at: why the bot didn't park AFR1589 / DLH615 on seed 2 (re-timed 20–26 min out).
 - **Carry:**
   - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways),
     3B.10 (stage on JA/JB with release times); 3A.15 (help, the filtered log, OUT, the notice); 3A.16 (an
-    opened report); 3A.17 (T, T on a tug that's coming); 3A.18 (seed 12345 at busy: T8's widebodies find gates).
+    opened report); 3A.17 (T, T on a tug that's coming); 3A.18 (seed 12345 at busy: T8's widebodies find gates); 3B.11
+    (`?misses=`); 3C.1 (the ATIS readout).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

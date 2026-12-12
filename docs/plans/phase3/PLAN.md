@@ -383,9 +383,17 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting
     4L and 4R in the mix". Which configurations, and how a session picks one, is to be designed
     with Q first.
+  - Design (Q, 2026-12-12):
+    - **One configuration: land 4R, depart 4L** (the segregated 4s flow). Its data: 4R's arrival
+      exits and exit order, 4L's departure line(s), hold shorts, tower positions, and peak traffic
+      (marked [Unverified] until sourced).
+    - **Picked on the setup screen** (`withConfiguration`); the default stays 31s.
+    - **A smoke run per configuration now; the full soak later.** The bot is written for 31L/31R
+      (`HEADWAY_S`, `MAX_31R_UNACCEPTED`): it learns the 4s enough for the smoke run.
+    - Built after the 3B.11 / 3C.1 / 3D.3 batch.
   - Depends on: 3A.3
-  - Acceptance: the airport validates; a session test in each new configuration; the soak covers
-    it, 10 of 10. Q's verdict in play.
+  - Acceptance: the airport validates; a session test in each new configuration; a smoke run in
+    the 4s (the soak's 10 of 10 there later, Q). Q's verdict in play.
 
 ### Phase 3B: Delays
 
