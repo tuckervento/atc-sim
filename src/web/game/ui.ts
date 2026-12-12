@@ -6,6 +6,7 @@
 // main.ts wires it to the session.
 
 import type { ParseError } from '../../sim/terse.ts';
+import type { AtisReadout } from './atis.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
 import type { PanelCard } from './card.ts';
 import type { LogLine } from './event-log.ts';
@@ -334,8 +335,11 @@ export interface StatusBarView {
   set(bar: StatusBar, paused: boolean): void;
 }
 
-export function buildStatusBar(): StatusBarView {
+export function buildStatusBar(onAtis: () => void): StatusBarView {
   const element = el('header', 'status');
+  const atis = el('button', 'atis');
+  atis.title = 'The current ATIS: click for the readout';
+  atis.addEventListener('click', () => onAtis());
   const clock = el('span', 'clock');
   const elapsed = el('span', 'elapsed');
   elapsed.title = 'Time elapsed';
@@ -345,10 +349,11 @@ export function buildStatusBar(): StatusBarView {
   const out = el('span', 'out');
   out.title = 'Departures out of their gates, against the most ramp lets be out; orange while it holds departures at their gates';
   const counts = el('span', 'counts');
-  element.append(clock, elapsed, config, notice, tower, out, counts);
+  element.append(atis, clock, elapsed, config, notice, tower, out, counts);
   return {
     element,
     set(bar, paused) {
+      atis.textContent = bar.atis;
       clock.textContent = paused ? `${bar.clock} · PAUSED` : bar.clock;
       clock.classList.toggle('paused', paused);
       elapsed.textContent = bar.elapsed;
@@ -437,6 +442,43 @@ export function buildHelp(content: HelpContent, onClose: () => void): HelpView {
     toggle() {
       element.hidden = !element.hidden;
     },
+    isOpen: () => !element.hidden,
+  };
+}
+
+/** The ATIS readout (3C.1): an overlay built like the help screen, opened by the status bar's letter, closed by Esc, its button or a click outside it. */
+export interface AtisView {
+  element: HTMLElement;
+  /** Fills it from the current readout and shows it. */
+  open(readout: AtisReadout): void;
+  close(): void;
+  isOpen(): boolean;
+}
+
+export function buildAtis(): AtisView {
+  const element = el('div', 'help-screen atis-screen');
+  element.hidden = true;
+  element.setAttribute('role', 'dialog');
+  element.setAttribute('aria-label', 'ATIS');
+  const card = el('div', 'help-card');
+  const close = (): void => {
+    element.hidden = true;
+  };
+  const closeButton = el('button', 'help-close', 'Close (Esc)');
+  closeButton.addEventListener('click', close);
+  element.addEventListener('click', (ev) => {
+    if (ev.target === element) close();
+  });
+  element.append(card);
+  return {
+    element,
+    open(readout) {
+      const list = el('dl', 'atis-lines');
+      for (const { label, value } of readout.lines) list.append(el('dt', '', label), el('dd', '', value));
+      card.replaceChildren(closeButton, el('h1', '', readout.heading), list, el('p', 'atis-closing', readout.closing));
+      element.hidden = false;
+    },
+    close,
     isOpen: () => !element.hidden,
   };
 }

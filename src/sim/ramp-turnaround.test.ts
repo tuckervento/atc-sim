@@ -269,7 +269,8 @@ describe('turned off', () => {
     const { sim } = parkedAtB1(false);
     expect(sim.world.ramp.aircraft.map((r) => r.turnaround)).toEqual([null]);
     step(sim, 2 * 60 * 60 * 10);
-    expect(drainEvents(sim)).toEqual([]);
+    // The ATIS changes meanwhile (3C.1), which has nothing to do with the gate.
+    expect(drainEvents(sim).filter((e) => e.type !== 'atis-changed')).toEqual([]);
     expect(listAircraft(sim).map((a) => [a.callsign, a.status])).toEqual([['BAW1', 'parked']]);
   });
 });

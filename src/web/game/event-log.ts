@@ -145,6 +145,8 @@ function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContex
     }
     case 'ground-stop-lifted':
       return { kind: 'info', text: `TMU: ground stop ${event.destination} lifted` };
+    case 'atis-changed':
+      return { kind: 'info', text: `ATIS: information ${event.letter} is current` };
     case 'release-changed':
       if (!context.clock) throw new Error('the log has no clock to say a new release time');
       return { kind: 'info', text: `TMU: ${event.callsign} new release ${context.clock(event.newReleaseTick)}` };

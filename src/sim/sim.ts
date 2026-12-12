@@ -39,6 +39,7 @@ import type { EdgeId, GateId, NodeId, Point, RunwayEndDesignator, TerminalId } f
 import { AIRCRAFT_TYPES, isAircraftType } from './aircraft-types.ts';
 import type { Taxi } from './commands.ts';
 import { bodyAxisOf } from './footprint.ts';
+import { atisAdvance, initialAtis } from './atis.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, recallable, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
@@ -104,6 +105,7 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     reservations: initialReservations(),
     tows: [],
     trafficManager: initialTrafficManager(options.trafficManager ?? null, options.seed),
+    atis: initialAtis(options.seed),
   };
   const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false };
   if (options.warmStart) warmStart(sim, options.warmStart);
@@ -332,6 +334,7 @@ function advance(sim: Sim): void {
     addAircraft(sim, { callsign, type, airline: airline ?? null, terminal: terminal ?? null, at: { kind: 'final', runwayEnd, distanceM: FINAL_SPAWN_M } });
   }
   trafficManagerDecide(sim);
+  atisAdvance(sim);
   if (sim.autoHandoffs) autoHandoff(sim);
   towerDecide(sim);
   updateReservations(sim);

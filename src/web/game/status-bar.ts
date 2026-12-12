@@ -1,7 +1,7 @@
 // The status bar's text (Phase 3 PLAN 3A.6; PRD §5): the clock (the session's time of day, 3B.1,
 // and the time elapsed, as the log writes it), the runway configuration in use,
-// tower's pending crossing requests, the traffic manager's notices (3B.5), and the live counts. ATIS
-// (3C.1) joins it later. Pure: no DOM.
+// tower's pending crossing requests, the traffic manager's notices (3B.5), the live counts, and
+// the ATIS letter (3C.1; its readout is atis.ts). Pure: no DOM.
 
 import { configurationIdOf } from '../../airport/graph.ts';
 import { crossingRequests, gateMetering, listAircraft, TICK_HZ } from '../../sim/sim.ts';
@@ -11,6 +11,8 @@ import type { Session } from './session.ts';
 import { timeOfDay } from './time-of-day.ts';
 
 export interface StatusBar {
+  /** The current ATIS letter, which opens its readout: "ATIS O ▸". */
+  atis: string;
   /** The session's time of day (time-of-day.ts): "14:12". */
   clock: string;
   /** The time since the sim's start, as the log writes it: "12:34". */
@@ -35,6 +37,7 @@ const NAMED_HELD = 3;
 
 export function statusBar(session: Session): StatusBar {
   return {
+    atis: `ATIS ${session.sim.world.atis.letter} ▸`,
     clock: timeOfDay(session.startOfDayMin, session.sim.world.tick),
     elapsed: formatSimTime(session.sim.world.tick / TICK_HZ),
     config: configText(session),

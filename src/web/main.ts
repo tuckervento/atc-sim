@@ -26,9 +26,10 @@ import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
 import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
 import { createSilentRadio } from './game/silent-radio.ts';
+import { atisReadout } from './game/atis.ts';
 import { statusBar } from './game/status-bar.ts';
 import { stripsOf } from './game/strips.ts';
-import { buildHelp, buildRadioLog, buildSidePanel, buildStatusBar, type HelpContent, type SidePanel, type StatusBarView } from './game/ui.ts';
+import { buildAtis, buildHelp, buildRadioLog, buildSidePanel, buildStatusBar, type HelpContent, type SidePanel, type StatusBarView } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
 import { AIRPORT_IDS, loadMapAirport, parseAirportParam } from './map/airports.ts';
 import { mountMap, type MapHandle } from './map/map-view.ts';
@@ -145,10 +146,11 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     onToggleRadioLog: () => toggleRadioLog(),
     onToggleHelp: () => help.toggle(),
   });
-  const status: StatusBarView = buildStatusBar();
+  const status: StatusBarView = buildStatusBar(() => atis.open(atisReadout(session)));
   const radioLog = buildRadioLog();
   const help = buildHelp(helpContent(airport), () => help.toggle());
-  root.replaceChildren(status.element, mapBox, mapCorner(airport, () => map.fit()), panel.element, radioLog.element, help.element);
+  const atis = buildAtis();
+  root.replaceChildren(status.element, mapBox, mapCorner(airport, () => map.fit()), panel.element, radioLog.element, help.element, atis.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
     onPick: (callsign, clicked) => pick(callsign, clicked),
     // While a route is drawn, only an aircraft on ground's frequency, by its body, takes a click:
@@ -326,10 +328,11 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
   window.addEventListener('keydown', (ev) => {
     const target = ev.target;
     const inTextField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-    const key = hotkeyFor({ key: ev.key, inTextField, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey, repeat: ev.repeat, drawing: draft !== null, helpOpen: help.isOpen() });
+    const key = hotkeyFor({ key: ev.key, inTextField, ctrl: ev.ctrlKey, meta: ev.metaKey, alt: ev.altKey, repeat: ev.repeat, drawing: draft !== null, helpOpen: help.isOpen() || atis.isOpen() });
     if (key === null) return;
     ev.preventDefault();
-    if (key === 'toggle-help') help.toggle();
+    // Esc (or ?) closes the ATIS readout, if it's up, before it does anything else.
+    if (key === 'toggle-help') atis.isOpen() ? atis.close() : help.toggle();
     else if (key === 'toggle-pause') togglePause();
     else if (key === 'deselect') select(clear(selection));
     else if (key === 'focus-console') panel.focusInput();

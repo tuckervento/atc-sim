@@ -409,6 +409,8 @@ export function eventLine(event: SimEvent, ctx: LineContext): RadioLine | null {
     case 'ground-stop-issued':
     case 'ground-stop-lifted':
     case 'release-changed':
+    // The ATIS changing (3C.1): the event log says it, and the status bar shows the letter.
+    case 'atis-changed':
       return null;
     default:
       return event satisfies never;

@@ -1742,7 +1742,8 @@ function checkIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   finishMovement(sim, ac.callsign);
   Object.assign(ac, { controller: 'ground', status: 'idle', cruiseMps: r.pilotCruiseMps ?? ac.cruiseMps, blockedBy: null });
   sim.world.ramp.aircraft = sim.world.ramp.aircraft.filter((x) => x !== r);
-  const atis = ac.advisories.atis?.letter ?? null;
+  // What the player told it (C9) over the current letter (atis.ts).
+  const atis = ac.advisories.atis?.letter ?? sim.world.atis.letter;
   const releases = sim.ramp.releases;
   if (releases !== null && ac.role === 'departure') {
     const tick = drawRelease(sim.world.ramp.releaseRng, releases.share, sim.world.tick, expectedTaxiOutS(sim, handoff.node), releases.lateS);

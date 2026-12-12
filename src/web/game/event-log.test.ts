@@ -58,6 +58,19 @@ describe('logEvents: ramp metering (3B.4)', () => {
   });
 });
 
+describe('logEvents: the ATIS (3C.1)', () => {
+  it('says the new letter when it changes, as an info line, and a check-in carries the letter', () => {
+    const events: SimEvent[] = [
+      { tick: 10, type: 'atis-changed', callsign: null, letter: 'P', previous: 'O' },
+      { tick: 20, type: 'check-in', callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: 'P', release: null },
+    ];
+    expect(logEvents(initialLog(), events, CONTEXT).lines.map((l) => [l.kind, l.callsign, l.text])).toEqual([
+      ['info', null, 'ATIS: information P is current'],
+      ['pilot', 'DAL4', 'DAL4 taxiing on KF, information P'],
+    ]);
+  });
+});
+
 describe('logEvents: the traffic manager (3B.5)', () => {
   it('says a ground stop with those out that it holds, its lifting, and a new release time', () => {
     const context: LogContext = { ...CONTEXT, clock: (tick) => (tick === 7200 ? '14:12' : '?') };

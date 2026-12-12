@@ -80,6 +80,20 @@ export interface World {
   tows: Tow[];
   /** The traffic manager (traffic-manager.ts, 3B.5). null: none. */
   trafficManager: TrafficManagerState | null;
+  /** The current ATIS information letter (atis.ts, 3C.1). */
+  atis: AtisState;
+}
+
+/** The ATIS letter and when it changed, so a pilot reading back an old one can be told from the current (3C.2). */
+export interface AtisState {
+  /** "A"–"Z". */
+  letter: string;
+  /** The tick it became current: 0 for the first. */
+  sinceTick: number;
+  /** When it next changes. */
+  nextTick: number;
+  /** Its own generator, so its draws move nothing else. */
+  rng: Rng;
 }
 
 /** The traffic manager's state (traffic-manager.ts, 3B.5). */
@@ -787,6 +801,8 @@ export type SimEvent =
   /** The traffic manager (traffic-manager.ts, 3B.5) stopped departures for `destination` until `untilTick`: `affected` are those out already. */
   | { tick: number; type: 'ground-stop-issued'; callsign: null; destination: string; untilTick: number; affected: string[] }
   | { tick: number; type: 'ground-stop-lifted'; callsign: null; destination: string }
+  /** The ATIS information letter changed (atis.ts, 3C.1): `letter` is current now, `previous` was. Not on the radio. */
+  | { tick: number; type: 'atis-changed'; callsign: null; letter: string; previous: string }
   /** The traffic manager gave it a new, later release time; `releaseTick`: the one it had, if any. */
   | (AircraftEvent & { type: 'release-changed'; releaseTick: number | null; newReleaseTick: number })
   /** Ramp metering (metering.ts, 3B.4) started holding departures at their gates (with why), changed why, or stopped. */

@@ -51,6 +51,20 @@
         border-bottom: 1px solid var(--edge);
         font: 13px ui-monospace, Menlo, monospace;
       }
+      /* The ATIS letter (3C.1): a button that opens the readout. */
+      .status .atis {
+        font: inherit;
+        font-weight: bold;
+        color: #5ccfe6;
+        background: none;
+        border: 1px solid var(--edge);
+        border-radius: 3px;
+        padding: 1px 8px;
+        cursor: pointer;
+      }
+      .status .atis:hover {
+        background: #1a2433;
+      }
       .status .clock {
         font-weight: bold;
         font-size: 15px;
@@ -530,6 +544,22 @@
         border-radius: 4px;
         padding: 3px 10px;
         cursor: pointer;
+      }
+      /* The ATIS readout (3C.1) reuses the help card: a label and its value on each line. */
+      .atis-lines {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 6px 16px;
+        margin: 12px 0;
+      }
+      .atis-lines dt {
+        opacity: 0.6;
+      }
+      .atis-lines dd {
+        margin: 0;
+      }
+      .atis-closing {
+        opacity: 0.8;
       }
       .help-groups {
         display: grid;
