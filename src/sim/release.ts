@@ -2,6 +2,7 @@
 // Departure Clearance Time: they must take off within RELEASE_WINDOW_S of it. The pilot knows it
 // and says it at check-in. Tower enforces it (3B.2, tower.ts): it launches one only inside its
 // window, and gives one that misses it a new, later time. Ground stops and new times, 3B.5.
+// What a miss costs is a dev switch (MissedWindows, 3B.11): strict (the default), late, or short.
 //
 // Which ones, and when (RampOptions.releases; off by default, so sim tests and the soak have none):
 // at check-in (ramp.ts), from its own generator (seeded from the session's, as the turnarounds'),
@@ -31,15 +32,41 @@ export const RELEASE_WINDOW_S = 300;
  */
 export const RELEASE_RETIME_S = 600;
 
+/**
+ * What a missed window costs (3B.11; Q at playtest B: "kind of brutal"), a dev switch (`?misses=`),
+ * strict by default until Q has played all three:
+ * - `strict`: a missed window gets a new time at least RELEASE_RETIME_S on (3B.2).
+ * - `late`: a miss tower causes (its own aircraft, not committed, and not the player's: delay.ts)
+ *   isn't re-timed at the close: tower may still launch it up to RELEASE_LATE_GRACE_S past it
+ *   (tower.ts), and a launch in that grace isn't a miss: it's recorded (`rules.lateLaunches`,
+ *   'release-late'). Past the grace, and for a player's miss, as strict.
+ * - `short`: every miss gets a new time RELEASE_RETIME_SHORT_S on, no grace.
+ * The traffic manager's new times (traffic-manager.ts) are the same in all three.
+ */
+export type MissedWindows = 'strict' | 'late' | 'short';
+export const MISSED_WINDOWS: readonly MissedWindows[] = ['strict', 'late', 'short'];
+
+/**
+ * How long after its window closes tower may still launch a departure it caused to be late, in
+ * `late` mode, seconds (3B.11) [Builder]. Mine: the window is already +/-5 min, so this is a
+ * courtesy, not a second window: 180 s is about a spacing interval plus a line-up, enough that a
+ * departure held a beat behind an arrival or a departure ahead still goes, and short enough that
+ * a plane tower can't launch within it is really late. Q tunes it.
+ */
+export const RELEASE_LATE_GRACE_S = 180;
+
+/** How long after a missed window its new time is, at least, in `short` mode, seconds (3B.11) [Builder]: Q's "5 min", a whole minute on. */
+export const RELEASE_RETIME_SHORT_S = 300;
+
 /** A release's window: it may take off from `opensTick` to `closesTick` (PRD §4.4: ±5 minutes). */
 export function releaseWindow(release: { tick: number }): { opensTick: number; closesTick: number } {
   return { opensTick: release.tick - RELEASE_WINDOW_S * TICK_HZ, closesTick: release.tick + RELEASE_WINDOW_S * TICK_HZ };
 }
 
-/** The new release for a window missed at `tick`: the first whole minute at least RELEASE_RETIME_S on. */
-export function retimedReleaseTick(tick: number): number {
+/** The new release for a window missed at `tick`: the first whole minute at least `afterS` (RELEASE_RETIME_S) on. */
+export function retimedReleaseTick(tick: number, afterS = RELEASE_RETIME_S): number {
   const minute = 60 * TICK_HZ;
-  return Math.ceil((tick + RELEASE_RETIME_S * TICK_HZ) / minute) * minute;
+  return Math.ceil((tick + afterS * TICK_HZ) / minute) * minute;
 }
 
 /** Which departures get release times, and how late (RampOptions.releases). */
@@ -112,7 +139,7 @@ export function retimeRelease(sim: Sim, ac: Aircraft): void {
   if (ac.release === null) throw new Error(`${ac.callsign}: retiming a release it doesn't have`);
   const tick = sim.world.tick;
   const yours = missIsPlayers(sim, ac);
-  const missed = { tick, callsign: ac.callsign, releaseTick: ac.release.tick, newReleaseTick: retimedReleaseTick(tick), yours };
+  const missed = { tick, callsign: ac.callsign, releaseTick: ac.release.tick, newReleaseTick: retimedReleaseTick(tick, sim.missedWindows === 'short' ? RELEASE_RETIME_SHORT_S : RELEASE_RETIME_S), yours };
   ac.release = { tick: missed.newReleaseTick };
   noteMiss(sim, ac, missed.newReleaseTick, yours);
   sim.world.rules.missedReleases.push(missed);

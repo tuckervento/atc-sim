@@ -16,7 +16,7 @@ import { withCallsign } from './game/console.ts';
 import { scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseInterpParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
+import { parseInterpParam, parseMissesParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
@@ -24,6 +24,7 @@ import { mapClick } from './game/map-click.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
+import type { MissedWindows } from '../sim/release.ts';
 import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
 import { createSilentRadio } from './game/silent-radio.ts';
 import { atisReadout } from './game/atis.ts';
@@ -76,7 +77,15 @@ async function start(): Promise<void> {
   // Every reader of the airport's configuration (session, map, tower, voice) follows the choice.
   if (setup.config !== undefined) airport = withConfiguration(airport, setup.config);
   let voice: VoiceStart | null = null;
+  let misses: MissedWindows = 'strict';
   if (import.meta.env.DEV) {
+    // Dev only (3B.11): what a missed release window costs; strict unless ?misses=late or short.
+    const missesParam = parseMissesParam(window.location.search);
+    if (!missesParam.ok) {
+      showError(missesParam.message, []);
+      return;
+    }
+    misses = missesParam.misses;
     // Dev only (2.10): which interpreter reads spoken transmissions; terse unless ?interp=json.
     const interp = parseInterpParam(window.location.search);
     if (!interp.ok) {
@@ -92,7 +101,7 @@ async function start(): Promise<void> {
     voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, interp.interp, radioFx.radioFx);
   }
   try {
-    play(airport, setup, voice);
+    play(airport, setup, voice, misses);
   } catch (e) {
     // A session that can't start says why, instead of leaving the page blank (3A.4).
     showError(`${airport.id} could not start: ${e instanceof Error ? e.message : String(e)}`, []);
@@ -100,7 +109,7 @@ async function start(): Promise<void> {
   }
 }
 
-function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
+function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows): void {
   const seed = setup.seed;
   /** Voice, when on: its radio, and what only voice has (the mic, the session log, its problems). */
   const radio = voice?.on ? voice.voice : null;
@@ -113,6 +122,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null): void {
     errors: setup.errors,
     groundStops: setup.groundStops,
     autoHandoffs: setup.autoHandoffs,
+    missedWindows: misses,
     startAtFirstCall: true,
     counters: scoreCounters(),
     radio: air.speaker,

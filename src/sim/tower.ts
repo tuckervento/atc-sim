@@ -48,6 +48,14 @@
 // - Arrivals on an intersecting runway it depends on keep the older, conservative rule: the
 //   departure lifts off DEPARTURE_MARGIN_S before their decision point (3-10-4's
 //   intersecting-runway rules aren't modelled).
+// - Release windows (3B.2; release.ts): a departure with a release time lines up only if its roll
+//   by this estimate falls inside its window; one that would roll after the close, or whose window
+//   closes while it waits (checkReleases, every tick), gets a new time (retimeRelease). What that
+//   costs is a dev switch (SimOptions.missedWindows, 3B.11): `strict` as described; `late`: a miss
+//   tower causes (its aircraft, not the player's, by delay.ts) is not re-timed until
+//   RELEASE_LATE_GRACE_S past the close, and a line-up in that grace is recorded
+//   (`rules.lateLaunches`, 'release-late'), not a miss; `short`: the new time is
+//   RELEASE_RETIME_SHORT_S on (release.ts).
 // - Interleave: while departures wait, an arrival stream holds its next arrival until a
 //   departure has rolled behind the last one (with none still on final), so there's at least one
 //   takeoff between landings, and often two.
@@ -120,7 +128,8 @@ import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOutEnding } from './exit-guards.ts';
 import { ACCEL_MPS2, DECEL_MPS2, KNOT_MPS, LOOKAHEAD_M, safeSpeed, STOP_SNAP_M, TICK_HZ, TICK_S, turnSpeedMps } from './movement.ts';
-import { releaseWindow, retimeRelease } from './release.ts';
+import { missIsPlayers } from './delay.ts';
+import { RELEASE_LATE_GRACE_S, releaseWindow, retimeRelease } from './release.ts';
 import { groundStopOf } from './traffic-manager.ts';
 import { bodySpans } from './occupancy.ts';
 import { nextFloat, nextInRange } from './rng.ts';
@@ -431,8 +440,20 @@ function checkReleases(sim: Sim): void {
     if (ac.release === null || ac.airborne || COMMITTED.has(ac.status)) continue;
     // Under a ground stop, its window closing isn't a miss (3B.5): it gets a new time when that lifts.
     if (groundStopOf(sim, ac)) continue;
-    if (sim.world.tick > releaseWindow(ac.release).closesTick) retimeRelease(sim, ac);
+    if (sim.world.tick > releaseWindow(ac.release).closesTick && !mayLaunchLate(sim, ac, sim.world.tick)) retimeRelease(sim, ac);
   }
+}
+
+/**
+ * `late` mode (release.ts, 3B.11): whether `ac`, past its window's close, may still be launched
+ * with its roll at `atTick`: tower's own aircraft (not the player's: a ground aircraft's miss is
+ * re-timed as ever), the miss isn't the player's (delay.ts), and `atTick` is within
+ * RELEASE_LATE_GRACE_S of the close. Always false in `strict` and `short`.
+ */
+function mayLaunchLate(sim: Sim, ac: Aircraft, atTick: number): boolean {
+  if (sim.missedWindows !== 'late' || ac.release === null || ac.controller !== 'tower') return false;
+  if (atTick > releaseWindow(ac.release).closesTick + RELEASE_LATE_GRACE_S * TICK_HZ) return false;
+  return !missIsPlayers(sim, ac);
 }
 
 /** Approvals: entered, used up (body off every runway), or cancelled unused after the timeout. */
@@ -680,8 +701,9 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
       d.hold = { kind: 'release', opensTick: window.opensTick };
       return;
     }
-    // It would roll after the window closes: that's a miss now, and it waits for the new time.
-    if (rollStart > window.closesTick) {
+    // It would roll after the window closes: that's a miss now, and it waits for the new time
+    // (unless `late` lets tower launch it a little late: mayLaunchLate).
+    if (rollStart > window.closesTick && !mayLaunchLate(sim, ac, rollStart)) {
       retimeRelease(sim, ac);
       d.hold = { kind: 'release', opensTick: releaseWindow(ac.release).opensTick };
       return;
@@ -695,6 +717,12 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   }
 
   d.hold = null;
+  // Lined up past the close, inside the grace (`late`): not a miss, recorded for a report to come.
+  if (ac.release !== null && rollStart > releaseWindow(ac.release).closesTick) {
+    const late = { tick: sim.world.tick, callsign: ac.callsign, releaseTick: ac.release.tick, pastCloseS: (rollStart - releaseWindow(ac.release).closesTick) / TICK_HZ };
+    sim.world.rules.lateLaunches.push(late);
+    emit(sim, { type: 'release-late', ...late });
+  }
   Object.assign(ac, { track, s, clearance: null, crossings: [], holdPosition: false, refusedTaxi: null, motion: 'controller', status: 'lining-up', blockedBy: null });
   d.lineupAt = lineupAt;
   d.airborneByTick = airborneBy;

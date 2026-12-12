@@ -58,7 +58,8 @@ import { runwayAreas, runwaysOccupied } from './occupancy.ts';
 import { createRng, nextInRange } from './rng.ts';
 import type { RoutePath, RouteStart } from './route.ts';
 import { buildTrack, placeOf, pointOf, type Track } from './track.ts';
-import { emit, type Advisories, type Aircraft, type AircraftDelay, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
+import type { MissedWindows } from './release.ts';
+import { emit, type Advisories, type Aircraft, type AircraftDelay, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type LateLaunch, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
 
 export { AIRCRAFT_TYPES, type AircraftTypeCode } from './aircraft-types.ts';
 export { applyCommand } from './apply.ts';
@@ -82,6 +83,8 @@ export interface SimOptions extends TowerOptions, RampOptions {
   trafficManager?: TrafficManagerOptions;
   /** Hand off with nothing said (`autoHandoff`, 3B.9): a setup choice. Default off. */
   autoHandoffs?: boolean;
+  /** What a missed release window costs (release.ts, 3B.11): a dev switch. Default strict. */
+  missedWindows?: MissedWindows;
 }
 
 /**
@@ -107,7 +110,7 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     trafficManager: initialTrafficManager(options.trafficManager ?? null, options.seed),
     atis: initialAtis(options.seed),
   };
-  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false };
+  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false, missedWindows: options.missedWindows ?? 'strict' };
   if (options.warmStart) warmStart(sim, options.warmStart);
   return sim;
 }
@@ -445,6 +448,11 @@ export function gateMetering(sim: Sim): { out: number; limit: number; holding: b
 /** Every metering gate hold, oldest first (metering.ts, 3B.4). The sim's own records: don't change them. */
 export function getGateHolds(sim: Sim): readonly Readonly<GateHold>[] {
   return sim.world.rules.gateHolds;
+}
+
+/** Every launch inside the grace past a release window's close (`late` mode, 3B.11), oldest first. The sim's own records: don't change them. */
+export function getLateLaunches(sim: Sim): readonly Readonly<LateLaunch>[] {
+  return sim.world.rules.lateLaunches;
 }
 
 /** Every missed release window, oldest first (release.ts, 3B.2). The sim's own records: don't change them. */

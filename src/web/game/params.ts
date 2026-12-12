@@ -2,6 +2,7 @@
 
 import { configurationIdOf } from '../../airport/graph.ts';
 import type { Airport } from '../../airport/types.ts';
+import { MISSED_WINDOWS, type MissedWindows } from '../../sim/release.ts';
 import { DEFAULT_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from './traffic.ts';
 
 export type SeedParamResult = { ok: true; seed: number } | { ok: false; message: string };
@@ -29,6 +30,16 @@ export function parseInterpParam(search: string): InterpParamResult {
   if (raw === '' || raw === 'terse') return { ok: true, interp: 'terse' };
   if (raw === 'json') return { ok: true, interp: 'json' };
   return { ok: false, message: `Bad interp "${raw}": use json or terse, e.g. ?interp=terse.` };
+}
+
+export type MissesParamResult = { ok: true; misses: MissedWindows } | { ok: false; message: string };
+
+/** `?misses=strict|late|short` (dev only, 3B.11): what a missed release window costs (release.ts). Absent or empty: strict, until Q has played all three. */
+export function parseMissesParam(search: string): MissesParamResult {
+  const raw = new URLSearchParams(search).get('misses') ?? '';
+  if (raw === '') return { ok: true, misses: 'strict' };
+  if ((MISSED_WINDOWS as readonly string[]).includes(raw)) return { ok: true, misses: raw as MissedWindows };
+  return { ok: false, message: `Bad misses "${raw}": use strict, late or short, e.g. ?misses=late.` };
 }
 
 /** Whether the radio's lines play through the radio chain (radio-fx PLAN, R.4). */

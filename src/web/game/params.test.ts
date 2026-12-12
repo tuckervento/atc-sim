@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { parseInterpParam, parseRadioFxParam, parseSeedParam, parseSetupParams, setupSearch } from './params.ts';
+import { parseInterpParam, parseMissesParam, parseRadioFxParam, parseSeedParam, parseSetupParams, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -33,6 +33,27 @@ describe('parseInterpParam (2.10: try the json and terse interpreters)', () => {
   it('refuses anything else, saying what to use', () => {
     expect(parseInterpParam('?interp=TERSE')).toEqual({ ok: false, message: 'Bad interp "TERSE": use json or terse, e.g. ?interp=terse.' });
     expect(parseInterpParam('?interp=x')).toEqual({ ok: false, message: 'Bad interp "x": use json or terse, e.g. ?interp=terse.' });
+  });
+});
+
+describe('parseMissesParam (3B.11: what a missed release window costs)', () => {
+  it('gives strict, the default until Q has played all three, when absent or empty, and the mode named', () => {
+    expect(parseMissesParam('')).toEqual({ ok: true, misses: 'strict' });
+    expect(parseMissesParam('?seed=5&misses=')).toEqual({ ok: true, misses: 'strict' });
+    expect(parseMissesParam('?misses=strict')).toEqual({ ok: true, misses: 'strict' });
+    expect(parseMissesParam('?seed=5&misses=late')).toEqual({ ok: true, misses: 'late' });
+    expect(parseMissesParam('?misses=short&level=busy')).toEqual({ ok: true, misses: 'short' });
+  });
+
+  it('refuses anything else, saying what to use', () => {
+    for (const bad of ['LATE', 'on', 'x']) {
+      expect(parseMissesParam(`?misses=${bad}`)).toEqual({ ok: false, message: `Bad misses "${bad}": use strict, late or short, e.g. ?misses=late.` });
+    }
+  });
+
+  it('survives Start: setupSearch keeps it among the other parameters', () => {
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
+    expect(setupSearch('TEST', setup, '?airport=TEST&misses=late&seed=3')).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&misses=late');
   });
 });
 

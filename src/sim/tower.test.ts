@@ -7,13 +7,13 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { edgePolyline, indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, getMissedReleases, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, getLateLaunches, getMissedReleases, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { APPROACH_SPEED_MPS, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
 import { KNOT_MPS, TICK_HZ } from './movement.ts';
-import { RELEASE_RETIME_S, RELEASE_WINDOW_S } from './release.ts';
+import { RELEASE_LATE_GRACE_S, RELEASE_RETIME_S, RELEASE_RETIME_SHORT_S, RELEASE_WINDOW_S, type MissedWindows } from './release.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -362,6 +362,112 @@ describe('release windows, missed (3B.2; PRD §4.4: a plane that misses its wind
     expect(events.filter((e) => e.type === 'lining-up')).toEqual([]);
     step(sim, 1);
     expect(sim.world.tower.departures[0]?.hold).toEqual({ kind: 'release', opensTick: missed.newReleaseTick - RELEASE_WINDOW_S * TICK_HZ });
+  });
+});
+
+describe('missed windows, the dev switch (3B.11; Q at playtest B: "kind of brutal")', () => {
+  const GRACE = RELEASE_LATE_GRACE_S * TICK_HZ;
+  function front(release: { tick: number } | null, missedWindows: MissedWindows): Sim {
+    const sim = createSim(TEST, { seed: 1, missedWindows });
+    addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+    if (!lead) throw new Error('no LEAD1');
+    lead.release = release;
+    transmit(sim, 'LEAD1 taxi 27 via A, monitor tower');
+    return sim;
+  }
+  /** When LEAD1 lines up and starts its roll with no release and nothing in the way. */
+  function freeTicks(): { lineUp: number; roll: number } {
+    const free = front(null, 'strict');
+    const events = runUntil(free, (e) => e.type === 'takeoff-roll', 6000);
+    const tickOf = (type: string) => events.find((e) => e.type === type)?.tick ?? -1;
+    return { lineUp: tickOf('lining-up'), roll: tickOf('takeoff-roll') };
+  }
+
+  it("late: a departure tower holds past its window's close, inside the grace, still launches, and it's recorded, not a miss", () => {
+    const { lineUp, roll } = freeTicks();
+    // Its window closes a little before tower's estimate of its roll, well inside the grace.
+    const closes = lineUp + 5;
+    expect(roll - closes).toBeLessThan(GRACE);
+    const sim = front({ tick: closes - RELEASE_WINDOW_S * TICK_HZ }, 'late');
+    const events = runUntil(sim, (e) => e.type === 'took-off', 6000);
+    expect(events.filter((e) => e.type === 'release-missed')).toEqual([]);
+    expect(getMissedReleases(sim)).toEqual([]);
+    expect(events.filter((e) => e.type === 'release-late')).toEqual([{ type: 'release-late', tick: lineUp, callsign: 'LEAD1', releaseTick: closes - RELEASE_WINDOW_S * TICK_HZ, pastCloseS: expect.any(Number) }]);
+    expect(getLateLaunches(sim)).toMatchObject([{ tick: lineUp, callsign: 'LEAD1' }]);
+    expect(getLateLaunches(sim)[0]?.pastCloseS).toBeGreaterThan(0);
+    expect(getLateLaunches(sim)[0]?.pastCloseS).toBeLessThanOrEqual(RELEASE_LATE_GRACE_S);
+  });
+
+  /** LEAD1 at the front, with the last roll on its runway at `lastRollTick`: its own roll waits for spacing. */
+  function frontAfterRoll(release: { tick: number } | null, missedWindows: MissedWindows, lastRollTick: number): Sim {
+    const sim = front(release, missedWindows);
+    sim.world.tower.rolls.push({ runway: '9/27', tick: lastRollTick, type: 'B738' });
+    return sim;
+  }
+
+  it("late: tower's estimate of its roll past the close by more than the grace is a miss as in strict: a new time 10 min on, and not a late launch", () => {
+    // It would roll at about tick 3100, for spacing behind a roll at 2500.
+    const free = frontAfterRoll(null, 'strict', 2500);
+    const roll = runUntil(free, (e) => e.type === 'takeoff-roll', 6000).find((e) => e.type === 'takeoff-roll')?.tick ?? -1;
+    expect(roll).toBeGreaterThan(3000);
+    // Its window closes 50 ticks more than the grace before that.
+    const closes = roll - GRACE - 50;
+    const sim = frontAfterRoll({ tick: closes - RELEASE_WINDOW_S * TICK_HZ }, 'late', 2500);
+    const events = runUntil(sim, (e) => e.type === 'release-missed', closes + 10);
+    const missed = events.find((e) => e.type === 'release-missed');
+    if (missed?.type !== 'release-missed') throw new Error('no release-missed');
+    // Caught at the line-up check (tower's estimate), before the close.
+    expect(missed).toMatchObject({ callsign: 'LEAD1', yours: false });
+    expect(missed.tick).toBeLessThan(closes);
+    expect(missed.newReleaseTick % (60 * TICK_HZ)).toBe(0);
+    expect(missed.newReleaseTick).toBeGreaterThanOrEqual(missed.tick + RELEASE_RETIME_S * TICK_HZ);
+    expect(events.filter((e) => e.type === 'lining-up' || e.type === 'release-late')).toEqual([]);
+    expect(getLateLaunches(sim)).toEqual([]);
+  });
+
+  it('late: one waiting at the front past the close is re-timed only once the grace is up (the every-tick check)', () => {
+    const closes = 1000;
+    const sim = front({ tick: closes - RELEASE_WINDOW_S * TICK_HZ }, 'late');
+    // Something stopped on the runway: it can't line up, so it never reaches the line-up check's estimate.
+    addAircraft(sim, { callsign: 'BLOK9', type: 'A320', at: { kind: 'node', node: 'r1D', arrivedVia: 'dHN-r1D' } });
+    const events = runUntil(sim, (e) => e.type === 'release-missed', closes + GRACE + 100);
+    const missed = events.find((e) => e.type === 'release-missed');
+    expect(missed).toMatchObject({ callsign: 'LEAD1', yours: false, tick: closes + GRACE + 1 });
+    expect(getLateLaunches(sim)).toEqual([]);
+  });
+
+  it('short: a miss gets a new time 5 min on, a whole minute, not 10', () => {
+    const { lineUp } = freeTicks();
+    const sim = front({ tick: lineUp + 5 - RELEASE_WINDOW_S * TICK_HZ }, 'short');
+    const events = runUntil(sim, (e) => e.type === 'release-missed', lineUp + 10);
+    const missed = events.find((e) => e.type === 'release-missed');
+    if (missed?.type !== 'release-missed') throw new Error('no release-missed');
+    expect(missed.tick).toBe(lineUp);
+    expect(missed.newReleaseTick % (60 * TICK_HZ)).toBe(0);
+    expect(missed.newReleaseTick).toBeGreaterThanOrEqual(lineUp + RELEASE_RETIME_SHORT_S * TICK_HZ);
+    expect(missed.newReleaseTick).toBeLessThan(lineUp + (RELEASE_RETIME_SHORT_S + 60) * TICK_HZ);
+    expect(getLateLaunches(sim)).toEqual([]);
+  });
+
+  it.each<[MissedWindows, number]>([
+    ['strict', RELEASE_RETIME_S],
+    ['late', RELEASE_RETIME_S],
+    ['short', RELEASE_RETIME_SHORT_S],
+  ])("%s: a miss that's the player's is re-timed (%i s on), never launched late", (mode, afterS) => {
+    const { lineUp } = freeTicks();
+    const release = { tick: lineUp + 5 - RELEASE_WINDOW_S * TICK_HZ };
+    const sim = front(release, mode);
+    // The player has delayed it far more than it's late by (delay.ts), since it got that release.
+    sim.world.rules.delays.push({ callsign: 'LEAD1', role: 'departure', player: { hold: 100000 }, systemTicks: 0, release: { tick: release.tick, playerTicks: 0 }, lateRelease: null });
+    const events = runUntil(sim, (e) => e.type === 'release-missed', lineUp + 10);
+    const missed = events.find((e) => e.type === 'release-missed');
+    if (missed?.type !== 'release-missed') throw new Error('no release-missed');
+    expect(missed).toMatchObject({ tick: lineUp, yours: true });
+    expect(missed.newReleaseTick % (60 * TICK_HZ)).toBe(0);
+    expect(missed.newReleaseTick).toBeGreaterThanOrEqual(lineUp + afterS * TICK_HZ);
+    expect(missed.newReleaseTick).toBeLessThan(lineUp + (afterS + 60) * TICK_HZ);
+    expect(getLateLaunches(sim)).toEqual([]);
   });
 });
 

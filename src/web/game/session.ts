@@ -6,6 +6,7 @@ import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from
 import type { Airport, Point } from '../../airport/types.ts';
 import { applyCommand, createSim, drainEvents, getSession, getUnauthorizedCrossings, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
 import type { Command } from '../../sim/commands.ts';
+import type { MissedWindows } from '../../sim/release.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation } from '../../voice/answer.ts';
 import type { Reply } from '../../voice/radio.ts';
@@ -47,6 +48,8 @@ export interface SessionOptions {
   groundStops?: boolean;
   /** Handoffs made with nothing said (3B.9): the sim's `autoHandoffs`. Default off. */
   autoHandoffs?: boolean;
+  /** What a missed release window costs (release.ts, 3B.11): the sim's `missedWindows`, a dev switch. Default strict. */
+  missedWindows?: MissedWindows;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -186,6 +189,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     // New release times at busy and peak, and ground stops if chosen (3B.5).
     ...(trafficManager ? { trafficManager } : {}),
     autoHandoffs: options.autoHandoffs ?? false,
+    missedWindows: options.missedWindows ?? 'strict',
   });
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);

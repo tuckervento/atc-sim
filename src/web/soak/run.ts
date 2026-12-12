@@ -22,7 +22,7 @@ import { createBot, type Bot, type BotStats } from '../../sim/test/bot.ts';
 import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.ts';
 import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
-import { releaseWindow, type ReleaseOptions } from '../../sim/release.ts';
+import { RELEASE_LATE_GRACE_S, releaseWindow, type MissedWindows, type ReleaseOptions } from '../../sim/release.ts';
 import type { TrafficManagerOptions } from '../../sim/traffic-manager.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
 
@@ -43,6 +43,8 @@ export interface RunOptions {
   releases?: ReleaseOptions;
   /** Ground stops and new release times (3B.5), as `releases`, for trying the bot with them (`soak-sweep --traffic-manager`). Default none. */
   trafficManager?: TrafficManagerOptions;
+  /** What a missed release window costs (3B.11), as the game's `?misses=` (`soak-sweep --misses`). Default strict, as the soak. */
+  missedWindows?: MissedWindows;
 }
 
 /** A handoff the bot gave (to tower with a departure's taxi, to ramp with an arrival's), and the tick it was scored: took off, or at its gate. */
@@ -86,11 +88,23 @@ const CHECK_EVERY = 10;
 /** More zaps than this in one run stops it: each is a case to read, so that many is something systemic. */
 export const MAX_ZAPS = 20;
 
+/**
+ * Whether a takeoff roll at `tick` is outside its release window, for the soak's sim-fault check:
+ * before the window opens, or after it closes, unless tower launched it late on purpose (3B.11
+ * `late`: a 'release-late' was recorded for this release) and within RELEASE_LATE_GRACE_S of the close.
+ */
+export function rolledOutsideWindow(tick: number, release: { tick: number }, launchedLate: boolean): boolean {
+  const { opensTick, closesTick } = releaseWindow(release);
+  if (tick < opensTick) return true;
+  if (tick <= closesTick) return false;
+  return !(launchedLate && tick <= closesTick + RELEASE_LATE_GRACE_S * TICK_HZ);
+}
+
 export function runSession(options: RunOptions): RunResult {
   const started = Date.now();
   const index = indexAirport(options.airport);
   const traffic = soakTraffic(options.airport, options.seed, options.rates, createSim(index, { seed: options.seed }));
-  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}), ...(options.trafficManager ? { trafficManager: options.trafficManager } : {}) });
+  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}), ...(options.trafficManager ? { trafficManager: options.trafficManager } : {}), ...(options.missedWindows ? { missedWindows: options.missedWindows } : {}) });
   const flows = options.flows === null ? null : flowRules(index, options.flows, configuredExits(index));
   const bot = createBot(sim, { flows });
   const harness = createHarness(sim, options.bounds ?? DEFAULT_BOUNDS);
@@ -101,6 +115,8 @@ export function runSession(options: RunOptions): RunResult {
   const handoffs = new Map<string, Handoff>();
   let releasedRolls = 0;
   const rolledOutside: RunResult['rolledOutside'] = [];
+  // Releases tower launched late on purpose (3B.11 'late'), by callsign and release tick: rolledOutsideWindow.
+  const launchedLate = new Set<string>();
   const missedWithTower: RunResult['missedWithTower'] = [];
   /** Departures tower has, by when it took them and the release they had then. */
   const accepted = new Map<string, { tick: number; releaseTick: number | null }>();
@@ -146,10 +162,10 @@ export function runSession(options: RunOptions): RunResult {
         if (e.type === 'tower-accepted') accepted.set(e.callsign, { tick: e.tick, releaseTick: release?.tick ?? null });
         else if (release) {
           releasedRolls += 1;
-          const { opensTick, closesTick } = releaseWindow(release);
-          if (e.tick < opensTick || e.tick > closesTick) rolledOutside.push({ callsign: e.callsign, tick: e.tick, releaseTick: release.tick });
+          if (rolledOutsideWindow(e.tick, release, launchedLate.has(`${e.callsign}|${release.tick}`))) rolledOutside.push({ callsign: e.callsign, tick: e.tick, releaseTick: release.tick });
         }
       }
+      if (e.type === 'release-late') launchedLate.add(`${e.callsign}|${e.releaseTick}`);
       if (e.type === 'release-missed') {
         const took = accepted.get(e.callsign);
         if (took?.releaseTick === e.releaseTick) missedWithTower.push({ callsign: e.callsign, tick: e.tick, leftS: (releaseWindow({ tick: e.releaseTick }).closesTick - took.tick) / TICK_HZ });

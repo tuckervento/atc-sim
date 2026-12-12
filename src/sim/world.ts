@@ -9,6 +9,7 @@ import type { HoldShortTarget, Instruction, Taxi } from './commands.ts';
 import type { Rng } from './rng.ts';
 import type { ReachedDestination, RouteStart, RoutePath } from './route.ts';
 import type { RampSetup } from './ramp.ts';
+import type { MissedWindows } from './release.ts';
 import type { ReservationState } from './reservations.ts';
 import type { TowerSetup } from './tower.ts';
 import type { TrafficManagerOptions } from './traffic-manager.ts';
@@ -30,6 +31,8 @@ export interface Sim {
   readonly trafficManager: TrafficManagerOptions | null;
   /** The options: an aircraft stopped where tower or ramp takes over is handed off with nothing said (sim.ts `autoHandoff`, 3B.9). */
   readonly autoHandoffs: boolean;
+  /** The options: what a missed release window costs (release.ts `MissedWindows`, 3B.11). */
+  readonly missedWindows: MissedWindows;
 }
 
 /**
@@ -198,6 +201,8 @@ export interface RulesState {
   tows: { tick: number; callsign: string }[];
   /** Every missed release window (release.ts, 3B.2), in order, for the report (3B.6 says whose). */
   missedReleases: MissedRelease[];
+  /** Every launch inside the grace past a window's close, in `late` mode (release.ts, 3B.11): not misses. */
+  lateLaunches: LateLaunch[];
   /** Ramp metering's gate holds (metering.ts, 3B.4), for delay accounting (3B.6): one per hold and cause, in order. */
   gateHolds: GateHold[];
   /** Every ground stop issued (traffic-manager.ts, 3B.5), in order, for delay accounting (3B.6). */
@@ -262,6 +267,15 @@ export interface MissedRelease {
   newReleaseTick: number;
   /** The player's: it would have made it without the delay they caused (delay.ts, 3B.6). */
   yours: boolean;
+}
+
+/** A departure tower lined up past its window's close, inside the grace (3B.11): it wasn't re-timed. */
+export interface LateLaunch {
+  tick: number;
+  callsign: string;
+  releaseTick: number;
+  /** By tower's estimate when it lined up, how long after the close it would roll, seconds. */
+  pastCloseS: number;
 }
 
 /** The player's crossing clearance took an aircraft past a runway hold line without tower's approval for it. */
@@ -807,6 +821,8 @@ export type SimEvent =
   | (AircraftEvent & { type: 'release-changed'; releaseTick: number | null; newReleaseTick: number })
   /** Ramp metering (metering.ts, 3B.4) started holding departures at their gates (with why), changed why, or stopped. */
   | { tick: number; type: 'metering'; callsign: null; on: boolean; cause: GateHoldCause | null }
+  /** Tower lined it up past its release window's close but inside the grace, in `late` mode (3B.11): not a miss. */
+  | (AircraftEvent & { type: 'release-late'; releaseTick: number; pastCloseS: number })
   /** It missed its release window (3B.2): its new release is `newReleaseTick` (release.ts). */
   | (AircraftEvent & { type: 'release-missed'; releaseTick: number; newReleaseTick: number; /** The player's (delay.ts). */ yours: boolean })
   /** The player called a tug for it (tow.ts, 3A.8): it arrives at `dueTick`. */

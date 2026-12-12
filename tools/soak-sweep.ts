@@ -27,6 +27,7 @@ import { loadAirport } from '../src/airport/load.ts';
 import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
 import type { Zap } from '../src/sim/test/harness.ts';
+import { MISSED_WINDOWS, type MissedWindows } from '../src/sim/release.ts';
 import { runSession } from '../src/web/soak/run.ts';
 import { RELEASE_LATE_S, trafficManagerFor } from '../src/web/game/traffic.ts';
 import { peakRates, scaledRates } from '../src/web/soak/traffic.ts';
@@ -90,14 +91,16 @@ interface Extras {
   releaseShare: number | null;
   trafficManager: ManagedLevel | null;
   groundStops: boolean;
+  /** What a missed release window costs (3B.11): strict, as the soak, unless `--misses` says. */
+  missedWindows?: MissedWindows;
 }
 
-function runOne(load: number, seed: number, minutes: number, zap: boolean, { releaseShare, trafficManager, groundStops }: Extras): Run {
+function runOne(load: number, seed: number, minutes: number, zap: boolean, { releaseShare, trafficManager, groundStops, missedWindows }: Extras): Run {
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
   const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
   const manager = trafficManager === null ? null : trafficManagerFor(trafficManager, groundStops);
   const releases = releaseShare === null ? undefined : { share: releaseShare, lateS: RELEASE_LATE_S };
-  const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), load), flows: KJFK_FLOWS, zapStuck: zap, ...(releases ? { releases } : {}), ...(manager ? { trafficManager: manager } : {}) });
+  const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), load), flows: KJFK_FLOWS, zapStuck: zap, ...(releases ? { releases } : {}), ...(manager ? { trafficManager: manager } : {}), ...(missedWindows ? { missedWindows } : {}) });
   const missed = r.sim.world.rules.missedReleases;
   const cause = r.session.state === 'ended' ? r.session.cause : null;
   const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
@@ -186,7 +189,7 @@ async function main(argv: string[]): Promise<number> {
   for (let i = 0; i < args.length; i += 2) {
     const [k, v] = [args[i], args[i + 1]];
     if (k === undefined || !k.startsWith('--') || v === undefined) {
-      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]]');
+      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]] [--misses strict|late|short]');
       return 2;
     }
     opts.set(k.slice(2), v);
@@ -205,13 +208,16 @@ async function main(argv: string[]): Promise<number> {
   // New release times (3B.5), and ground stops with --ground-stops on: off by default, as in the soak.
   const trafficManager = opts.get('traffic-manager') ?? null;
   if (trafficManager !== null && trafficManager !== 'busy' && trafficManager !== 'peak') throw new Error(`--traffic-manager: expected busy or peak, got '${trafficManager}'`);
+  // What a missed release window costs (3B.11): strict by default, as in the soak.
+  const misses = opts.get('misses') ?? 'strict';
+  if (!(MISSED_WINDOWS as readonly string[]).includes(misses)) throw new Error(`--misses: expected strict, late or short, got '${misses}'`);
   const queue = loads.flatMap((load) => seeds.map((seed) => ({ load, seed })));
   const runs: Run[] = [];
   let crashed = 0;
   const worker = async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
       try {
-        const r = await child(next.load, next.seed, minutes, zap, { releaseShare, trafficManager, groundStops: groundStops === 'on' });
+        const r = await child(next.load, next.seed, minutes, zap, { releaseShare, trafficManager, groundStops: groundStops === 'on', missedWindows: misses as MissedWindows });
         runs.push(r);
         console.info(line(r));
       } catch (e) {

@@ -7,11 +7,12 @@ import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { ty
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
+import { RELEASE_LATE_GRACE_S } from '../../sim/release.ts';
 import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { addAircraft, applyCommand, createSim, removeAircraft, step, TICK_HZ, type Sim } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
-import { gridlockToZap, runSession, sessionFailure } from './run.ts';
+import { gridlockToZap, rolledOutsideWindow, runSession, sessionFailure } from './run.ts';
 import { peakRates } from './traffic.ts';
 
 const airport = loadAirport(kjfkBase, kjfkOverrides);
@@ -27,6 +28,24 @@ describe('the soak runner (1.14)', () => {
     expect(r.report.counts.seen).toBeGreaterThan(0);
     expect(r.bot.clearances).toBeGreaterThan(0);
   }, 60_000);
+
+  it("passes the run's missed-windows mode (3B.11) to the sim: strict by default", () => {
+    const run = (missedWindows?: 'late' | 'short') => runSession({ airport, seed: 1, minutes: 0.1, rates: PEAK, flows: KJFK_FLOWS, ...(missedWindows ? { missedWindows } : {}) }).sim.missedWindows;
+    expect([run(), run('late'), run('short')]).toEqual(['strict', 'late', 'short']);
+  }, 60_000);
+
+  it("counts a roll outside its release window, except one tower launched late inside the grace (3B.11 'late': 'release-late' recorded)", () => {
+    const release = { tick: 10_000 }; // the window: 7000 to 13000 (±300 s at 10 Hz)
+    const graceEnd = 13_000 + RELEASE_LATE_GRACE_S * 10;
+    expect(rolledOutsideWindow(6_999, release, false)).toBe(true);
+    expect(rolledOutsideWindow(7_000, release, false)).toBe(false);
+    expect(rolledOutsideWindow(13_000, release, false)).toBe(false);
+    expect(rolledOutsideWindow(13_001, release, false)).toBe(true);
+    expect(rolledOutsideWindow(13_001, release, true)).toBe(false);
+    expect(rolledOutsideWindow(graceEnd, release, true)).toBe(false);
+    expect(rolledOutsideWindow(graceEnd + 1, release, true)).toBe(true);
+    expect(rolledOutsideWindow(6_999, release, true)).toBe(true);
+  });
 
   it('stops at the first failure and says what it was: every bound 1 s, an aircraft standing still is stuck within the first minutes', () => {
     const bounds = { checkInToTakeoffS: 1, acceptedToTakeoffS: 1, clearToGateS: 1, clearToGateHoldingS: 1, rampAcceptedToGateS: 1, crossingApprovalS: 1, unmovedS: 1, sameBlockerS: 1, pushDeadlockS: 1 };

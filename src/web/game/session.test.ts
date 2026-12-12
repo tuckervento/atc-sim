@@ -231,6 +231,13 @@ describe('startAtFirstCall (P.8)', () => {
   });
 });
 
+describe('missed windows (3B.11)', () => {
+  it('reach the sim when chosen; strict by default', () => {
+    const sim = (missedWindows?: 'strict' | 'late' | 'short') => createSession(loadAirport(testAirport), { seed: 1, ...(missedWindows === undefined ? {} : { missedWindows }) }).sim;
+    expect([sim().missedWindows, sim('strict').missedWindows, sim('late').missedWindows, sim('short').missedWindows]).toEqual(['strict', 'strict', 'late', 'short']);
+  });
+});
+
 describe('automatic handoffs (3B.9)', () => {
   it('reach the sim when chosen; off by default', () => {
     const sim = (autoHandoffs?: boolean) => createSession(loadAirport(testAirport), { seed: 1, ...(autoHandoffs === undefined ? {} : { autoHandoffs }) }).sim;
