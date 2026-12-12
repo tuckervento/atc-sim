@@ -18,31 +18,40 @@ import { advance, createSession, endByPlayer, requestCrossing, submit, type Sess
 const SEED = 5;
 const DEP = 'WJA3571';
 const ARR = 'JBU7953';
+/** The doc's times for steps 2–11 (STEPS' order), from its table. */
+const DOC_TIMES = ['4:25', '5:02', '5:05', '5:53', '7:55', '7:51', '7:55', '9:16', '11:07', '11:48'];
 
 /**
- * The doc's steps, in the order their cue appears in the log: the line Q waits for, and what Q
- * then does (a typed command, or 'R': click the aircraft on the map and press R).
+ * The doc's steps (in the doc's order) and whose each is: the line Q waits for, and what Q then
+ * does (a typed command, or 'R': click the aircraft on the map and press R). Each aircraft's steps
+ * come in order; the two aircraft's interleave as they happen (the doc: steps 6 and 7 can come
+ * either way round, a few seconds apart).
  */
-const STEPS: { cue: RegExp; action: string }[] = [
-  { cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
-  { cue: /^WJA3571 holding short of 4L at G$/, action: 'R' },
-  { cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
-  { cue: /^JBU7953 clear of 31R at W$/, action: 'JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F' },
-  { cue: /^WJA3571 holding short of 31L at Z$/, action: 'WJA3571 monitor tower' },
-  { cue: /^JBU7953 holding short of 31R at W$/, action: 'R' },
-  { cue: /^TWR: JBU7953 cross 31R at W approved$/, action: 'JBU7953 cross 31R' },
-  { cue: /^WJA3571 took off 31L$/, action: '' },
-  { cue: /^JBU7953 at the T5 ramp entrance F$/, action: 'JBU7953 monitor ramp' },
-  { cue: /^JBU7953 arrived at T5 gate \S+$/, action: '' },
+const STEPS: { who: typeof DEP | typeof ARR; cue: RegExp; action: string }[] = [
+  { who: DEP, cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
+  { who: DEP, cue: /^WJA3571 holding short of 4L at G$/, action: 'R' },
+  { who: DEP, cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
+  { who: ARR, cue: /^JBU7953 clear of 31R at W$/, action: 'JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F' },
+  { who: DEP, cue: /^WJA3571 holding short of 31L at Z$/, action: 'WJA3571 monitor tower' },
+  { who: ARR, cue: /^JBU7953 holding short of 31R at W$/, action: 'R' },
+  { who: ARR, cue: /^TWR: JBU7953 cross 31R at W approved$/, action: 'JBU7953 cross 31R' },
+  { who: DEP, cue: /^WJA3571 took off 31L$/, action: '' },
+  { who: ARR, cue: /^JBU7953 at the T5 ramp entrance F$/, action: 'JBU7953 monitor ramp' },
+  { who: ARR, cue: /^JBU7953 arrived at T5 gate \S+$/, action: '' },
 ];
 
+/** A step's cue as it came: the step's index in STEPS, and the log line ("m:ss text"). */
+interface Cue {
+  step: number;
+  line: string;
+}
+
 /** Plays the doc at 4× in 0.2 s frames (8 ticks each), as the app would. The log, and when each step's cue came. */
-function play(): { session: Session; log: LogLine[]; cues: string[] } {
+function play(): { session: Session; log: LogLine[]; cues: Cue[] } {
   const session = createSession(loadAirport(kjfkBase, kjfkOverrides), { seed: SEED, counters: scoreCounters() });
   session.controls.speed = 4;
   const log: LogLine[] = [];
-  const cues: string[] = [];
-  let next = 0;
+  const cues: Cue[] = [];
   const act = (action: string, callsign: string) => {
     if (action === '') return;
     if (action === 'R') {
@@ -53,17 +62,20 @@ function play(): { session: Session; log: LogLine[]; cues: string[] } {
     if (!result.ok) throw new Error(`the doc's command "${action}" doesn't parse: ${result.error.message}`);
     log.push(...result.lines);
   };
+  // Each aircraft's next step: the first of its steps whose cue hasn't come.
+  const nextOf = (who: string) => STEPS.findIndex((s, i) => s.who === who && !cues.some((c) => c.step === i));
   // The doc's step 1 (3A.13): tower's default order would send JBU7953 off 31R on the terminal
   // side; the doc's route crosses 31R from W, so the player lists W first (P.19).
   act('tower exits 31R W', '');
   // 20 sim minutes is about twice what the steps take.
-  for (let t = 0; t < 20 * 60 && next < STEPS.length; t += 0.8) {
+  for (let t = 0; t < 20 * 60 && cues.length < STEPS.length; t += 0.8) {
     for (const line of advance(session, 0.2)) {
       log.push(line);
-      const step = STEPS[next];
-      if (step && step.cue.test(line.text)) {
-        cues.push(`${line.time} ${line.text}`);
-        next += 1;
+      for (const who of [DEP, ARR]) {
+        const i = nextOf(who);
+        const step = STEPS[i];
+        if (!step || !step.cue.test(line.text)) continue;
+        cues.push({ step: i, line: `${line.time} ${line.text}` });
         act(step.action, line.callsign ?? '');
       }
     }
@@ -74,8 +86,10 @@ function play(): { session: Session; log: LogLine[]; cues: string[] } {
 describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () => {
   it('KJFK seed 5: WJA3571 from T4 to takeoff on 31L and JBU7953 from 31R to its T5 gate, each crossing a runway with tower’s approval; the counters show 1 and 1', () => {
     const { session, log, cues } = play();
-    // Every step's cue came, in the doc's order, at about the doc's times.
-    expect(cues.map((c) => c.replace(/^\S+ /, ''))).toEqual([
+    // Every step's cue came, each aircraft's in the doc's order, at about the doc's times.
+    const text = (c: Cue) => c.line.replace(/^\S+ /, '');
+    const byStep = [...cues].sort((a, b) => a.step - b.step);
+    expect(byStep.map(text)).toEqual([
       'WJA3571 taxiing on G',
       'WJA3571 holding short of 4L at G',
       'TWR: WJA3571 cross 4L at G approved',
@@ -87,10 +101,10 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
       'JBU7953 at the T5 ramp entrance F',
       expect.stringMatching(/^JBU7953 arrived at T5 gate /),
     ]);
-    // The doc's times, as "m:ss": each within a minute of what the doc says.
-    const doc = ['3:43', '4:20', '4:23', '5:53', '7:12', '7:49', '7:52', '8:34', '10:57', '12:29'];
+    // The doc's times (steps 2–11), as "m:ss": each within a minute of what the doc says.
+    const doc = DOC_TIMES;
     const seconds = (t: string) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
-    cues.forEach((c, i) => expect(Math.abs(seconds(c.split(' ')[0] ?? '') - seconds(doc[i] ?? '')), c).toBeLessThanOrEqual(60));
+    byStep.forEach((c) => expect(Math.abs(seconds(c.line.split(' ')[0] ?? '') - seconds(doc[c.step] ?? '')), c.line).toBeLessThanOrEqual(60));
 
     // The scoring points: the departure at takeoff, the arrival at its gate.
     expect(session.sim.world.score.departures.map((m) => m.callsign)).toEqual([DEP]);

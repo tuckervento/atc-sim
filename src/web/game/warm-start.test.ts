@@ -11,7 +11,7 @@ import { loadAirport } from '../../airport/load.ts';
 import { departurePlanFor, TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { createSim, drainEvents, removeAircraft, step, TICK_HZ } from '../../sim/sim.ts';
 import { createSession } from './session.ts';
-import { levelRates, levelTraffic, peakTrafficOf } from './traffic.ts';
+import { levelRates, levelTraffic, levelTurnaround, peakTrafficOf } from './traffic.ts';
 
 const KJFK = loadAirport(kjfkBase, kjfkOverrides);
 const TEST = loadAirport(testAirport);
@@ -21,7 +21,7 @@ function expectedOccupancy(seed: number): number {
   const peak = peakTrafficOf(KJFK);
   if (!peak) throw new Error('KJFK has no peak traffic');
   const rates = levelRates(peak, 'moderate');
-  const traffic = levelTraffic(KJFK, seed, rates, createSim(indexAirport(KJFK), { seed }), TURNAROUND_DEPART_SHARE);
+  const traffic = levelTraffic(KJFK, seed, rates, createSim(indexAirport(KJFK), { seed }), levelTurnaround('moderate'));
   const arrivalsPerHour = Object.values(rates.arrivalsPerHour).reduce((sum, n) => sum + n, 0);
   return traffic.terminals.reduce((sum, t) => sum + (arrivalsPerHour * t.share * t.meanGateS) / 3600, 0);
 }

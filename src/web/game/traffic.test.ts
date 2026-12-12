@@ -9,7 +9,7 @@ import { loadAirport } from '../../airport/load.ts';
 import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { createSim, type ArrivalStream, type DepartureStream } from '../../sim/sim.ts';
 import { soakTraffic } from '../soak/traffic.ts';
-import { FLEETS, levelRates, levelTraffic, peakTrafficOf, TRAFFIC_LEVELS, trafficFor } from './traffic.ts';
+import { FLEETS, levelRates, levelTraffic, levelTurnaround, peakTrafficOf, TRAFFIC_LEVELS, trafficFor } from './traffic.ts';
 
 const TEST = loadAirport(testAirport);
 const KJFK = loadAirport(kjfkBase, kjfkOverrides);
@@ -117,27 +117,31 @@ describe('traffic levels (3A.3): a fraction of the configuration\'s peak, from t
     expect(peakTrafficOf(loadAirport(klgaBase, klgaOverrides))).toBeNull();
   });
 
-  it('at peak with 80% turnarounds: arrivals 15 and 25 an hour, and departure streams make up the rest of 41 (9 an hour), by gate share as the soak does', () => {
+  /** Of `arrivalsPerHour`, those that turn around into departures: 80% of narrowbodies, two-thirds of widebodies (3A.18). */
+  const turned = (t: ReturnType<typeof levelTraffic>, arrivalsPerHour: number) =>
+    t.terminals.reduce((acc, x) => acc + x.share * (x.wideShare * (2 / 3) + (1 - x.wideShare) * 0.8), 0) * arrivalsPerHour;
+
+  it('at peak: arrivals 15 and 25 an hour, and departure streams make up the rest of 41, by the same shares as the soak', () => {
     const peak = peakTrafficOf(KJFK);
     if (!peak) throw new Error('no peak');
-    const t = levelTraffic(KJFK, 1, peak, sim0, TURNAROUND_DEPART_SHARE);
+    const t = levelTraffic(KJFK, 1, peak, sim0, levelTurnaround('peak'));
     expect(t.arrivals.map((s) => [s.runwayEnd, s.perHour])).toEqual([['31L', 15], ['31R', 25]]);
-    expect(sum(t.departures)).toBeCloseTo(41 - 0.8 * 40, 9);
+    expect(sum(t.departures)).toBeCloseTo(41 - turned(t, 40), 9);
     expect(t.terminals.map((x) => x.share)).toEqual(soakTraffic(KJFK, 1, peak, sim0).terminals.map((x) => x.share));
   });
 
-  it('at moderate: half the arrivals, and 4.5 departures an hour from the streams (20.5 less 80% of 20)', () => {
+  it('at moderate: half the arrivals, and the streams make up the rest of 20.5 departures', () => {
     const peak = peakTrafficOf(KJFK);
     if (!peak) throw new Error('no peak');
-    const t = levelTraffic(KJFK, 1, levelRates(peak, 'moderate'), sim0, TURNAROUND_DEPART_SHARE);
+    const t = levelTraffic(KJFK, 1, levelRates(peak, 'moderate'), sim0, levelTurnaround('moderate'));
     expect(t.arrivals.map((s) => s.perHour)).toEqual([7.5, 12.5]);
-    expect(sum(t.departures)).toBeCloseTo(4.5, 9);
+    expect(sum(t.departures)).toBeCloseTo(20.5 - turned(t, 20), 9);
   });
 
   it('with no turnarounds (the soak) the streams carry all the departures, and the flights are the soak\'s', () => {
     const peak = peakTrafficOf(KJFK);
     if (!peak) throw new Error('no peak');
-    const t = levelTraffic(KJFK, 1, peak, sim0, 0);
+    const t = levelTraffic(KJFK, 1, peak, sim0, { departShare: 0, widebodyDepartShare: 0, shape: 'short' });
     const soak = soakTraffic(KJFK, 1, peak, sim0);
     expect(sum(t.departures)).toBeCloseTo(41, 9);
     const flights = (x: { arrivals: readonly ArrivalStream[]; departures: readonly DepartureStream[] }) => [...x.arrivals, ...x.departures].flatMap((s) => Array.from({ length: 50 }, (_, n) => s.flight(n)));

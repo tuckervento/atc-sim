@@ -1,6 +1,6 @@
 # 3A.18's soak: fewer takeoffs on seeds 2, 4 and 8
 
-Status: open, not started (2026-12-11). Q: commit 3A.15–3A.17, clear context, then look into this.
+Status: seeds 4 and 8 answered (3A.19, done). Seed 2 answered 2026-12-12 (below): release windows, not the ramp.
 
 ## FACTS (verified)
 
@@ -102,6 +102,39 @@ sampling added. Departure-minutes, sampled each second:
   - The first run had two failures: soak-04 (2105 s against the 1800 s testTimeout) and ramp-safety's T4
     alley (145 s against 120 s). Both were timeouts from a probe I ran at the same time; alone they pass
     (744 s, its line identical; 71 s).
+
+## Seed 2 on 3A.18 + 3A.19 (2026-12-12): release windows at 31L's front, not the ramp
+
+Method: scratch worktrees of main 20534bc (A) and 20534bc + cherry-pick of d973a19 (B), each with the 2-line
+`onEvents` hook in run.ts. `3a18-seeds-scan.mjs`, plus a scratch scan that samples `waitingOf` for every ground
+departure each second, follows `traffic` waits to the head of the chain, and logs release events. Every run
+reproduced the soak exactly: A 106 (31R 45 / 31L 61), B 81 (44 / 37).
+
+FACTS:
+- **No deadlock.** `ready` departures that can't push: 21 min on A, 7 on B; no mutual pairs.
+- **The whole loss is on 31L** (61 → 37). 31R 45 → 44. Departures at gates grow (10-min snapshots: A 3–8, B 15–29),
+  ground and tower counts don't: metering is full on both, each departure just takes longer.
+- **What heads the 31L chains** (departure-minutes stuck behind, A → B): departures in tower's queue holding for
+  their release, at Z, 30 → 152; departures at Z the bot hasn't handed off (window far off), 0 → 67. Ground
+  departures stopped behind traffic, 31L-bound: 122 → 403 min.
+- **31L's front, held for a release** (tower queue `release` hold): 24 → 54 min; plus the bot's no-handoff waits at
+  Z (AFR1589 13 min, DLH615 9). About 50 min more at 116 s headway is about 25 takeoffs; the loss is 24.
+- **Missed windows 4 → 23** (the bot's 11, not the bot's 12). The two runs part at 26.2 min: the traffic manager
+  re-times AAL6621 on A (30 → 44), ANA3862 on B. On B, AAL6621 then misses at 35, CAL7757 at 37 (and the traffic
+  manager moves it again, 48 → 59, while it's in 31L's line: 12.4 min held at the front), then JBU616, EIN4836,
+  KAL4998 (twice), JBU129, … Most re-timed ones wait about 5 min at the front (the window opens 5 min before the
+  new time, which is 10+ min on), the line behind them goes late, and more miss: a loop.
+- **The control: release times and the traffic manager off** (same seed, nothing else changed): A 111 (50 / 61),
+  B 116 (54 / 62). 3A.18 is +5 on seed 2 without release windows.
+
+So: 3A.18 adds no mechanism to seed 2. Its traffic shifts timing, and seed 2 tips into a missed-window loop at
+31L's single line, which main has too in a smaller dose (24 min of front holds). That's 3B.11's "brutal" miss
+(a miss at the front waits out RELEASE_RETIME_S with the line behind it), plus the bot reaching the front with a
+far release (re-timed after it set off) and not parking it.
+
+Not looked at: why the bot's 3B.3 parking didn't take AFR1589 / DLH615 (re-timed 26 and 20 min out, both just
+taxiing). Candidates in `recheckParking`/`park`: a crossing on the route, no free holding area, the "in time"
+check, an opposed route.
 
 ## Root cause, as far as it goes
 

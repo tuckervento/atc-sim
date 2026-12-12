@@ -16,9 +16,8 @@ import { destinationOf } from './destination.ts';
 import { formatSimTime, initialLog, logEvents, type LogContext, type LogLine, type LogState } from './event-log.ts';
 import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
-import { TURNAROUND_DEPART_SHARE } from '../../sim/ramp.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
-import { DEFAULT_LEVEL, levelRates, levelTraffic, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, trafficManagerFor, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
+import { DEFAULT_LEVEL, levelRates, levelTraffic, levelTurnaround, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, trafficManagerFor, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
 import { SESSION_START_MIN, timeOfDay } from './time-of-day.ts';
@@ -122,9 +121,11 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
   // the airport, so a sim with no traffic answers it, before the session's own sim exists.
   const empty = createSim(index, { seed: options.seed });
   // A level means the same traffic as in the soak (Q, 3A.3): turnarounds count toward its
-  // departures, and arrivals go to terminals by gate share (traffic.ts, levelTraffic).
+  // departures, and arrivals go to terminals by size, for the stands they can take (traffic.ts,
+  // levelTraffic; 3A.18). Times at the gate by level, too.
   const rates = peak ? levelRates(peak, options.level ?? DEFAULT_LEVEL) : null;
-  const level = rates ? levelTraffic(airport, options.seed, rates, empty, TURNAROUND_DEPART_SHARE) : null;
+  const turnaround = levelTurnaround(options.level ?? DEFAULT_LEVEL);
+  const level = rates ? levelTraffic(airport, options.seed, rates, empty, turnaround) : null;
   // Warm start (3A.10, Q): the gates already hold the level's steady-state traffic, partway
   // through their turnarounds, so departures run at the level's rate from the start
   // (traffic.ts, warmStartTerminals). The parked ones take the first numbers of the turnarounds'
@@ -172,6 +173,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     // A parked arrival that departs again (ramp.ts, "Turnarounds") gets its new flight number
     // from the traffic, and keeps its terminal.
     turnaround: {
+      ...turnaround,
       callsign: (n, inbound) => {
         const callsign = traffic.turnaroundCallsign(n, inbound);
         terminals.set(callsign, terminals.get(inbound.callsign) ?? null);

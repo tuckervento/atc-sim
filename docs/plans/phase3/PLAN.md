@@ -501,6 +501,10 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Depends on: 3B.10 (staging changes how often it bites)
   - Acceptance: tests; misses after tower took the aircraft (17 in 4 probe runs) mostly gone. Q's
     pick in play.
+  - Also (Q, 2026-12-12): soak seed 2 on 3A.18, 106 → 81 takeoffs, all on 31L. Missed windows 4 → 23 in
+    a loop at 31L's single line: each re-timed one waits about 5 min at the front, the line behind it
+    runs late, more miss. With release times and the traffic manager off: 111 → 116
+    (`investigations/3a18-soak.md`, "Seed 2"). Re-check seed 2 after 3B.11.
 
 ### Phase 3C: ATIS and pilot mistakes
 

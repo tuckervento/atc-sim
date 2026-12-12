@@ -37,6 +37,7 @@ export interface SoakTraffic {
 
 /** `airport`'s soak traffic for `seed` at `rates`. `sim0`: a sim of the airport, for which gates each type can use. */
 export function soakTraffic(airport: Airport, seed: number, rates: SoakRates, sim0: Sim): SoakTraffic {
-  const { arrivals, departures, terminals } = levelTraffic(airport, seed, rates, sim0, 0);
-  return { arrivals, departures, turnaround: { departShare: 0 }, terminals };
+  // The soak runs at the peak: times at the gate toward the short end, as the game's busy and peak (3A.18).
+  const { arrivals, departures, terminals } = levelTraffic(airport, seed, rates, sim0, { departShare: 0, widebodyDepartShare: 0, shape: 'short' });
+  return { arrivals, departures, turnaround: { departShare: 0, shape: 'short' }, terminals };
 }

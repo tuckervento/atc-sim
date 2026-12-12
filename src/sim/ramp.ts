@@ -117,10 +117,11 @@
 // from its flight-number permutation (src/web/game/traffic.ts), so they're unique in a session.
 // The default is the inbound's number plus one, for tests.
 //
-// Turnaround values (my proposal, Q to confirm; options, TurnaroundOptions):
-// - TURNAROUND_NARROWBODY_S 35–60 min and TURNAROUND_WIDEBODY_S 75–120 min at the gate, uniform.
-//   Mine, from the usual published figures: about 30–45 min for a short-haul narrowbody, 1.5–2 h
-//   or more for a long-haul widebody; a little longer at a busy hub. Phase 3's schedules replace it.
+// Turnaround values (options, TurnaroundOptions):
+// - TURNAROUND_NARROWBODY_S 30–60 min and TURNAROUND_WIDEBODY_S 50–90 min at the gate (Q, 3A.18; were
+//   35–60 and 75–120, mine). Drawn evenly by default; the game draws them toward the short end at
+//   busy and peak (`shape: 'short'`, `drawGateTimeS`: a normal centred a quarter of the way in,
+//   spread a fifth of the span, redrawn outside it; the curve is mine).
 // - WIDEBODY_SPAN_M 36: a widebody has a wingspan of 36 m or more, ICAO aerodrome reference code D
 //   and up (codes: C is 24 m up to 36 m, D 36 m up to 52 m). The span, not the type, because it's
 //   what the sim has for every type: every narrowbody it knows spans 35.8 m or less (A320 family,
@@ -128,6 +129,8 @@
 //   same split; 36 is the code boundary.
 // - TURNAROUND_DEPART_SHARE 0.8: 80% depart again, 20% towed. Mine: most aircraft at a hub gate
 //   leave again on their next flight; the rest are parked overnight or for maintenance.
+//   TURNAROUND_WIDEBODY_DEPART_SHARE 2/3 for widebodies (Q, 3A.18: 1 in 3 towed): JFK tows long
+//   turnarounds off their stands.
 //
 // Values [Builder] (PRD §8.3: "behavior details are [Proposal]"), with their basis. "Mine" means
 // my own reasoning, not a source.
@@ -162,13 +165,15 @@ import { emit, type Aircraft, type RampAircraft, type RampState, type Sim } from
 export const PUSH_READY_S: readonly [min: number, max: number] = [30, 90];
 /** A departure stream's spacing varies by this fraction either way, from the seeded RNG. */
 export const DEPARTURE_JITTER = 0.15;
-/** Turnaround time at the gate, seconds, for a narrowbody and a widebody (the header's "Turnarounds"). */
-export const TURNAROUND_NARROWBODY_S: readonly [min: number, max: number] = [35 * 60, 60 * 60];
-export const TURNAROUND_WIDEBODY_S: readonly [min: number, max: number] = [75 * 60, 120 * 60];
+/** Turnaround time at the gate, seconds, for a narrowbody and a widebody (the header's "Turnarounds"; Q, 3A.18). */
+export const TURNAROUND_NARROWBODY_S: readonly [min: number, max: number] = [30 * 60, 60 * 60];
+export const TURNAROUND_WIDEBODY_S: readonly [min: number, max: number] = [50 * 60, 90 * 60];
 /** A widebody, for its turnaround time: a wingspan of this or more, meters (ICAO aerodrome code D and up). */
 export const WIDEBODY_SPAN_M = 36;
 /** The share of parked arrivals that depart again; the rest are towed to a hangar. */
 export const TURNAROUND_DEPART_SHARE = 0.8;
+/** A widebody's: more are towed off their stands, as JFK does with long turnarounds (Q, 3A.18: 1 in 3). */
+export const TURNAROUND_WIDEBODY_DEPART_SHARE = 2 / 3;
 /** Mixed into the session's seed for the turnarounds' own generator. Any fixed value: it only has to differ from 0. */
 const TURNAROUND_SEED_MIX = 0x7a3a0d17;
 /** Mixed into the session's seed for release times' generator (release.ts). */
@@ -260,8 +265,12 @@ export interface TurnaroundOptions {
   narrowbodyS?: readonly [min: number, max: number];
   /** Time at the gate for a widebody (wingspan WIDEBODY_SPAN_M or more), seconds. */
   widebodyS?: readonly [min: number, max: number];
-  /** The share of arrivals that depart again, 0–1; the rest are towed to a hangar. */
+  /** The share of arrivals that depart again, 0–1; the rest are towed to a hangar. A widebody's is `widebodyDepartShare`. */
   departShare?: number;
+  /** A widebody's share that depart again. Default: `departShare` if that's given, else TURNAROUND_WIDEBODY_DEPART_SHARE. */
+  widebodyDepartShare?: number;
+  /** How times at the gate are drawn (`drawGateTimeS`): evenly across the span, or toward its shorter end (busy and peak; Q, 3A.18). Default even. */
+  shape?: GateTimeShape;
   /**
    * The new flight's callsign, for the `n`th arrival to turn into a departure (0, 1, …). It must
    * be unique in the session: no other aircraft may hold it then (addAircraft throws), and the
@@ -286,6 +295,8 @@ interface Turnaround {
   narrowbodyS: readonly [number, number];
   widebodyS: readonly [number, number];
   departShare: number;
+  widebodyDepartShare: number;
+  shape: GateTimeShape;
   callsign: (n: number, inbound: TurnaroundInbound) => string;
   destination: (n: number, inbound: TurnaroundInbound) => string | null;
 }
@@ -398,13 +409,17 @@ function turnaroundOf(options: TurnaroundOptions | false | undefined): Turnaroun
     narrowbodyS: options?.narrowbodyS ?? TURNAROUND_NARROWBODY_S,
     widebodyS: options?.widebodyS ?? TURNAROUND_WIDEBODY_S,
     departShare: options?.departShare ?? TURNAROUND_DEPART_SHARE,
+    widebodyDepartShare: options?.widebodyDepartShare ?? options?.departShare ?? TURNAROUND_WIDEBODY_DEPART_SHARE,
+    shape: options?.shape ?? 'even',
     callsign: options?.callsign ?? nextFlightNumber,
     destination: options?.destination ?? (() => null),
   };
   for (const [name, [lo, hi]] of [['narrowbodyS', t.narrowbodyS], ['widebodyS', t.widebodyS]] as const) {
     if (!(lo >= 0 && hi >= lo)) throw new Error(`turnaround ${name}: expected 0 ≤ min ≤ max seconds, got [${lo}, ${hi}]`);
   }
-  if (!(t.departShare >= 0 && t.departShare <= 1)) throw new Error(`turnaround departShare: expected 0–1, got ${t.departShare}`);
+  for (const [name, share] of [['departShare', t.departShare], ['widebodyDepartShare', t.widebodyDepartShare]] as const) {
+    if (!(share >= 0 && share <= 1)) throw new Error(`turnaround ${name}: expected 0–1, got ${share}`);
+  }
   return t;
 }
 
@@ -1246,7 +1261,7 @@ function planBlockedByParked(sim: Sim, gate: GateId, type: AircraftTypeCode, i: 
 /**
  * Whether the aircraft holding `r`'s gate will leave it under power, so needs a way out: a
  * departure at its gate (boarding or ready), a parked arrival whose turnaround is to depart, or an
- * arrival on its way to the gate while turnarounds can depart (it hasn't drawn one yet). Not a
+ * arrival on its way to the gate while turnarounds of its size can depart (it hasn't drawn one yet). Not a
  * towed arrival, nor one parked for good (added parked, or with turnarounds off).
  */
 function willPushBack(sim: Sim, r: RampAircraft): boolean {
@@ -1257,8 +1272,12 @@ function willPushBack(sim: Sim, r: RampAircraft): boolean {
     case 'parked':
       return r.turnaround?.then === 'depart';
     case 'called':
-    case 'taxi-in':
-      return sim.ramp.turnaround !== null && sim.ramp.turnaround.departShare > 0;
+    case 'taxi-in': {
+      // No turnaround drawn yet: whether its size can depart again (3A.18: a widebody's share is its own).
+      const t = sim.ramp.turnaround;
+      if (t === null) return false;
+      return (aircraftOf(sim, r.callsign).wingspanM >= WIDEBODY_SPAN_M ? t.widebodyDepartShare : t.departShare) > 0;
+    }
     default:
       return false;
   }
@@ -1537,10 +1556,50 @@ function drawTurnaround(sim: Sim, ac: Aircraft): RampAircraft['turnaround'] {
   const t = sim.ramp.turnaround;
   if (t === null) return null;
   const rng = sim.world.ramp.turnarounds.rng;
-  const [lo, hi] = ac.wingspanM >= WIDEBODY_SPAN_M ? t.widebodyS : t.narrowbodyS;
-  const atGateS = nextInRange(rng, lo, hi);
-  const then = nextFloat(rng) < t.departShare ? 'depart' : 'tow';
+  const wide = ac.wingspanM >= WIDEBODY_SPAN_M;
+  const atGateS = drawGateTimeS(rng, wide ? t.widebodyS : t.narrowbodyS, t.shape);
+  const then = nextFloat(rng) < (wide ? t.widebodyDepartShare : t.departShare) ? 'depart' : 'tow';
   return { tick: sim.world.tick + Math.round(atGateS * TICK_HZ), then };
+}
+
+/** How a turnaround's time at the gate is drawn: evenly across its span, or toward its shorter end (`drawGateTimeS`). */
+export type GateTimeShape = 'even' | 'short';
+
+/**
+ * The short curve (Q, 3A.18: "a normal distribution focused on the shorter end" at busy and peak):
+ * a normal centred this far into the span, with this spread, redrawn when outside it. Mine.
+ */
+const SHORT_CENTRE = 1 / 4;
+const SHORT_SPREAD = 1 / 5;
+
+/** A time at the gate in `span`, seconds, drawn from `rng` evenly or on the short curve. */
+export function drawGateTimeS(rng: Rng, span: readonly [min: number, max: number], shape: GateTimeShape): number {
+  const [lo, hi] = span;
+  if (shape === 'even' || hi === lo) return nextInRange(rng, lo, hi);
+  const [mean, sd] = [lo + (hi - lo) * SHORT_CENTRE, (hi - lo) * SHORT_SPREAD];
+  for (;;) {
+    // Box–Muller: 1 − u keeps the logarithm finite.
+    const z = Math.sqrt(-2 * Math.log(1 - nextFloat(rng))) * Math.cos(2 * Math.PI * nextFloat(rng));
+    const s = mean + sd * z;
+    if (s >= lo && s <= hi) return s;
+  }
+}
+
+/** The mean of `drawGateTimeS` over `span`, seconds: the middle, or the cut-off normal's mean. */
+export function gateTimeMeanS(span: readonly [min: number, max: number], shape: GateTimeShape): number {
+  const [lo, hi] = span;
+  if (shape === 'even' || hi === lo) return (lo + hi) / 2;
+  const [mean, sd] = [lo + (hi - lo) * SHORT_CENTRE, (hi - lo) * SHORT_SPREAD];
+  const [a, b] = [(lo - mean) / sd, (hi - mean) / sd];
+  const pdf = (x: number) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+  return mean + (sd * (pdf(a) - pdf(b))) / (normalCdf(b) - normalCdf(a));
+}
+
+/** The standard normal's distribution function (Abramowitz and Stegun 7.1.26, error under 1.5e-7). */
+function normalCdf(x: number): number {
+  const t = 1 / (1 + 0.3275911 * (Math.abs(x) / Math.SQRT2));
+  const erf = 1 - (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t) * Math.exp(-(x * x) / 2);
+  return x >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
 }
 
 /**
@@ -1549,9 +1608,11 @@ function drawTurnaround(sim: Sim, ac: Aircraft): RampAircraft['turnaround'] {
  * the gate is length-biased (a long stay is more likely to be under way at a given moment): drawn
  * with density ∝ T on [min, max]. Its time left is then uniform over that: r = v·T.
  */
-export function warmTurnaroundDraw(rng: Rng, span: readonly [min: number, max: number], departShare: number): { remainingS: number; then: 'depart' | 'tow' } {
+export function warmTurnaroundDraw(rng: Rng, span: readonly [min: number, max: number], departShare: number, shape: GateTimeShape = 'even'): { remainingS: number; then: 'depart' | 'tow' } {
   const [lo, hi] = span;
-  const totalS = Math.sqrt(lo * lo + nextFloat(rng) * (hi * hi - lo * lo));
+  // Length-biased: evenly, in closed form; on the curve, a draw kept with chance T / max.
+  let totalS = shape === 'even' ? Math.sqrt(lo * lo + nextFloat(rng) * (hi * hi - lo * lo)) : drawGateTimeS(rng, span, shape);
+  while (shape !== 'even' && nextFloat(rng) * hi > totalS) totalS = drawGateTimeS(rng, span, shape);
   const remainingS = nextFloat(rng) * totalS;
   const then = nextFloat(rng) < departShare ? 'depart' : 'tow';
   return { remainingS, then };
@@ -1575,8 +1636,8 @@ export function warmStartAt(sim: Sim, flight: WarmStartFlight): { gate: GateId; 
   const type = flight.type;
   const terminal = sim.index.airport.terminals.find((x) => x.id === flight.terminal);
   if (!terminal) throw new Error(`warm start: no terminal ${flight.terminal}`);
-  const span = AIRCRAFT_TYPES[type].wingspanM >= WIDEBODY_SPAN_M ? t.widebodyS : t.narrowbodyS;
-  const { remainingS, then } = warmTurnaroundDraw(sim.world.ramp.turnarounds.rng, span, t.departShare);
+  const wide = AIRCRAFT_TYPES[type].wingspanM >= WIDEBODY_SPAN_M;
+  const { remainingS, then } = warmTurnaroundDraw(sim.world.ramp.turnarounds.rng, wide ? t.widebodyS : t.narrowbodyS, wide ? t.widebodyDepartShare : t.departShare, t.shape);
   const free = sim.index.airport.gates.filter(
     (g) =>
       g.terminal === terminal.id &&

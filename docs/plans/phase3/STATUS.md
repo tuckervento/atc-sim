@@ -1,10 +1,20 @@
 # STATUS
 
-_Last updated: 2026-12-12 (3A.19 done: the ramp deadlock 3A.18's soak found; 3A.18 re-soaked on top, not yet committed)_
+_Last updated: 2026-12-12 (3A.18 done: gates for the traffic a terminal gets, on 3A.19; seed 2's drop logged under 3B.11)_
 
 ## Snapshot
 
-29 of 40 tasks done: 3A.1–3A.13, 3A.15–3A.17, 3A.19, 3B.1–3B.10, 3D.1 and 3D.4.
+30 of 40 tasks done: 3A.1–3A.13, 3A.15–3A.19, 3B.1–3B.10, 3D.1 and 3D.4.
+
+**3A.18:** gates for the traffic a terminal gets (Q, seed 12345: T8's widebodies queued, its narrowbody stands empty).
+- **Arrivals go to terminals by size:** widebodies by the widebody stands a terminal can fill at once,
+  narrowbodies by the rest, each over its time at the gate; then an airline of that terminal flying that size.
+- **Turnarounds:** narrowbodies 30–60 min, widebodies 50–90 (Q); toward the short end at busy and peak;
+  widebodies towed 1 in 3 (Q). The warm start follows.
+- **Seed 12345 at busy, T8:** arrivals waiting for a gate 125 min → 1. No terminal chronically full at busy
+  or peak; T7 at peak is the tightest (10 widebody arrival-minutes in 3 seeds).
+- **Soak 10 of 10, 976 takeoffs** (3A.19 alone 964). Seed 2 drops 106 → 81: a missed-window loop at 31L's
+  front, not 3A.18's (releases off: 111 → 116). Logged under 3B.11 (Q).
 
 **3A.19:** neighbours that can't push. Two departures at neighbouring gates, each one's only push blocked
 by the other parked, held each other 40–110 min and metering's places with them (`investigations/3a18-soak.md`).
@@ -74,10 +84,56 @@ silently didn't take. Those are 3B.9–3B.11. The clutter is 3A.15.
 Playtest B and after added 3B.9–3B.11 and 3A.15–3A.18.
 
 **Checks (3A.15–3A.17, built alongside 3A.18 by three helpers):** typecheck exit 0; `npm test` 1234 of 1234
-with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18's soak is in Next Up).
-Next: the look at 3A.18's soak, then Q orders.
+with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18's on 3A.19: its entry).
+Next: Q orders.
 
 ## Completed
+
+- [x] 3A.18 — Gates for the traffic a terminal gets — done 2026-12-12 (built 2026-12-11 on branch
+  `3A.18-on-main`, held for its soak; cherry-picked onto 3A.19 and finished inline on main). Q's verdict in
+  play **pending**. Decisions in Deviations "3A.18". Verified:
+  - **The build** (2026-12-11): `traffic-by-size.test.ts` and `turnaround-time.test.ts` new; `traffic`,
+    `warm-start` and `ramp-turnaround` tests updated.
+  - **`willPushBack` by size** (the open note): an arrival on its way in counts as a future pusher by its
+    own size's share. +1 test in `ramp.test.ts` ("by its own size's share"). Its first case was red before
+    the change; the second wasn't seen red (the run stopped at the first). Green after.
+  - **The scripted manual test** (`manual-test.test.ts`, `docs/phase1-manual-test.md`): failed on 3A.18 +
+    3A.19 (it passed on main and on 3A.18's old base). WJA3571 pushes 41 s later (1:56, was 1:15), so it
+    holds short of 31L at Z (7:55) 4 s after JBU7953 holds short of 31R at W (7:51); the test matched
+    cues in the doc's order only, missed JBU7953's, and never asked its crossing. Q: each aircraft's steps
+    in order, the two interleaved. Test and doc changed so, times re-derived; it passes on main (old order)
+    and on 3A.18 (new).
+  - typecheck exit 0; `npm test` 1239 of 1239; smoke 3 of 3, jammed 0.
+  - **Soak 10 of 10,** jammed 0, collisions 0, lost 0: takeoffs 102, 81, 98, 93, 109, 92, 97, 93, 106,
+    105 = **976** (3A.19 alone 964). Its suite failed one other test by timeout: ramp-safety's T4 alley
+    (152.8 s against 120 s, beside the ten seeds). Alone: 60.2 s on 3A.18, 60.4 s on main. Contention.
+  - **Seed 12345 at busy, T8** (`investigations/3a18-t8-scan.mjs`), main → 3A.18: arrivals waiting for a
+    gate 125 min → 1 (longest 55 → 1); every other terminal 0 both.
+  - **Stand use** (`investigations/3a18-stand-use.mjs`; the soak's harness and bot, 180 min, seeds 1–3,
+    main → 3A.18; capacity: 3A.18's stands filled at once, `atOnce`; widebody use = widebodies at gates /
+    `atOnce.wide`, all = everything at gates / both):
+
+    | busy | atOnce wide/narrow | wide use mean | wide p95 (max) | all use mean | widebody arrival-min with no gate |
+    |---|---|---|---|---|---|
+    | T1 | 5.2 / 2.8 | 0.31 → 0.23 | 0.97 → 0.58 | 0.20 → 0.21 | 0 → 0 |
+    | T4 | 30 / 19 | 0.28 → 0.12 | 0.63 → 0.27 | 0.20 → 0.13 | 3 → 0 |
+    | T5 | 0 / 24.4 | – | – | 0.27 → 0.18 | 0 → 0 |
+    | T7 | 4.0 / 4.0 | 0.11 → 0.24 | 0.50 → 0.75 | 0.18 → 0.21 | 0 → 0 |
+    | T8 | 10.4 / 18.6 | 0.38 → 0.13 | 0.87 → 0.67 | 0.19 → 0.15 | 20 → 0 |
+
+    | peak | | | | | |
+    |---|---|---|---|---|---|
+    | T1 | | 0.47 → 0.45 | 0.97 → 0.97 | 0.32 → 0.38 | 0 → 0 |
+    | T4 | | 0.43 → 0.22 | 0.83 → 0.47 | 0.30 → 0.23 | 1 → 0 |
+    | T5 | | – | – | 0.41 → 0.32 | 0 → 0 |
+    | T7 | | 0.26 → 0.36 | 0.75 → **1.25** | 0.35 → 0.43 | 0 → **10** |
+    | T8 | | 0.49 → 0.29 | 0.87 → 0.77 | 0.24 → 0.25 | 38 → 10 |
+
+    Narrowbody arrivals never waited for a gate, either tree. None chronically full; T7 at peak is the
+    tightest: at or over its widebody count 37 of 540 sampled minutes (`atOnce` is a greedy fill, so the
+    ramp sometimes fits one more). The peak runs reproduce the soak's seeds 1–3 exactly.
+  - **Seed 2** (`investigations/3a18-soak.md`, "Seed 2"): 106 → 81, all on 31L; release windows, not the
+    ramp; logged under 3B.11 (PLAN.md), Q.
 
 - [x] 3A.15 — Declutter — done 2026-12-11 (a helper in a worktree; reviewed and merged by me).
   Q's verdict in play **pending**. Decisions in Deviations "3A.15". Verified:
@@ -116,7 +172,7 @@ Next: the look at 3A.18's soak, then Q orders.
     correctly. Q to try it in play.
   - typecheck exit 0; `npm test` 1234 of 1234 with 3A.15, 3A.16 and 3A.18; `npm run test:smoke` 3 of 3
     (the bot never calls a tug); the full soak 10 of 10, with 3A.18.
-- [x] 3A.19 — Neighbours that can't push — done 2026-12-12 (me, inline on main; not committed). No play
+- [x] 3A.19 — Neighbours that can't push — done 2026-12-12 (me, inline on main; committed 20534bc). No play
   check: it's the ramp's own. Decisions in Deviations "3A.19". Verified:
   - **The streams** (`rampSpawns`, `choosePlan`/`wayOutBlocker` with departures, `keepsWaysOut`):
     `ramp.test.ts`, T1 g632238190/191 (B77W) and T4 g1010401581/583 (B738/B739). Red on main (spawned at
@@ -1640,6 +1696,26 @@ Next: the look at 3A.18's soak, then Q orders.
 - **Crossings name the runway by the end in use.** Gridlocks list the aircraft in the cycle's order.
 - **The bottom-left box hides while a report is up** (mine): it covered the report's buttons.
 
+### 3A.18 — Gates for the traffic a terminal gets (2026-12-12)
+
+- **By size, not by terminal** (Q): each terminal's widebody arrivals by the widebody stands it can fill at
+  once (`atOnceOf`: parked in the data's order, each where it fits), narrowbodies by the stands beyond
+  those; each over that size's mean time at the gate.
+- **Turnarounds** (Q): narrowbodies 30–60 min, widebodies 50–90; widebodies towed 1 in 3
+  (`TURNAROUND_WIDEBODY_DEPART_SHARE` 2/3). At busy and peak drawn toward the short end (Q: "a normal
+  distribution focused on the shorter end"); the curve is mine: centred a quarter in, spread a fifth of
+  the span, redrawn outside it. Even at light and moderate. The soak draws short (it runs at peak).
+- **`willPushBack` by the arrival's own size's share** (mine, the open note): no change in the game or the
+  soak today (both shares above 0, or both 0); right for options that set them apart.
+- **The scripted manual test interleaves the two aircraft** (Q, 2026-12-12, option 2 of 3): each
+  aircraft's steps in order, the doc saying steps 6 and 7 can come either way round. Re-deriving the order
+  alone would leave them 4 s apart, to flip again.
+- **Stand use is measured in the soak's harness** (mine): the game has no bot to play the traffic. The soak
+  tows every arrival, the game departs 80%; times at the gate are the same draw.
+- **Seed 2's drop is 3B.11's** (Q): logged there, re-checked after it.
+- **Ramp-safety's T4 alley times out beside the soak's seeds** (60 s alone, 120 s limit; twice now): not
+  changed. Q's call: raise its timeout or leave it.
+
 ### 3A.19 — Neighbours that can't push (2026-12-12)
 
 - **Separate from 3A.18, both fixes** (Q): the deadlock was on main already (2 of 10 seeds).
@@ -1776,27 +1852,17 @@ Next: the look at 3A.18's soak, then Q orders.
 
 ## Next Up
 
-- **3A.18 (gates for the traffic a terminal gets): built, not committed,** held for a look at its soak
-  (Q, 2026-12-11): seeds 2, 4 and 8 took off fewer than at 3B.10, and seed 8 had go-arounds.
-  - **Handoff (uncommitted):** the change is branch `3A.18-on-main` (d973a19, on main). The soak
-    comparison, theories and next step are in `investigations/3a18-soak.md`. Its STATUS entry isn't written yet.
-  - **The look (2026-12-11): the lost takeoffs are a ramp deadlock, already on main.** Two departures at
-    neighbouring gates, each the other's push blocker, both `ready`, hold metering's places for up to 110
-    min. Main has it on 2 of 10 seeds (T1's g632238190 ↔ g632238191); 3A.18 adds a T4 pair and more
-    seeds. Seed 8's go-arounds: DAL9032 stuck on its exit behind VIR9519 with JAL112 lined up behind it
-    (whose VIR9519 is, not looked at). **Q: fix it first, as its own task, both ways: 3A.19.** 3A.18 waits
-    for it, then is re-soaked.
-- **3A.19: done (2026-12-12), not committed.** 3A.18 re-soaked on top: 10 of 10, 976 takeoffs. 3A.18 resumes:
-  - Rebase `3A.18-on-main` onto 3A.19 (it applied cleanly in a scratch worktree), write its STATUS entry.
-  - Seed 2 is still low on 3A.18 (81 against 106 on 3A.19 alone; 23 missed windows): look before merging.
-  - `willPushBack` counts arrivals on their way as future pushers by `departShare > 0` only; 3A.18's
-    `widebodyDepartShare` isn't looked at.
-- **Then Q orders the next task.** Eligible by PLAN:
-  - from playtest B: 3B.11 (gentler missed windows);
+- **Q orders the next task.** Eligible by PLAN:
+  - from playtest B: 3B.11 (gentler missed windows), now with soak seed 2 on 3A.18 to re-check (106 → 81,
+    a missed-window loop at 31L's front; PLAN.md 3B.11, `investigations/3a18-soak.md`);
   - 3C.1 (ATIS); 3A.14 (4L/4R; design with Q first), 3D.2, 3D.3.
+- **Open from 3A.18, for Q:**
+  - ramp-safety's T4 alley times out inside the soak suite (contention; 60 s alone, 120 s limit): raise it?
+  - T7 at peak is the tightest terminal for widebodies (10 arrival-minutes in 3 seeds): watch in play?
+  - Not looked at: why the bot didn't park AFR1589 / DLH615 on seed 2 (re-timed 20–26 min out).
 - **Carry:**
   - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways),
     3B.10 (stage on JA/JB with release times); 3A.15 (help, the filtered log, OUT, the notice); 3A.16 (an
-    opened report); 3A.17 (T, T on a tug that's coming).
+    opened report); 3A.17 (T, T on a tug that's coming); 3A.18 (seed 12345 at busy: T8's widebodies find gates).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

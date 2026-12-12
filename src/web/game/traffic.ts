@@ -23,8 +23,8 @@
 import { configurationIdOf } from '../../airport/graph.ts';
 import type { Airport, PeakTraffic, Terminal, TerminalId } from '../../airport/types.ts';
 import { isAircraftType } from '../../sim/aircraft-types.ts';
-import { departurePlanFor, TURNAROUND_NARROWBODY_S, TURNAROUND_WIDEBODY_S, WIDEBODY_SPAN_M } from '../../sim/ramp.ts';
-import { AIRCRAFT_TYPES, canDepartFrom, type AircraftTypeCode, type ArrivalStream, type DepartureStream, type Sim, type WarmStartTerminal } from '../../sim/sim.ts';
+import { departurePlanFor, gateTimeMeanS, TURNAROUND_DEPART_SHARE, TURNAROUND_NARROWBODY_S, TURNAROUND_WIDEBODY_DEPART_SHARE, TURNAROUND_WIDEBODY_S, WIDEBODY_SPAN_M, type GateTimeShape } from '../../sim/ramp.ts';
+import { addAircraft, AIRCRAFT_TYPES, canDepartFrom, createSim, type AircraftTypeCode, type ArrivalStream, type DepartureStream, type Sim, type WarmStartTerminal } from '../../sim/sim.ts';
 import type { TrafficManagerOptions } from '../../sim/traffic-manager.ts';
 
 export interface TrafficRates {
@@ -276,11 +276,16 @@ function hash(a: number, b: number, c: number, d: number): number {
 //   arrivals come from parked arrivals departing again (ramp.ts, TURNAROUND_DEPART_SHARE in the
 //   game; 0 in the soak, which tows every arrival), and the departure streams make up the rest,
 //   the same from each terminal with traffic.
-// - Each arrival's terminal is weighted by what its gates can hold (Q's F1, 1.14): its usable
-//   gates over its mean time at the gate, so every terminal fills to the same share. Picked
-//   uniformly, T1 and T7 would need 141% and 107% of their gates at the peak. An arrival's airline
-//   and type are the ones a flight from that terminal would have; its number is its own stream's,
-//   so callsigns stay unique. (Moved from the soak's traffic, unchanged.)
+// - Arrivals go to terminals by aircraft size (3A.18; Q, seed 12345: T8's widebodies queued while
+//   its narrowbody stands stood empty). Each terminal gets widebodies by the widebody stands it can
+//   fill at once (`atOnce`), and narrowbodies by the stands only a narrowbody would use then, each
+//   over that size's mean time at the gate; so every terminal's stands of each size fill to the
+//   same share. Then an airline of that terminal flying that size. An arrival's number is its own
+//   stream's, so callsigns stay unique.
+//   - Before, by all a terminal's usable gates (Q's F1, 1.14), as if any stand took any aircraft: at
+//     busy T8 got 6 arrivals an hour, three-quarters widebodies, for about 10 widebody stands.
+// - Turnaround times are drawn evenly at light and moderate, and toward the short end at busy and
+//   peak (`levelTurnaround`; Q, 3A.18).
 
 /** A level's fraction of the peak (Q, 2026-12-06). */
 export const TRAFFIC_LEVELS = { light: 0.25, moderate: 0.5, busy: 0.75, peak: 1 } as const;
@@ -334,10 +339,16 @@ export interface TerminalLoad {
   /** Its gates that some type of its mix can use, and how many each type can. */
   usableGates: number;
   gatesByType: ReadonlyMap<AircraftTypeCode, number>;
-  /** Mean time at a gate over its mix, seconds. */
+  /** Mean time at a gate over its arrivals, seconds. */
   meanGateS: number;
   /** Its share of the arrivals. */
   share: number;
+  /** Stands it can fill at once (3A.18): widebodies, and narrowbodies beyond those (stands only a narrowbody would use then). */
+  atOnce: { wide: number; narrow: number };
+  /** Mean time at a gate, by size, seconds. */
+  gateTimeS: { wide: number; narrow: number };
+  /** Of its arrivals, the share that are widebodies. */
+  wideShare: number;
 }
 
 export interface LevelTraffic {
@@ -352,25 +363,80 @@ export interface LevelTraffic {
 /** How many of each terminal's flights are sampled for its type mix. */
 const MIX_SAMPLE = 2000;
 
-/** A type's mean time at the gate (the ramp's default turnaround), seconds. */
-export function meanGateS(type: AircraftTypeCode): number {
-  const [lo, hi] = AIRCRAFT_TYPES[type].wingspanM >= WIDEBODY_SPAN_M ? TURNAROUND_WIDEBODY_S : TURNAROUND_NARROWBODY_S;
-  return (lo + hi) / 2;
+/** A widebody, for the stands it takes and its time at the gate (the ramp's WIDEBODY_SPAN_M). */
+function isWide(type: AircraftTypeCode): boolean {
+  return AIRCRAFT_TYPES[type].wingspanM >= WIDEBODY_SPAN_M;
 }
+
+/** A type's mean time at the gate (the ramp's default turnaround, drawn as `shape`), seconds. */
+export function meanGateS(type: AircraftTypeCode, shape: GateTimeShape = 'even'): number {
+  return gateTimeMeanS(isWide(type) ? TURNAROUND_WIDEBODY_S : TURNAROUND_NARROWBODY_S, shape);
+}
+
+/** A level's turnarounds: who departs again (the rest are towed), and how times at the gate are drawn (Q, 3A.18). */
+export interface LevelTurnaround {
+  departShare: number;
+  widebodyDepartShare: number;
+  shape: GateTimeShape;
+}
+
+/** Evenly at light and moderate; toward the short end at busy and peak (Q, 3A.18). The ramp's shares. */
+export function levelTurnaround(level: TrafficLevel): LevelTurnaround {
+  return { departShare: TURNAROUND_DEPART_SHARE, widebodyDepartShare: TURNAROUND_WIDEBODY_DEPART_SHARE, shape: level === 'busy' || level === 'peak' ? 'short' : 'even' };
+}
+
+/**
+ * How many `type` can be parked at `terminal`'s gates at once: parked at them in the data's order,
+ * each where it fits clear of the ones before, on an empty copy of `sim0`'s airport (3A.18).
+ * Neighbouring stands can rule each other out: at KJFK's T8, 10 of the 12 a B77W fits. Cached.
+ */
+function atOnceOf(sim0: Sim, terminal: TerminalId, type: AircraftTypeCode): number {
+  let byKey = AT_ONCE.get(sim0.index);
+  if (!byKey) AT_ONCE.set(sim0.index, (byKey = new Map()));
+  const key = `${terminal}|${type}`;
+  const known = byKey.get(key);
+  if (known !== undefined) return known;
+  const sim = createSim(sim0.index, { seed: 1, turnaround: false });
+  let n = 0;
+  for (const gate of sim0.index.airport.gates) {
+    if (gate.terminal !== terminal || 'unable' in departurePlanFor(sim, gate.id, type)) continue;
+    try {
+      addAircraft(sim, { callsign: `ATONCE${n}`, type, role: 'arrival', at: { kind: 'gate', gate: gate.id } });
+      n += 1;
+    } catch (e) {
+      // Taken or blocked by a neighbour already parked: the stand isn't usable at the same time.
+      if (!(e instanceof Error) || !/is (taken|blocked)/.test(e.message)) throw e;
+    }
+  }
+  byKey.set(key, n);
+  return n;
+}
+
+const AT_ONCE = new WeakMap<Sim['index'], Map<string, number>>();
 
 /**
  * `airport`'s traffic for `seed` at `rates` (a level's, `levelRates`): arrival streams at their
  * runway ends' rates, to terminals by gate share; departure streams carrying what turnarounds
  * (`turnaroundShare` of arrivals) don't. `sim0`: a sim of the airport, for which gates each type can use.
  */
-export function levelTraffic(airport: Airport, seed: number, rates: PeakTraffic, sim0: Sim, turnaroundShare: number): LevelTraffic {
+export function levelTraffic(airport: Airport, seed: number, rates: PeakTraffic, sim0: Sim, turnaround: LevelTurnaround): LevelTraffic {
   const base = trafficFor(airport, seed, { arrivalsPerHourPerRunway: 0, departuresPerHourPerTerminal: 0 }, (terminal, type) => canDepartFrom(sim0, terminal, type));
   const arrivalsPerHour = base.arrivals.reduce((sum, a) => sum + (rates.arrivalsPerHour[a.runwayEnd] ?? 0), 0);
-  const fromStreams = Math.max(0, rates.departuresPerHour - turnaroundShare * arrivalsPerHour);
+  const terminals = base.departures.map((d) => load(airport, sim0, d, turnaround.shape));
+  // Each terminal and size by the stands it can fill at once over that size's time at the gate.
+  const weights = terminals.map((t) => ({ wide: t.atOnce.wide / t.gateTimeS.wide, narrow: t.atOnce.narrow / t.gateTimeS.narrow }));
+  const total = weights.reduce((sum, w) => sum + w.wide + w.narrow, 0);
+  terminals.forEach((t, k) => {
+    const w = weights[k] ?? { wide: 0, narrow: 0 };
+    t.share = (w.wide + w.narrow) / total;
+    t.wideShare = w.wide + w.narrow === 0 ? 0 : w.wide / (w.wide + w.narrow);
+    t.meanGateS = t.wideShare * t.gateTimeS.wide + (1 - t.wideShare) * t.gateTimeS.narrow;
+  });
+  // Turnarounds that depart again are part of the level's departures; the streams make up the rest.
+  const wideArrivals = terminals.reduce((sum, t) => sum + t.share * t.wideShare, 0) * arrivalsPerHour;
+  const turned = wideArrivals * turnaround.widebodyDepartShare + (arrivalsPerHour - wideArrivals) * turnaround.departShare;
+  const fromStreams = Math.max(0, rates.departuresPerHour - turned);
   const departures = base.departures.map((d) => ({ ...d, perHour: fromStreams / base.departures.length }));
-  const terminals = base.departures.map((d) => load(airport, sim0, d));
-  const total = terminals.reduce((sum, t) => sum + t.usableGates / t.meanGateS, 0);
-  for (const t of terminals) t.share = t.usableGates / t.meanGateS / total;
   const arrivals = base.arrivals.map((a, i): ArrivalStream => {
     const perHour = rates.arrivalsPerHour[a.runwayEnd];
     if (perHour === undefined) throw new Error(`traffic: no arrival rate for ${a.runwayEnd}`);
@@ -380,8 +446,15 @@ export function levelTraffic(airport: Airport, seed: number, rates: PeakTraffic,
       flight: (n) => {
         const own = a.flight(n);
         if (!own.airline) throw new Error(`traffic: arrival ${own.callsign} has no airline`);
-        const like = departures[pickShare(terminals, unit(seed, i, n))]?.flight(n);
-        if (!like?.airline) throw new Error(`traffic: no flight to model arrival ${own.callsign} on`);
+        const u = unit(seed, i, n);
+        const k = pickShare(terminals, u);
+        const t = terminals[k];
+        const stream = departures[k];
+        if (!t || !stream) throw new Error(`traffic: no terminal for arrival ${own.callsign}`);
+        // Its size by the terminal's split, from where `u` fell in the terminal's share: then a flight of that size from it.
+        const wide = unit(seed, i, n + 0x5a5a) < t.wideShare;
+        const like = flightOfSize(stream, n, wide);
+        if (!like.airline) throw new Error(`traffic: no flight to model arrival ${own.callsign} on`);
         return { callsign: `${like.airline}${own.callsign.slice(own.airline.length)}`, type: like.type, terminal: like.terminal, airline: like.airline };
       },
     };
@@ -389,7 +462,19 @@ export function levelTraffic(airport: Airport, seed: number, rates: PeakTraffic,
   return { arrivals, departures, skipped: base.skipped, turnaroundCallsign: base.turnaroundCallsign, turnaroundDestination: base.turnaroundDestination, terminals };
 }
 
-function load(airport: Airport, sim0: Sim, stream: DepartureStream): TerminalLoad {
+/** Tries per flight of a size from a terminal's stream before giving up: a size it has is at least a few percent of its flights. */
+const SIZE_TRIES = 400;
+
+/** A flight of `stream` of the size asked: its flights from `n` on, the first that is. Throws if none in SIZE_TRIES. */
+function flightOfSize(stream: DepartureStream, n: number, wide: boolean) {
+  for (let j = 0; j < SIZE_TRIES; j++) {
+    const f = stream.flight(n * SIZE_TRIES + j);
+    if (isAircraftType(f.type) && isWide(f.type) === wide) return f;
+  }
+  throw new Error(`traffic: no ${wide ? 'widebody' : 'narrowbody'} in ${SIZE_TRIES} flights of a stream`);
+}
+
+function load(airport: Airport, sim0: Sim, stream: DepartureStream, shape: GateTimeShape): TerminalLoad {
   const counts = new Map<AircraftTypeCode, number>();
   let terminal: TerminalId | null = null;
   for (let n = 0; n < MIX_SAMPLE; n++) {
@@ -404,8 +489,17 @@ function load(airport: Airport, sim0: Sim, stream: DepartureStream): TerminalLoa
   const fits = (gate: string, type: AircraftTypeCode) => !('unable' in departurePlanFor(sim0, gate, type));
   const gatesByType = new Map<AircraftTypeCode, number>([...mix.keys()].map((type) => [type, gates.filter((g) => fits(g.id, type)).length]));
   const usableGates = gates.filter((g) => [...mix.keys()].some((type) => fits(g.id, type))).length;
-  const meanGate = [...mix].reduce((sum, [type, p]) => sum + p * meanGateS(type), 0);
-  return { terminal, mix, usableGates, gatesByType, meanGateS: meanGate, share: 0 };
+  // By size: the mix's own average of how many of each type fit at once.
+  const sized = (wide: boolean) => {
+    const types = [...mix].filter(([type]) => isWide(type) === wide);
+    const weight = types.reduce((sum, [, p]) => sum + p, 0);
+    return weight === 0 ? 0 : types.reduce((sum, [type, p]) => sum + (p / weight) * atOnceOf(sim0, terminal, type), 0);
+  };
+  const [wideAtOnce, anyAtOnce] = [sized(true), sized(false)];
+  // A narrowbody can take a widebody's stand too: the narrowbodies' own are those beyond the widebodies'.
+  const atOnce = { wide: wideAtOnce, narrow: Math.max(0, anyAtOnce - wideAtOnce) };
+  const gateTimeS = { wide: gateTimeMeanS(TURNAROUND_WIDEBODY_S, shape), narrow: gateTimeMeanS(TURNAROUND_NARROWBODY_S, shape) };
+  return { terminal, mix, usableGates, gatesByType, meanGateS: 0, share: 0, atOnce, gateTimeS, wideShare: 0 };
 }
 
 /** The index of the terminal `u` (in [0, 1)) falls to, by share. */
@@ -437,9 +531,9 @@ function unit(a: number, b: number, c: number): number {
 // hour × its mean time at a gate (`TerminalLoad`), rounded. The sim parks them, passing over a
 // flight with no gate free for the next, and stops short at a full terminal, saying so (ramp.ts,
 // "Warm start"); it draws each one's time left. At most WARM_MAX_FILL of a terminal's usable gates are
-// filled, leaving the rest for arrivals (Q). A terminal's candidates are flights from its
-// departure stream (the same mix as its arrivals), each accepted with probability
-// meanGateS(type) / the longest: caught at a given moment, a long stay is the likelier, so the
+// filled, leaving the rest for arrivals (Q). A terminal's candidates are flights of its departure
+// stream of the size drawn: a widebody with its share of arrivals times its time at the gate, over
+// the terminal's mean (3A.18): caught at a given moment, a long stay is the likelier, so the
 // widebodies are more of what's parked than of what flies. The session names the parked ones
 // from the turnarounds' countdown, ahead of the turnarounds (session.ts).
 
@@ -449,22 +543,12 @@ export function warmStartTerminals(traffic: LevelTraffic, rates: PeakTraffic, se
   return traffic.terminals.map((load, i): WarmStartTerminal => {
     const stream = traffic.departures[i];
     if (!stream) throw new Error(`traffic: no departure stream for ${load.terminal}`);
-    const longest = Math.max(...[...load.mix.keys()].map(meanGateS));
-    // The accepted flights so far, and the stream index the next try is at.
-    const accepted: { type: AircraftTypeCode; airline: string }[] = [];
-    let next = 0;
+    // Parked at a given moment: a widebody by its share of arrivals times its time at the gate.
+    const wideParked = load.meanGateS === 0 ? 0 : (load.wideShare * load.gateTimeS.wide) / load.meanGateS;
     const candidate = (m: number) => {
-      while (accepted.length <= m) {
-        if (next >= (m + 1) * WARM_TRIES) throw new Error(`traffic: warm start at ${load.terminal} accepted ${accepted.length} flights in ${next} tries`);
-        const like = stream.flight(next);
-        const u = unit(seed, -1 - i, next);
-        next += 1;
-        if (!like.airline || !isAircraftType(like.type)) throw new Error(`traffic: ${like.callsign} has no airline or an unknown type`);
-        if (u < meanGateS(like.type) / longest) accepted.push({ type: like.type, airline: like.airline });
-      }
-      const flight = accepted[m];
-      if (!flight) throw new Error(`traffic: warm start candidate ${m} missing`);
-      return flight;
+      const like = flightOfSize(stream, m, unit(seed, -1 - i, m) < wideParked);
+      if (!like.airline || !isAircraftType(like.type)) throw new Error(`traffic: ${like.callsign} has no airline or an unknown type`);
+      return { type: like.type, airline: like.airline };
     };
     // Steady state, capped so arrivals find gates (Q, 3A.10): an airport whose traffic is more
     // than its gates hold (TEST) would otherwise open with its terminals full.
@@ -475,5 +559,3 @@ export function warmStartTerminals(traffic: LevelTraffic, rates: PeakTraffic, se
 
 /** Warm start fills at most this share of a terminal's usable gates, leaving the rest for arrivals (Q, 3A.10; the value is mine, for playtest A). */
 export const WARM_MAX_FILL = 0.5;
-/** Tries per accepted candidate before the sampling gives up: acceptance is at least the shortest stay over the longest (35–60 against 75–120 min: about 0.49). */
-const WARM_TRIES = 50;

@@ -617,6 +617,23 @@ describe("gates an arrival can be given (gatesFor, the ramp's own test)", () => 
     expect(withNeighbours('depart')).not.toContain('g974788090');
   });
 
+  it("counts a neighbour still taxiing in as one that will push back by its own size's share: B77Ws on their way to g1011515857/859 keep g974788090 from a B77W only when widebodies depart again (3A.18: widebodyDepartShare) (KJFK)", () => {
+    const withIncoming = (turnaround: { departShare: number; widebodyDepartShare: number }) => {
+      const sim = createSim(KJFK, { seed: 1, turnaround });
+      for (const [callsign, gate] of [['AAL1', 'g1011515857'], ['QTR1', 'g1011515859']] as const) {
+        addAircraft(sim, { callsign, type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'gate', gate } });
+        const r = sim.world.ramp.aircraft.find((x) => x.callsign === callsign);
+        if (!r) throw new Error(`no ramp record for ${callsign}`);
+        // On its way in: no turnaround drawn yet, so the share says whether it will push back.
+        Object.assign(r, { phase: 'taxi-in', turnaround: null });
+      }
+      addAircraft(sim, { callsign: 'CPA1', type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+      return gatesFor(sim, 'CPA1');
+    };
+    expect(withIncoming({ departShare: 0.8, widebodyDepartShare: 0 })).toContain('g974788090');
+    expect(withIncoming({ departShare: 0, widebodyDepartShare: 1 })).not.toContain('g974788090');
+  });
+
   it("from one entrance: a B77W for T8 reaches one gate from S (the north pier's north face), and none once that's taken, but some from NC (1.14, C3 seed 3, BAW3934) (KJFK)", () => {
     const sim = createSim(KJFK, { seed: 1 });
     addAircraft(sim, { callsign: 'BAW1', type: 'B77W', role: 'arrival', terminal: 'T8', at: { kind: 'node', node: 'n45349123', arrivedVia: null } });

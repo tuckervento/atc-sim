@@ -220,7 +220,7 @@ describe('a turnaround that has to wait', () => {
 });
 
 describe('the defaults', () => {
-  it('narrowbodies turn in 35–60 min and widebodies in 75–120 min at the gate; about 80% depart again, the rest are towed', () => {
+  it('narrowbodies turn in 30–60 min and widebodies in 50–90 min at the gate (Q, 3A.18); about 80% of narrowbodies and two-thirds of widebodies depart again, the rest are towed', () => {
     const minutes = (sim: Sim) => {
       const r = sim.world.ramp.aircraft[0];
       if (!r?.turnaround) throw new Error('no turnaround drawn');
@@ -228,14 +228,15 @@ describe('the defaults', () => {
     };
     const narrow = Array.from({ length: 100 }, (_, i) => minutes(parkedAtB1(undefined, i + 1).sim));
     const wide = Array.from({ length: 20 }, (_, i) => minutes(parkedAtT4(undefined, i + 1, 'B77W').sim));
-    for (const n of narrow) expect(n.min >= 35 && n.min <= 60, `${n.min}`).toBe(true);
-    for (const w of wide) expect(w.min >= 75 && w.min <= 120, `${w.min}`).toBe(true);
+    for (const n of narrow) expect(n.min >= 30 && n.min <= 60, `${n.min}`).toBe(true);
+    for (const w of wide) expect(w.min >= 50 && w.min <= 90, `${w.min}`).toBe(true);
     // Spread over the span, not stuck at one end.
-    expect(Math.min(...narrow.map((n) => n.min))).toBeLessThan(40);
+    expect(Math.min(...narrow.map((n) => n.min))).toBeLessThan(35);
     expect(Math.max(...narrow.map((n) => n.min))).toBeGreaterThan(55);
+    // 80 of the 100 narrowbodies and about 13 of the 20 widebodies, give or take.
     const departs = [...narrow, ...wide].filter((x) => x.then === 'depart').length;
-    expect(departs).toBeGreaterThanOrEqual(84);
-    expect(departs).toBeLessThanOrEqual(108);
+    expect(departs).toBeGreaterThanOrEqual(81);
+    expect(departs).toBeLessThanOrEqual(105);
   }, 30_000);
 });
 
