@@ -25,6 +25,10 @@
 // - Departures at a "ramp edge" stand at one of their terminal's ramp entrances; arrivals that
 //   "just exited 31R onto KD" are stopped on KD.
 //
+// - Lines 21 and 22 are scored as refusals (Q, 3D.3): their scripts route over Kilo Charlie and
+//   Kilo Kilo, which KJFK doesn't have, so the reader (P.9) refuses them and no command can match.
+//   The right answer for a nonexistent taxiway is "not understood" (say again), `refusal` below.
+//
 // Phase 0 context with no place in 2.3's format, so dropped on every line: the ATIS line
 // ("information Papa, altimeter 2992"), each departure's destination, and the notes on flights
 // that aren't the line's addressee (tower's approvals for QTR701 and SWR17, AFR23's release
@@ -60,8 +64,15 @@ export interface Line {
   num: string;
   /** What Q said (script.md `say`): the reference transcript. */
   say: string;
-  /** script.md `expected`, in terse form; null for the unscored line. */
+  /** script.md `expected`, in terse form; null for the unscored line and for a `refusal` line. */
   expected: string | null;
+  /**
+   * The line is scored as a refusal: its script names a taxiway KJFK doesn't have (script.md
+   * marks KC and KK [?]), which the reader refuses (P.9), so the right outcome is a "not
+   * understood", never a command. `scriptExpected` is script.md's `expected`, kept so a test
+   * pins the fixture to the script; `nonexistent` is the taxiway the test checks KJFK lacks.
+   */
+  refusal?: { scriptExpected: string; nonexistent: string };
   /** The addressee's state on this line, where it differs from its base. */
   states: Readonly<Record<string, Partial<FlightState>>>;
   /** Phase 0 context for this line that 2.3's format has no place for. */
@@ -144,11 +155,12 @@ export const LINES: readonly Line[] = [
   { num: '18', say: 'Swiss one seven heavy, go ahead and cross two two right at Yankee, then hold short of Bravo.', expected: 'SWR17 cross 22R at Y, hs B', states: {}, dropped: ['tower approved: cross 22R at Y'] },
   { num: '19', say: 'Qatari seven zero one heavy, at Kilo Echo, cross three one right, then Kilo to three one left.', expected: 'QTR701 cross 31R at KE, taxi 31L via K', states: {}, dropped: ['tower approved: cross 31R at KE'] },
   { num: '20', say: 'Air France two three heavy, exit the line at the next left, Kilo Delta, and hold on the pad.', expected: 'AFR23 taxi pad via L:KD', states: {}, dropped: ['"in the runway 31L departure line" (the sim says "stopped for traffic on K")', 'its release time is still 20 minutes away'] },
-  { num: '21', say: 'Delta twelve oh four, bad news, ground stop for Atlanta, take the next right at Kilo Charlie and head over to the penalty box.', expected: 'DAL1204 ground-stop ATL, taxi penalty via R:KC', states: {}, dropped: ['"in the runway 31L departure line"', 'its destination, ATL', 'traffic management has just issued a ground stop for ATL'] },
+  { num: '21', say: 'Delta twelve oh four, bad news, ground stop for Atlanta, take the next right at Kilo Charlie and head over to the penalty box.', expected: null, refusal: { scriptExpected: 'DAL1204 ground-stop ATL, taxi penalty via R:KC', nonexistent: 'KC' }, states: {}, dropped: ['"in the runway 31L departure line"', 'its destination, ATL', 'traffic management has just issued a ground stop for ATL'] },
   {
     num: '22',
     say: 'JetBlue six one five, release time one four five two for you, taxi to the pad via Alpha, Kilo Kilo, and sit tight.',
-    expected: 'JBU615 release 1452, taxi pad via A KK',
+    expected: null,
+    refusal: { scriptExpected: 'JBU615 release 1452, taxi pad via A KK', nonexistent: 'KK' },
     states: { JBU615: { lastLine: 'Copy Papa, two niner niner two, JetBlue six one five.' } },
     dropped: ['traffic management has assigned release time 14:52'],
   },

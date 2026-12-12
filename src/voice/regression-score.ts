@@ -155,3 +155,14 @@ export function stageStats(values: readonly number[]): StageStats {
   const sorted = [...values].sort((a, b) => a - b);
   return { n: sorted.length, median: nearestRank(sorted, 0.5), p95: nearestRank(sorted, 0.95) };
 }
+
+/**
+ * A line whose right outcome is a refusal (fixture `refusal`): exact when the answer wasn't a
+ * command. A command is wrong on every field it has (the expected has none).
+ */
+export function scoreRefusal(got: Transmission | null): LineScore {
+  const fields = {} as Record<Field, boolean | null>;
+  const g = got === null ? null : extract(normalizeCommand(got));
+  for (const f of FIELDS) fields[f] = g === null || g[f].length === 0 ? null : false;
+  return { valid: got !== null, exact: got === null, fields };
+}

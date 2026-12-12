@@ -47,6 +47,11 @@ describe('the voice regression fixture', () => {
     for (const line of LINES) {
       const s = script.get(line.num);
       expect(line.say, line.num).toBe(s?.say);
+      if (line.refusal !== undefined) {
+        expect(line.expected, line.num).toBeNull();
+        expect(line.refusal.scriptExpected, line.num).toBe(s?.expected);
+        continue;
+      }
       if (line.expected === null) {
         expect(s?.expected, line.num).toMatch(/^UNSCORED/);
         continue;
@@ -55,7 +60,15 @@ describe('the voice regression fixture', () => {
       const parsed = parseTerse(line.expected);
       expect(parsed.ok && parsed.command.type, line.num).toBe('transmission');
     }
-    expect(LINES.filter((l) => l.expected !== null)).toHaveLength(33);
+    expect(LINES.filter((l) => l.expected !== null || l.refusal !== undefined)).toHaveLength(33);
+  });
+
+  it("scores lines 21 and 22 as refusals, because the taxiways their scripts name aren't KJFK's", () => {
+    const airport = loadAirport(kjfkBase, kjfkOverrides);
+    const names = new Set(airport.edges.map((e) => e.name));
+    const refusals = LINES.filter((l) => l.refusal !== undefined);
+    expect(refusals.map((l) => [l.num, l.refusal?.nonexistent])).toEqual([['21', 'KC'], ['22', 'KK']]);
+    for (const l of refusals) expect(names.has(l.refusal!.nonexistent), l.refusal!.nonexistent).toBe(false);
   });
 
   it("builds every line's situation at KJFK: all 22 flights on frequency, the addressee among them, its state laid over", () => {

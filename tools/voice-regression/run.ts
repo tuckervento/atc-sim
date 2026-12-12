@@ -17,7 +17,7 @@ import { Warmer } from '../../src/server/warm.ts';
 import type { Transmission } from '../../src/sim/commands.ts';
 import { parseTerse } from '../../src/sim/terse.ts';
 import { MIC_SAMPLE_RATE } from '../../src/voice/protocol.ts';
-import { FIELD_LABELS, FIELDS, scoreLine, stageStats, tally, type LineScore } from '../../src/voice/regression-score.ts';
+import { FIELD_LABELS, FIELDS, scoreLine, scoreRefusal, stageStats, tally, type LineScore } from '../../src/voice/regression-score.ts';
 import { sttHints } from '../../src/voice/vocab.ts';
 import { LINES, type Line } from './fixture.ts';
 import { lineSituation } from './situation.ts';
@@ -95,7 +95,7 @@ function report(rows: readonly Row[], meter: SpendMeter, io: Io): void {
   io.log('|---|---|---|---|---|---|---|---|---|');
   for (const r of rows) {
     const exact = r.score === null ? 'unscored' : r.score.exact ? 'yes' : 'NO';
-    io.log(`| ${r.line.num} | ${exact} | ${r.heard} | ${r.answer} | ${r.line.expected ?? '-'} | ${Math.round(r.sttMs)} | ${Math.round(r.interpMs)} | ${Math.round(r.totalMs)} | ${r.newConnection ? 'yes' : 'no'} |`);
+    io.log(`| ${r.line.num} | ${exact} | ${r.heard} | ${r.answer} | ${r.line.refusal !== undefined ? 'refusal (not understood)' : (r.line.expected ?? '-')} | ${Math.round(r.sttMs)} | ${Math.round(r.interpMs)} | ${Math.round(r.totalMs)} | ${r.newConnection ? 'yes' : 'no'} |`);
   }
   const misses = rows.filter((r) => r.score !== null && !r.score.exact);
   if (misses.length > 0) {
@@ -180,14 +180,14 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
   const hints = sttHints(airport);
   const lines = LINES.map((line) => ({ line, expected: expectedOf(line), situation: lineSituation(index, line) }));
   const audioSeconds = [...pcm.values()].reduce((s, p) => s + p.length / 2 / MIC_SAMPLE_RATE, 0);
-  io.log(`voice-regression: variant ${values.variant} (${variant.description}); ${lines.length} lines, ${lines.filter((l) => l.expected !== null).length} scored; static prompt ${prompt.length} chars; ${hints.length} speech-to-text hints${pcm.size > 0 ? `; ${audioSeconds.toFixed(1)} s of audio` : ''}`);
+  io.log(`voice-regression: variant ${values.variant} (${variant.description}); ${lines.length} lines, ${lines.filter((l) => l.expected !== null || l.line.refusal !== undefined).length} scored; static prompt ${prompt.length} chars; ${hints.length} speech-to-text hints${pcm.size > 0 ? `; ${audioSeconds.toFixed(1)} s of audio` : ''}`);
 
   if (dryRun) {
     io.log(`\nspeech-to-text hints (Nova-3 keyterms): ${hints.join(', ')}`);
     io.log(`\nstatic prompt (the same on every request):\n${prompt}\n`);
     for (const { line, situation } of lines) {
       io.log(`line ${line.num}: Q said "${line.say}"`);
-      io.log(`  expected: ${line.expected ?? 'unscored'}${line.dropped.length > 0 ? `; dropped from Phase 0's context: ${line.dropped.join('; ')}` : ''}`);
+      io.log(`  expected: ${line.refusal !== undefined ? `refusal, not understood (the script's ${line.refusal.scriptExpected} uses ${line.refusal.nonexistent}, not a KJFK taxiway)` : (line.expected ?? 'unscored')}${line.dropped.length > 0 ? `; dropped from Phase 0's context: ${line.dropped.join('; ')}` : ''}`);
       io.log(`  context, then: Transcript: "<Nova-3's transcript of ${line.num}.webm>"`);
       io.log(`${situation.context}\n`);
     }
@@ -233,7 +233,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
         line,
         heard: heard.transcript,
         answer: answer.ok ? answer.terse : `not understood (${answer.reason})`,
-        score: expected === null ? null : scoreLine(expected, answer.ok ? answer.command : null),
+        score: line.refusal !== undefined ? scoreRefusal(answer.ok ? answer.command : null) : expected === null ? null : scoreLine(expected, answer.ok ? answer.command : null),
         sttMs: heard.finalMs,
         interpMs: result.ms,
         totalMs,

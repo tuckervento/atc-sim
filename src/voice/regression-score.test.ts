@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Transmission } from '../sim/commands.ts';
 import { parseTerse } from '../sim/terse.ts';
-import { scoreLine, stageStats, tally } from './regression-score.ts';
+import { scoreLine, scoreRefusal, stageStats, tally } from './regression-score.ts';
 
 function cmd(text: string): Transmission {
   const r = parseTerse(text);
@@ -72,5 +72,23 @@ describe('stageStats', () => {
     const twenty = Array.from({ length: 20 }, (_, i) => 20 - i);
     expect(stageStats(twenty)).toEqual({ n: 20, median: 10, p95: 19 });
     expect(stageStats([])).toEqual({ n: 0, median: null, p95: null });
+  });
+});
+
+describe('scoreRefusal', () => {
+  it('is exact when the answer was not a command, with no field counted', () => {
+    const s = scoreRefusal(null);
+    expect(s.exact).toBe(true);
+    expect(s.valid).toBe(false);
+    expect(Object.values(s.fields).every((v) => v === null)).toBe(true);
+  });
+
+  it('is a miss when the interpreter gave a command, wrong on each field it has', () => {
+    const s = scoreRefusal(cmd('DAL1204 taxi penalty via R:KC'));
+    expect(s.exact).toBe(false);
+    expect(s.valid).toBe(true);
+    expect(s.fields.route).toBe(false);
+    expect(s.fields.callsign).toBe(false);
+    expect(s.fields.crossings).toBeNull();
   });
 });
