@@ -281,12 +281,35 @@ designators I know, not fetched.** Check any that look wrong.
 
 Gates have no `airlines` yet (any of the terminal's).
 
+### The 4s (PLAN 3A.14, 2026-12-12)
+
+Land 4R, depart 4L and 31L (docs/research/airport-data.md §6.1). Made as the 31s' data was: from
+the geometry, checked with Q on the map sheet.
+- **4R's exits** `x4R-F`, `x4R-FA`, `x4R-E` (west side; every ramp entrance is north-west of 4L,
+  so every 4R arrival crosses 4L). From the candidates by distance: Z (40 m) and J (732 m) can't be
+  planned; H is angled for 22L (Q). FB leaves FA at FA's 4R hold, so an arrival off FA can go on
+  by FB (Q). Order F, FA, E from the rollout model (`rollout-occupancy`: F about 50 s threshold to
+  clear, FA 52, E 66), mine. Arrivals may wait anywhere along F, FA, FB and E up to Y (Q: a
+  waiting room; nothing new in the sim). FA's 4R hold (hxFA4R, at the FA/FB merge) is 40 m from
+  4R's centreline, so an arrival off FA is clear only past n5607488399, 148 m out (`clearOf`; Q,
+  after a landing B77W met an A333 stopped just past the merge in a sweep).
+- **The bot avoids the connector from F (n9328972991) toward A in the 4s** (`KJFK_FLOWS.avoid`): it
+  runs 21.7 m beside F west of the F/A junction, and two 4R arrivals met side by side there (Q: the
+  player's to manage in play).
+- **4L's lines** (Q): `line4L` is K from south of the 13R/31L crossing (n45352545) to K1's hold
+  h5969626559, leaving by K4 west (K4 east leads onto the runways: not a line exit); `line4L-K2`
+  is K2 to its hold h5969626560, leaving by K. A taxi to 4L on K takes K1's lane; "via … K K2"
+  takes K2's. K3 (narrowbodies only, Q) waits for a size limit on lines.
+- **The approach holds beyond 31R** h5607488397/98/99 are kind `approach` (Q): they bind as runway
+  holds only in a configuration landing on 13L/31R (the 31s), not in the 4s.
+
 ## Validation now (stage b)
 
-`npm run validate-airport -- KJFK`: **OK, 0 errors, 3 warnings**, all
-`hold-short-far-from-runway` on the approach holds h5607488397, h5607488398 and h5607488399.
-They protect 13L/31R's extended centerline beyond the 31R end, not its pavement, so by design no
-13L/31R node lies within 500 m beyond them.
+`npm run validate-airport -- KJFK`: **OK, 0 errors, 0 warnings** (since 3A.14). Until then, 3
+warnings, all `hold-short-far-from-runway` on the approach holds h5607488397, h5607488398 and
+h5607488399. They protect 13L/31R's extended centerline beyond the 31R end, not its pavement, so by
+design no 13L/31R node lies within 500 m beyond them; kind `approach` (3A.14) isn't checked for
+reach.
 
 ## Route search on KJFK (stage b)
 

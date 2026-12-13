@@ -44,7 +44,7 @@ Q enjoys listening to JFK Ground on busy days, with controllers sequencing traff
 7. **The game recognizes when the player is causing delays.** At minimum, it detects and reports departures that miss their release window (§4.4). **[Q]** Folding delays into the score comes later (§10). **[Q]**
 
 ### Stretch goals (v1)
-- **A second runway configuration: the 4s.** Land 4L, depart 4R, as an alternative to the starting 31L/31R pair, defined in data. **[Q]**
+- **A second runway configuration: the 4s.** Land 4R, depart 4L and 31L (JFK's documented 4s flow; Q, 2026-12-12, 3A.14; was "land 4L, depart 4R"), as an alternative to the starting 31L/31R pair, defined in data. **[Q]**
 - **Real flight numbers.** Traffic built from a dataset of real JFK flights, so a callsign matches its real route. **[Q]** The data source is still open (O-5).
 - **Follow and give-way instructions** (§7, C11). The first thing cut if they're too hard. **[Q]**
 
@@ -557,7 +557,7 @@ If C11 is cut, the player can get the same result with C3, C4 and re-routing. **
 - **O-5.** Which real flight-data source, and what are its availability, licensing and cost? Research item, during Phase 3 or 4.
 
 Resolved:
-- **O-3.** Second runway means opening the 4s (land 4L, depart 4R), as a second configuration (§3).
+- **O-3.** Second runway means opening the 4s (land 4R, depart 4L and 31L), as a second configuration (§3).
 - **O-4.** Delayed planes leave the departure line at the next exit taxiway, not along the runway (§4.4).
 - **O-1.** Gridlock: call a tug. If tugs aren't feasible, gridlock ends the session (§4.8, §8.7).
 - **O-2.** Cost: $5/hr soft cap, $10/hr hard cap (§11).
@@ -571,7 +571,7 @@ Resolved:
 | Player is ground only; ramp and tower are simulated | Q (pushback out); Proposal (tower) |
 | Planes drawn all the way to and from gates | Q |
 | Departure check-in from the ramp lane, with ATIS | Q |
-| Start with land 31L and 31R / depart 31L; the 4s (land 4L, depart 4R) are a stretch goal | Q |
+| Start with land 31L and 31R / depart 31L; the 4s (land 4R, depart 4L and 31L; 3A.14) are a stretch goal | Q |
 | The game recognizes player-caused delay; missed release windows always reported; delay in the score later | Q |
 | Ramp gate holds triggered by backups, including ones the player caused | Q |
 | Traffic levels top out at "peak" | Q |

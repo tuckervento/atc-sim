@@ -40,6 +40,16 @@ describe('a session', () => {
     expect(startupLines(createSession(kjfk, { seed: 1 })).map((l) => l.text)).toEqual([]);
   }, 30_000);
 
+  it('runs KJFK on the 4s (3A.14): tower is in the 4s; departures check in; arrivals land 4R and call clear of it, never of 31L or 31R', () => {
+    const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s'), { seed: 1 });
+    expect(session.sim.tower.configuration?.id).toBe('4s');
+    expect(startupLines(session).map((l) => l.text)).toEqual([]);
+    const texts = run(session, 10 * 60).map((l) => l.text);
+    expect(texts.filter((t) => / taxiing on /.test(t)).length).toBeGreaterThanOrEqual(2);
+    expect(texts.some((t) => / clear of 4R/.test(t))).toBe(true);
+    expect(texts.some((t) => / clear of 31[LR]/.test(t))).toBe(false);
+  }, 30_000);
+
   it("tells the player at the start which terminals have no traffic, and why (TEST's T2: its widebodies can't push back there)", () => {
     expect(startupLines(createSession(TEST, { seed: 1 }))).toEqual([
       { tick: 0, time: '0:00', kind: 'info', callsign: null, text: 'No traffic at T2: none of its airlines’ types can push back from a gate there' },

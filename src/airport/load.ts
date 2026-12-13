@@ -267,7 +267,7 @@ function opList(value: unknown, path: string, issues: string[]): unknown[] {
 
 const AIRPORT_KEYS = ['formatVersion', 'id', 'name', 'reference', 'source', 'defaultConfiguration', ...COLLECTION_KEYS] as const;
 const EDGE_KINDS: readonly EdgeKind[] = ['runway', 'taxiway', 'rampLane'];
-const HOLD_SHORT_KINDS: readonly HoldShortKind[] = ['runway', 'ils', 'lahso', 'intermediate'];
+const HOLD_SHORT_KINDS: readonly HoldShortKind[] = ['runway', 'ils', 'lahso', 'intermediate', 'approach'];
 const RAMP_HANDOFF_USES: readonly RampHandoffUse[] = ['departures', 'arrivals', 'both'];
 const HOLDING_AREA_KINDS: readonly HoldingAreaKind[] = ['pad', 'penaltyBox', 'hardstand'];
 const RUNWAY_ROLES: readonly RunwayRole[] = ['arrivals', 'departures'];
@@ -367,9 +367,10 @@ function decodeRunwayEnd(f: Fields): RunwayEnd {
 }
 
 function decodeRunwayExit(f: Fields): RunwayExit {
-  f.checkKeys(['id', 'runwayEnd', 'taxiway', 'node', 'edge']);
+  f.checkKeys(['id', 'runwayEnd', 'taxiway', 'node', 'edge', 'clearOf']);
   const exit: RunwayExit = { id: f.str('id'), runwayEnd: f.str('runwayEnd'), node: f.str('node'), edge: f.str('edge') };
   setIfDefined(exit, 'taxiway', f.optStr('taxiway'));
+  setIfDefined(exit, 'clearOf', f.optStr('clearOf'));
   return exit;
 }
 

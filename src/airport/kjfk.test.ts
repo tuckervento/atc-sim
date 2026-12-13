@@ -8,7 +8,7 @@ import type { Taxi } from '../sim/commands.ts';
 import { resolveRoute, type RoutePath, type RouteResult } from '../sim/route.ts';
 import { parseTerse } from '../sim/terse.ts';
 import { findRoute, goalText } from '../sim/test/routes.ts';
-import { edgeLength, edgePolyline, edgesAt, indexAirport, otherEnd } from './graph.ts';
+import { edgeLength, edgePolyline, edgesAt, indexAirport, otherEnd, withConfiguration } from './graph.ts';
 import { loadAirport } from './load.ts';
 import type { Point } from './types.ts';
 import { validateAirport } from './validate.ts';
@@ -58,14 +58,17 @@ describe('KJFK', () => {
     ]);
   });
 
-  it('validates with no errors; the only warnings are the approach holds beyond 31R, which guard no pavement', () => {
+  it('validates with no errors or warnings (the approach holds beyond 31R, which guard no pavement, warned until 3A.14 gave them their own kind)', () => {
     const result = validateAirport(KJFK);
     expect(result.errors.map((e) => `${e.code}: ${e.message}`)).toEqual([]);
-    expect(result.warnings.map((w) => [w.code, w.ids[0]])).toEqual([
-      ['hold-short-far-from-runway', 'h5607488397'],
-      ['hold-short-far-from-runway', 'h5607488398'],
-      ['hold-short-far-from-runway', 'h5607488399'],
-    ]);
+    expect(result.warnings.map((w) => [w.code, w.ids[0]])).toEqual([]);
+  });
+
+  it("binds the approach holds beyond 31R only where 31R lands (3A.14, Q): runway holds in the 31s, approach holds that bind nothing in the 4s", () => {
+    const ids = ['h5607488397', 'h5607488398', 'h5607488399'];
+    const kinds = (configuration: string) => ids.map((id) => indexAirport(withConfiguration(KJFK, configuration)).airport.holdShorts.find((h) => h.id === id)?.kind);
+    expect(kinds('31s')).toEqual(['runway', 'runway', 'runway']);
+    expect(kinds('4s')).toEqual(['approach', 'approach', 'approach']);
   });
 
   it('has runways 4L/22R, 4R/22L, 13L/31R and 13R/31L, each a valid centerline with its tower position', () => {
@@ -96,8 +99,10 @@ describe('KJFK', () => {
       '13L/31R': ['Y', 'YA', 'C1', 'C5', 'DB', 'D', 'E', 'U', 'U2', 'V', 'W', 'WW', 'ZA', 'FB'],
       '13R/31L': ['KE', 'KD', 'K', 'L', 'M', 'MB', 'MC', 'MD', 'PA', 'PC', 'PD', 'PE', 'PF', 'JA', 'JB', 'Y', 'Z'],
     };
+    // The index's holds, resolved for the 31s: FB's holds for 13L/31R are approach holds, which
+    // bind there because 31R lands (3A.14).
     const runwayHoldsOn = (runway: string, taxiway: string) =>
-      KJFK.holdShorts.filter(
+      index.airport.holdShorts.filter(
         (h) => h.kind === 'runway' && h.runways.includes(runway) && edgesAt(index, h.node).some((e) => e.kind === 'taxiway' && e.name === taxiway),
       );
     for (const [runway, taxiways] of Object.entries(expected)) {
@@ -112,7 +117,8 @@ describe('KJFK', () => {
     //   the runway, so no point on its last edge is farther out (docs/airports/KJFK-notes.md).
     const centerline = (runway: string) => KJFK.edges.filter((e) => e.runway === runway).map((e) => edgePolyline(index, e));
     const distanceTo = (runway: string, p: Point) => Math.min(...centerline(runway).map((line) => distanceToLine(p, line)));
-    const runwayHolds = KJFK.holdShorts.filter((h) => h.kind === 'runway');
+    // Resolved for the 31s (the index): the approach holds bind as runway holds there (3A.14).
+    const runwayHolds = index.airport.holdShorts.filter((h) => h.kind === 'runway');
     // 77 from stage a, plus Q15c's three approach holds (one, "31R-APCH", was removed in stage a)
     // and Q12's two added holds, on D north of 13L/31R and on FA onto 4R/22L.
     expect(runwayHolds.length).toBe(82);
@@ -171,6 +177,29 @@ describe('KJFK', () => {
     const onF = { node: 'n45357551', arrivedVia: 'w5786477-n460010256-n45357551', terminal: null };
     expect(pathOf(resolveRoute(INDEX, taxiOf('taxi 31L via Y'), onF)).edges).toEqual(line.edges);
     expect(path.destination).toEqual({ kind: 'runway', runwayEnd: '31L', departureLine: 'line31L', holdShort: 'h8025529445' });
+  });
+
+  it('has the 4s (3A.14, Q): land 4R by F, FA and E; depart 4L from K (lanes K1 and K2, leaving by K4) and 31L', () => {
+    const c = KJFK.configurations.find((x) => x.id === '4s');
+    expect(c?.runways.map((u) => [u.end, u.roles, u.arrivalExits?.map((id) => KJFK.runwayExits.find((x) => x.id === id)?.taxiway), u.exitOrder])).toEqual([
+      ['4R', ['arrivals'], ['F', 'FA', 'E'], ['x4R-F', 'x4R-FA', 'x4R-E']],
+      ['4L', ['departures'], undefined, undefined],
+      ['31L', ['departures'], undefined, undefined],
+    ]);
+    const lines = KJFK.departureLines.filter((l) => l.runwayEnd === '4L');
+    expect(lines.map((l) => [l.id, l.holdShort, l.edges.map((id) => INDEX.edges.get(id)?.name), l.exits.map((x) => x.taxiway)])).toEqual([
+      ['line4L', 'h5969626559', ['K', 'K', 'K', 'K', 'K', 'K1'], ['K4']],
+      ['line4L-K2', 'h5969626560', ['K2'], ['K']],
+    ]);
+    const issues = validateAirport(KJFK);
+    expect(issues.errors.filter((e) => e.code.startsWith('departure-line') || e.code.startsWith('configuration') || e.code.startsWith('runway-exit'))).toEqual([]);
+    expect(issues.warnings.filter((w) => w.code.includes('configuration'))).toEqual([]);
+    // From A, right on KE over 13R/31L, K4 to K: a taxi to 4L stays on K to K1's lane; naming K2
+    // turns it onto K2's.
+    const start = { node: 'n13771028754', arrivedVia: 'w1356437398-n13771028753-n13771028754', terminal: null };
+    const index4s = indexAirport(withConfiguration(KJFK, '4s'));
+    expect(pathOf(resolveRoute(index4s, taxiOf('taxi 4L via A R:KE K4 K'), start)).destination).toEqual({ kind: 'runway', runwayEnd: '4L', departureLine: 'line4L', holdShort: 'h5969626559' });
+    expect(pathOf(resolveRoute(index4s, taxiOf('taxi 4L via A R:KE K4 K K2'), start)).destination).toEqual({ kind: 'runway', runwayEnd: '4L', departureLine: 'line4L-K2', holdShort: 'h5969626560' });
   });
 
   it('resolves "A, then right on KE" to a connected path, on to the Kilo pad over K4 and K', () => {

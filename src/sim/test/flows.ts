@@ -32,6 +32,12 @@ export interface FlowSpec {
   forbidInwardWayOuts: boolean;
   /** Edges too close to pass on: along `a.edge` from `a.from` is the same way as along `b.edge` from `b.from`. */
   alongside: { a: { edge: EdgeId; from: NodeId }; b: { edge: EdgeId; from: NodeId }; reason: string }[];
+  /**
+   * Edges the bot never routes over, either way, in the configurations listed (3A.14): where its
+   * traffic meets side by side on lanes too close to pass, which an alongside pair (opposed use only)
+   * can't prevent. The sim keeps them; in play they're the player's to manage (Q, 2026-11-21).
+   */
+  avoid?: { edge: EdgeId; configurations: string[]; reason: string }[];
 }
 
 export interface FlowRules {
@@ -40,7 +46,7 @@ export interface FlowRules {
   /** The uses that going along `edge` from `from` stands for on its alongside partners (`FlowSpec.alongside`). */
   alongside(edge: EdgeId, from: NodeId): { edge: EdgeId; from: NodeId }[];
   /** Every forbidden direction, and why: for tests and reports. */
-  forbidden: readonly { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out'; taxiway: string | null }[];
+  forbidden: readonly { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out' | 'avoid'; taxiway: string | null }[];
 }
 
 /** The arrival exits of the airport's default configuration (all of an end's, where it lists none). */
@@ -55,7 +61,14 @@ export function configuredExits(index: AirportIndex): RunwayExit[] {
 }
 
 export function flowRules(index: AirportIndex, spec: FlowSpec, exits: RunwayExit[]): FlowRules {
-  const forbidden: { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out'; taxiway: string | null }[] = [];
+  const forbidden: { edge: EdgeId; from: NodeId; why: 'ring' | 'way-out' | 'avoid'; taxiway: string | null }[] = [];
+  const configuration = index.airport.defaultConfiguration ?? index.airport.configurations[0]?.id;
+  for (const a of spec.avoid ?? []) {
+    const e = index.edges.get(a.edge);
+    if (!e) throw new Error(`avoided edge (${a.reason}): unknown edge ${a.edge}`);
+    if (configuration === undefined || !a.configurations.includes(configuration)) continue;
+    for (const from of [e.from, e.to]) forbidden.push({ edge: e.id, from, why: 'avoid', taxiway: e.name ?? null });
+  }
   for (const ring of spec.rings) {
     const walk = ringWalk(index, ring.taxiway);
     const walkDir: RingDirection = signedArea(index, walk.map((s) => s.from)) < 0 ? 'clockwise' : 'counterclockwise';

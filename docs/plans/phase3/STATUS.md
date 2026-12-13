@@ -1,10 +1,21 @@
 # STATUS
 
-_Last updated: 2026-12-12 (3B.11, 3C.1 and 3D.3 done, a batch of three helpers; 3A.14 designed with Q)_
+_Last updated: 2026-12-12 (3A.14 done: the 4s at KJFK, land 4R and depart 4L and 31L; 3A.20 and 3A.21 added)_
 
 ## Snapshot
 
-33 of 40 tasks done: 3A.1–3A.13, 3A.15–3A.19, 3B.1–3B.11, 3C.1, 3D.1, 3D.3 and 3D.4.
+34 of 42 tasks done: 3A.1–3A.19, 3B.1–3B.11, 3C.1, 3D.1, 3D.3 and 3D.4 (3A.20 and 3A.21 added).
+
+**3A.14:** the 4s at KJFK: land 4R, depart 4L and 31L (Q, after checking real use: JFK's documented 4s flow).
+- **Picked on the setup screen** (the 31s stay the default), with their own levels: peak 30 landings and
+  31 departures an hour, sized in the sim ([Unverified]).
+- **The data:** 4R's exits F, FA, E; 4L's lines on K (lanes K1 and K2, leaving by K4 west); FA clear only
+  148 m out (`clearOf`); the approach holds beyond 31R bind only when 31R lands (a hold kind, `approach`:
+  KJFK now validates with no warnings).
+- **Tower never cancels a crossing approval past its hold line while the runway is ahead, nor one the
+  aircraft can't stop short of** (the 4s' unauthorized crossings).
+- **The 4s smoke 3 of 3; the 31s soak 10 of 10, seed for seed as before (976).** Sporadic collisions where
+  two widebody lanes pass within a wingspan: 3A.20. K3's narrowbody lane: 3A.21.
 
 **The batch (2026-12-12): 3B.11, 3C.1 and 3D.3,** one helper each in a worktree; reviewed, finished and merged by me.
 - **3B.11, gentler missed windows:** a dev switch `?misses=strict|late|short` (strict by default until Q has
@@ -102,6 +113,34 @@ with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18
 Next: Q orders.
 
 ## Completed
+
+- [x] 3A.14 — The 4s at KJFK — done 2026-12-12 (me, inline on main). Q's verdict in play **pending**.
+  Decisions in Deviations "3A.14"; the crossing failures in `investigations/3a14-4s-crossings.md`. Verified:
+  - **Data** (`KJFK.overrides.json`): `validate-airport` 0 errors, **0 warnings** (the 3 old ones were the
+    approach holds, now kind `approach`). Q checked line4L and the 4R exits on rendered map images.
+  - **Tests, red then green:** the approach holds bind as runway holds in the 31s and not in the 4s
+    (`kjfk.test.ts`); an arrival off 4R by FA is clear only past n5607488399 (`tower.test.ts`, KJFK 4s: red
+    at 176 m short); `clearOf` off its taxiway is rejected (`validate.test.ts`); tower doesn't cancel an
+    approval the aircraft can't stop short of (`tower.test.ts`, TEST); the bot avoids F's connector in the
+    4s only (`flows.test.ts`). **Written after the data, checked by breaking it:** the 4s' shape and lines
+    (`kjfk.test.ts`: red with an exit removed); a taxi to 4L takes K1's lane, "… K K2" K2's (red on my
+    wrong guess first). **Not seen red:** the 4s session test (`session.test.ts`; fails on the 31s by
+    construction); `setup.test.ts` (updated).
+  - **Updated tests:** kjfk's hold tests read the index's resolved holds; the pinned warnings are now none.
+  - **Sizing** (`soak-sweep --config 4s`, seeds 1–3, 120 min, releases 0.4, traffic manager peak; of 40/41):
+    0.6: 23.5 landed / 22.3 took off an hour, delay 25 min; 0.7: 27.2 / 24.8, 38; 0.8: 31.2 / 28.3, 65; 0.9:
+    31.4 / 25.8, 133, one collision (3A.20); 1.0: 34.3 / 30.3, 167. Peak set at 0.75: **30 and 31**.
+  - **The failures found and fixed on the way:** unauthorized crossings of 31L (tower cancelled approvals by
+    time alone; 3 of 15 runs), then the bot's throws and a 31s safety failure from my first two versions of
+    that fix (the investigation has each); collisions at F's connector (the bot avoids it in the 4s) and FA
+    beside 4R (`clearOf`). Left: the K/B/J triangle (two B789s, 40–54 m): 3A.20.
+  - typecheck exit 0; `npm test` 1268 of 1268; **smoke 6 of 6** (4s seeds 1–3: took off 52, 55, 54, landed
+    59, 57, 59; 31s seeds 1–3: 64, 62, 54, unchanged).
+  - **Soak 10 of 10** (31s), jammed 0, collisions 0: takeoffs seed for seed as at 3A.18, 976; the T4 alley
+    passed this time.
+  - **In a browser** (KJFK, seed 12345): setup lists the 31s and the 4s, the 4s' levels from their data (peak
+    30/31); a busy 4s session shows "4R ARR · 4L DEP · 31L DEP", 4R green and 4L/31L blue, strips "4L/31L",
+    an arrival off 4R by F; the ATIS reads wind 040° at 10, "Landing 4R, departing 4L and 31L".
 
 - [x] 3B.11 — Gentler missed windows — done 2026-12-12 (a helper in a worktree; finished, reviewed and
   merged by me). Q's pick in play **pending** (`?misses=late` or `short`; strict stays the default until
@@ -1763,6 +1802,33 @@ Next: Q orders.
 - **Crossings name the runway by the end in use.** Gridlocks list the aircraft in the cycle's order.
 - **The bottom-left box hides while a report is up** (mine): it covered the report's buttons.
 
+### 3A.14 — The 4s at KJFK (2026-12-12)
+
+- **Land 4R, depart 4L and 31L** (Q): first "land 4R, depart 4L"; on Q's ask I checked real use (sources in
+  docs/research/airport-data.md §6.1, [Unverified] excerpts): the documented flow adds 31L departures.
+  The PRD's "land 4L, depart 4R" corrected.
+- **The data** (Q on the map): 4R exits F, FA, E (J too close to plan; H angled for 22L; FB beyond FA);
+  order F, FA, E from the rollout model (mine). K is the departure line, K1 and K2 lanes (`line4L`,
+  `line4L-K2`), K4 west the way out (K4 east leads onto the runways: no line exit); K3 later (3A.21).
+  F, FA, FB and E up to Y are a waiting room for arrivals (Q): no sim change.
+- **Hold kind `approach`** (Q: the holds beyond 31R matter only when 31R lands): resolved in
+  `indexAirport` for the configuration, so every `runway` check is unchanged; the 31s identical.
+- **`RunwayExit.clearOf`** (Q): FA's hold at the FA/FB merge is 40 m from 4R's centreline; an arrival off
+  FA is clear only past n5607488399, 148 m out.
+- **Crossing approvals** (Q: fixed in 3A.14): never cancelled once the nose is past the hold line while
+  the route still runs into the runway's area; dropped (used) once nothing ahead does; not cancelled while
+  moving and unable to stop short. Tower holding far-off requests ("not at the hold yet") was built, then
+  dropped (Q) on my wrong theory that it broke the bot; it could return if lapsing far approvals matter.
+- **The bot** (test-only): caps and the held-crossing rule per end (31R as before; 4L 10, mine); 4L's
+  headway 90 s (mine); it avoids F's connector beside F in the 4s (`KJFK_FLOWS.avoid`), the wedge being the
+  player's in play (Q, 2026-11-21).
+- **Peak 30 / 31 an hour** (Q: sized in the sim): 0.75 of 40/41, where departures still mostly keep up.
+- **The soak line names runways by the configuration** (took off by departing end; crossings of each
+  runway crossed): the 31s line now also lists 31L's crossings.
+- **Collisions where widebody lanes pass within a wingspan** (Q): logged as 3A.20, one rule for every spot,
+  not spot fixes; the 4s' full soak waits for it. The 4s smoke runs in `npm run test:smoke`
+  (`smoke-4s-0N.smoke.ts`, outside the full soak until then).
+
 ### 3B.11 — Gentler missed windows (2026-12-12)
 
 - **Three modes behind `?misses=`** (Q): `strict` (default), `late`, `short`. URL-only, dev builds, like
@@ -1955,8 +2021,8 @@ Next: Q orders.
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - 3A.14 (4L/4R: designed with Q 2026-12-12, PLAN.md; land 4R / depart 4L, setup choice, smoke now);
-  - 3C.2 (pilots make mistakes: needs 3C.1, done); 3D.2 (pipeline latency).
+  - 3A.20 (a wingspan from traffic on a nearby lane; then the 4s soak), 3A.21 (K3 for narrowbodies);
+  - 3C.2 (pilots make mistakes); 3D.2 (pipeline latency).
 - **Open from the batch, for Q:**
   - 3B.11: play `?misses=late` and `?misses=short` and pick the default (strict until then). `late` halves
     the misses after tower took the aircraft (16 → 7); `short` gives seed 2 its takeoffs back.
@@ -1971,6 +2037,6 @@ Next: Q orders.
   - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways),
     3B.10 (stage on JA/JB with release times); 3A.15 (help, the filtered log, OUT, the notice); 3A.16 (an
     opened report); 3A.17 (T, T on a tug that's coming); 3A.18 (seed 12345 at busy: T8's widebodies find gates); 3B.11
-    (`?misses=`); 3C.1 (the ATIS readout).
+    (`?misses=`); 3C.1 (the ATIS readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

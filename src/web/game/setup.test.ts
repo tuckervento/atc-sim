@@ -8,15 +8,22 @@ import { loadAirport } from '../../airport/load.ts';
 import { setupChoices } from './setup.ts';
 
 describe('setupChoices', () => {
-  it("KJFK: its one configuration, with each level's arrivals and departures an hour from the data; the error rates", () => {
-    const c = setupChoices(loadAirport(kjfkBase, kjfkOverrides));
-    expect(c.configurations.map((x) => [x.id, x.name])).toEqual([['31s', 'Land 31L and 31R, depart 31L and 31R']]);
+  it("KJFK: its configurations, the 31s first, with each level's arrivals and departures an hour from the data; the error rates", () => {
+    const airport = loadAirport(kjfkBase, kjfkOverrides);
+    const c = setupChoices(airport);
+    expect(c.configurations.map((x) => [x.id, x.name])).toEqual([
+      ['31s', 'Land 31L and 31R, depart 31L and 31R'],
+      ['4s', 'Land 4R, depart 4L and 31L'],
+    ]);
     expect(c.configurations[0]?.levels).toEqual([
       { level: 'light', arrivalsPerHour: 10, departuresPerHour: 10.25 },
       { level: 'moderate', arrivalsPerHour: 20, departuresPerHour: 20.5 },
       { level: 'busy', arrivalsPerHour: 30, departuresPerHour: 30.75 },
       { level: 'peak', arrivalsPerHour: 40, departuresPerHour: 41 },
     ]);
+    // The 4s (3A.14): its peak level is its data's peak traffic.
+    const peak4s = airport.configurations.find((x) => x.id === '4s')?.peakTraffic;
+    expect(c.configurations[1]?.levels?.at(-1)).toEqual({ level: 'peak', arrivalsPerHour: peak4s?.arrivalsPerHour['4R'], departuresPerHour: peak4s?.departuresPerHour });
     expect(c.errors).toEqual(['off', 'low', 'medium', 'high']);
   });
 

@@ -196,6 +196,13 @@ export interface RunwayExit {
   node: NodeId;
   /** The first edge off the runway: touches `node`, isn't a runway edge. */
   edge: EdgeId;
+  /**
+   * Where an arrival leaving by this exit is clear of the runway, when its first hold line isn't
+   * far enough: a node on the exit's lead-off (along its own taxiway), its tail past it. KJFK's FA
+   * off 4R, whose hold at the FA/FB merge is 40 m from the centreline (3A.14, Q). Omitted: past the
+   * first hold line protecting the runway, as every other exit.
+   */
+  clearOf?: NodeId;
 }
 
 /**
@@ -204,8 +211,11 @@ export interface RunwayExit {
  * - `ils`: an ILS critical-area hold. Used only when instructed.
  * - `lahso`: a land-and-hold-short point on one runway, protecting the runway(s) it lists.
  * - `intermediate`: a taxiway/taxiway intersection hold. Protects no runway.
+ * - `approach`: a hold for a runway's approach area, away from its pavement (KJFK's beyond 31R).
+ *   It binds as a `runway` hold only in a configuration that lands on one of its runways
+ *   (indexAirport resolves it), and binds nothing otherwise (3A.14, Q).
  */
-export type HoldShortKind = 'runway' | 'ils' | 'lahso' | 'intermediate';
+export type HoldShortKind = 'runway' | 'ils' | 'lahso' | 'intermediate' | 'approach';
 
 /**
  * A hold line at a graph node. It's directional: it applies to an aircraft standing at

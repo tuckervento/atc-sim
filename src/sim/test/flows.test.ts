@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
-import { edgesAt, indexAirport, otherEnd, type AirportIndex } from '../../airport/graph.ts';
+import { edgesAt, indexAirport, otherEnd, withConfiguration, type AirportIndex } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { NodeId } from '../../airport/types.ts';
 import { configuredExits, flowRules, type FlowRules } from './flows.ts';
@@ -71,6 +71,14 @@ describe('KJFK one-way flows (Q, 2026-11-17)', () => {
     expect(RULES.alongside(b, 'n45349123')).toEqual([{ edge: q, from: 'n1743999301' }]);
     // Both ways along Q stay allowed: the pair sequences, it doesn't forbid.
     expect([RULES.allowed(q, 'n45345623'), RULES.allowed(q, 'n1743999301')]).toEqual([true, true]);
+  });
+
+  it("avoids the connector beside F west of the F/A junction in the 4s, both ways, and only there (3A.14: two 4R arrivals met side by side, 21.7 m apart)", () => {
+    const connector = 'w403530912-n4058789627-n9328972991';
+    const index4s = indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s'));
+    const rules4s = flowRules(index4s, KJFK_FLOWS, configuredExits(index4s));
+    expect([rules4s.allowed(connector, 'n9328972991'), rules4s.allowed(connector, 'n4058789627')]).toEqual([false, false]);
+    expect([RULES.allowed(connector, 'n9328972991'), RULES.allowed(connector, 'n4058789627')]).toEqual([true, true]);
   });
 
   it('fails loudly for an alongside pair naming a node off its edge', () => {

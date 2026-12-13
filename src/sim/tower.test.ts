@@ -5,14 +5,15 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { edgePolyline, indexAirport } from '../airport/graph.ts';
+import { edgePolyline, indexAirport, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, getLateLaunches, getMissedReleases, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import { nodeAt } from './stops.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
-import { APPROACH_SPEED_MPS, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
-import { KNOT_MPS, TICK_HZ } from './movement.ts';
+import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
+import { DECEL_MPS2, KNOT_MPS, TICK_HZ } from './movement.ts';
 import { RELEASE_LATE_GRACE_S, RELEASE_RETIME_S, RELEASE_RETIME_SHORT_S, RELEASE_WINDOW_S, type MissedWindows } from './release.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -631,6 +632,51 @@ describe('crossing requests', () => {
     expect(events.filter((e) => e.type === 'crossing-cancelled')).toEqual([cancelled(expect.any(Number) as unknown as number, 'landing traffic')]);
     expect(events.some((e) => e.type === 'go-around')).toBe(false);
     expect(landing.sim.world.tower.approvals).toEqual([]);
+  });
+
+  it("counts an arrival off 4R by FA clear only with its tail past the FA spot 148 m out, not at the FA/FB merge's hold 40 m out (3A.14, Q: a landing B77W met an A333 waiting there) (KJFK 4s)", () => {
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s')), { seed: 1 });
+    transmit(sim, 'tower exits 4R FA');
+    addAircraft(sim, { callsign: 'TAP1', type: 'A333', at: { kind: 'final', runwayEnd: '4R', distanceM: 3000 } });
+    const events = runUntil(sim, (e) => e.type === 'clear-of-runway', 3000);
+    expect(events.find((e) => e.type === 'clear-of-runway')).toMatchObject({ callsign: 'TAP1', exit: 'FA' });
+    const tap = sim.world.aircraft.find((a) => a.callsign === 'TAP1');
+    if (!tap) throw new Error('no TAP1');
+    const spot = tap.track.nodes.indexOf('n5607488399');
+    expect(spot).toBeGreaterThanOrEqual(0);
+    expect(tap.s - tap.lengthM).toBeGreaterThanOrEqual(nodeAt(tap.track, spot));
+  });
+
+  it("doesn't cancel an approval the aircraft can no longer stop short of; it crosses on it (3A.14: the 4s' unauthorized crossings) (TEST, 27 on D)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    transmit(sim, 'DAL4 request-crossing');
+    runUntil(sim, (e) => e.type === 'crossing-approved', 100);
+    transmit(sim, 'DAL4 cross 27');
+    // Taxiing on toward the hold; once inside its stopping distance (DECEL_MPS2), the minute lapses.
+    const dal = sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    const holdAt = () => {
+      const c = dal?.clearance;
+      const h = c?.path.holdShorts.find((x) => x.kind === 'runway');
+      return dal && c && h ? nodeAt(dal.track, h.index + c.pathOffset) - dal.s : -Infinity;
+    };
+    let reached = false;
+    for (let t = 0; t < 600 && holdAt() > 0; t++) {
+      if (dal && dal.v > 1 && holdAt() <= dal.v ** 2 / (2 * DECEL_MPS2)) {
+        reached = true;
+        break;
+      }
+      step(sim, 1);
+      drainEvents(sim);
+    }
+    expect(reached).toBe(true);
+    const approval = sim.world.tower.approvals.find((a) => a.callsign === 'DAL4');
+    if (!approval) throw new Error('no approval');
+    approval.tick = sim.world.tick - APPROVAL_TIMEOUT_S * TICK_HZ;
+    const events = runUntil(sim, (e) => e.type === 'entered-runway', 200);
+    expect(events.filter((e) => e.type === 'crossing-cancelled')).toEqual([]);
+    expect(events.find((e) => e.type === 'entered-runway')).toMatchObject({ callsign: 'DAL4', cleared: true });
   });
 
   it('with no route are for the next runway ahead; tower says unable when there is no such crossing (TEST)', () => {

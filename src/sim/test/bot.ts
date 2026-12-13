@@ -5,7 +5,8 @@
 //
 // - Departures: on `check-in`, a route (routes.ts) to the end of 31L or 31R that's quicker by
 //   taxi time (length ÷ TAXI_MPS) plus the departures it already has going there × HEADWAY_S.
-//   At most MAX_31R_UNACCEPTED cleared to 31R and not yet tower's (its line is 473 m long), and
+//   At most MAX_UNACCEPTED cleared to an end with a short line and not yet tower's (31R's line is
+//   473 m long; 4L's in the 4s about 1.1 km, 3A.14), and
 //   none newly to 31R while a 31R crossing is held (31R's gaps are scarce: 1.14's F2). Handed to
 //   tower with the taxi: "taxi 31L via KF L:B R:J R:Z, monitor tower".
 // - Arrivals: on `clear-of-runway`, the same tick (its exit's guard stays up while it sits there,
@@ -96,9 +97,18 @@ export const TAXI_MPS = 8;
 export const HANDOFF_LEAD_S = 60;
 /** A departure that would wait longer than this at the front, seconds, is parked out of the way instead (3B.3). */
 export const PARK_OVER_S = 300;
-/** Seconds between takeoffs at the peak (1.14a: 31 and 22 an hour beside 15 and 25 arrivals). */
-export const HEADWAY_S: Readonly<Record<string, number>> = { '31L': 116, '31R': 164 };
-export const MAX_31R_UNACCEPTED = 5;
+/**
+ * Seconds between takeoffs at the peak (1.14a: 31 and 22 an hour beside 15 and 25 arrivals). 4L
+ * (the 4s, 3A.14): departures only, beside 31L's; mine, a little over tower's 60 s spacing.
+ */
+export const HEADWAY_S: Readonly<Record<string, number>> = { '31L': 116, '31R': 164, '4L': 90 };
+/** Departures cleared to an end and not yet tower's, at most, by end (31R: 1.14a; 4L: mine, 31R's 5 per 473 m of line, about 1.1 km of K). */
+export const MAX_UNACCEPTED: Readonly<Record<string, number>> = { '31R': 5, '4L': 10 };
+/**
+ * Ends that get no new departures while a crossing of their runway is held (1.14's F2, 31R's
+ * scarce gaps; 4L's in the 4s, which every arrival crosses, 3A.14).
+ */
+export const HOLD_WHILE_CROSSING_HELD: ReadonlySet<string> = new Set(['31R', '4L']);
 /** How much farther an entrance arrivals share with departures counts as, against an arrival-only one. */
 export const BOTH_PENALTY_M = 1500;
 /** Departure-marked entrances last: only where the others reach no gate (C3 seed 1, QTR9717 at T8's TA). */
@@ -241,12 +251,14 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     const start = routeStart(ac);
     const ends = sim.tower.ends;
     const queued = (end: string) => [...departures.values()].filter((d) => d.end === end).length;
-    const unaccepted31R = [...departures.values()].filter((d) => d.end === '31R' && !d.accepted).length;
-    const held31R = [...requests.values()].some((r) => r.held && r.runways.includes('13L/31R'));
+    const unaccepted = (end: string) => [...departures.values()].filter((d) => d.end === end && !d.accepted).length;
+    const crossingHeld = (runway: string) => [...requests.values()].some((r) => r.held && r.runways.includes(runway));
     const out: { route: FoundRoute; end: RunwayEndDesignator; score: number }[] = [];
     for (const [end, setup] of ends) {
       if (!setup.departures) continue;
-      if (end === '31R' && (unaccepted31R >= MAX_31R_UNACCEPTED || held31R)) continue;
+      const cap = MAX_UNACCEPTED[end];
+      if (cap !== undefined && unaccepted(end) >= cap) continue;
+      if (HOLD_WHILE_CROSSING_HELD.has(end) && crossingHeld(setup.runway)) continue;
       const route = findRoute(index, start, { kind: 'runway', end }, options.flows);
       if (!route) continue;
       out.push({ route, end, score: route.lengthM / TAXI_MPS + queued(end) * (HEADWAY_S[end] ?? 120) });

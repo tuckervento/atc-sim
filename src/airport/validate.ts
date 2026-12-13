@@ -37,6 +37,7 @@ export type IssueCode =
   | 'runway-exit-onto-runway'
   | 'runway-exit-name-mismatch'
   | 'runway-exit-closed'
+  | 'runway-exit-clear-of-off-taxiway'
   | 'runway-entry-unprotected'
   // hold-shorts
   | 'hold-short-no-runway'
@@ -377,6 +378,10 @@ class Validator {
       if (edge.closed) {
         this.error('runway-exit-closed', `${owner}: edge "${edge.id}" is closed (${edge.closed.reason}); remove the exit or reopen the edge`, [x.id, edge.id]);
       }
+      // Its own clear point (3A.14): on its taxiway, where tower's lead-off walk (along that name) reaches it.
+      if (x.clearOf !== undefined && this.nodeRef(x.clearOf, owner, x.id) && !edgesAt(this.index, x.clearOf).some((e) => e.kind === 'taxiway' && e.name === x.taxiway)) {
+        this.error('runway-exit-clear-of-off-taxiway', `${owner}: clearOf node "${x.clearOf}" isn't on its taxiway ${x.taxiway === undefined ? '(unnamed)' : `"${x.taxiway}"`}; tower's lead-off follows that taxiway, so it would never reach it`, [x.id, x.clearOf]);
+      }
     }
   }
 
@@ -385,7 +390,7 @@ class Validator {
       const owner = `hold-short "${h.id}"`;
       if (h.kind === 'intermediate') {
         if (h.runways.length > 0) {
-          this.error('hold-short-intermediate-with-runway', `${owner} is kind "intermediate" but lists runways ${quoteList(h.runways)}; intermediate holds protect taxiway intersections. Use kind "runway", "ils" or "lahso" for a runway hold`, [h.id]);
+          this.error('hold-short-intermediate-with-runway', `${owner} is kind "intermediate" but lists runways ${quoteList(h.runways)}; intermediate holds protect taxiway intersections. Use kind "runway", "ils", "lahso" or "approach" for a runway hold`, [h.id]);
         }
       } else if (h.runways.length === 0) {
         this.error('hold-short-no-runway', `${owner} (kind "${h.kind}", at node "${h.node}") protects no runway; list the runway(s) it protects in "runways" (more than one where runways intersect)`, [h.id]);
@@ -404,7 +409,7 @@ class Validator {
         if (!info || !nodeOk) continue;
         if (info.nodes.has(h.node)) {
           this.error('hold-short-on-runway', `${owner} sits on the centerline of runway "${runwayId}" (node "${h.node}"), the runway it protects; a hold line belongs before the runway, on the taxiway (or, for LAHSO, on the other runway)`, [h.id, runwayId]);
-        } else if (edge && touches(edge, h.node) && !this.withinReach(h.node, edge, info.nodes, HOLD_SHORT_REACH_M)) {
+        } else if (h.kind !== 'approach' && edge && touches(edge, h.node) && !this.withinReach(h.node, edge, info.nodes, HOLD_SHORT_REACH_M)) {
           this.warn('hold-short-far-from-runway', `${owner} protects runway "${runwayId}", but no node of that runway is within ${HOLD_SHORT_REACH_M} m beyond it (via towardEdge "${edge.id}"); check its runways and towardEdge`, [h.id, runwayId]);
         }
       }

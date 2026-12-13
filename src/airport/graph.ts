@@ -24,7 +24,8 @@ export interface AirportIndex {
   edgesAtNode: Map<string, Edge[]>;
 }
 
-export function indexAirport(airport: Airport): AirportIndex {
+export function indexAirport(source: Airport): AirportIndex {
+  const airport = withApproachHolds(source);
   const nodes = firstById(airport.nodes);
   const edges = firstById(airport.edges);
   const runways = firstById(airport.runways);
@@ -48,6 +49,23 @@ export function indexAirport(airport: Airport): AirportIndex {
     }
   }
   return { airport, nodes, edges, runways, runwayEnds, edgesAtNode };
+}
+
+/**
+ * `airport` with its `approach` holds resolved for its configuration (configurationIdOf): a hold
+ * whose runway lands there binds as a `runway` hold; the rest stay `approach`, which nothing
+ * binds on (types.ts HoldShortKind; 3A.14, Q: KJFK's holds beyond 31R matter only when 31R lands).
+ */
+function withApproachHolds(airport: Airport): Airport {
+  if (!airport.holdShorts.some((h) => h.kind === 'approach')) return airport;
+  const configuration = airport.configurations.find((c) => c.id === configurationIdOf(airport));
+  const landing = new Set(
+    (configuration?.runways ?? [])
+      .filter((u) => u.roles.includes('arrivals'))
+      .flatMap((u) => airport.runways.filter((r) => r.ends.some((e) => e.designator === u.end)).map((r) => r.id)),
+  );
+  const holdShorts = airport.holdShorts.map((h) => (h.kind === 'approach' && h.runways.some((r) => landing.has(r)) ? { ...h, kind: 'runway' as const } : h));
+  return { ...airport, holdShorts };
 }
 
 function firstById<T extends { id: string }>(items: T[]): Map<string, T> {

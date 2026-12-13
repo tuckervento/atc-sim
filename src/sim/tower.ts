@@ -120,7 +120,8 @@
 // - DEPARTURE_MARGIN_S 15: the margin on tower's line-up estimates (the runway rule above). Mine.
 //   Measured on KJFK 31L and TEST 27 with a full queue, 15 and 30 arrivals an hour, seeds 1–3:
 //   lift-off is never later than the estimate (at most 3.4 s earlier).
-// - APPROVAL_TIMEOUT_S 60: an approval not used within a minute is cancelled. Mine.
+// - APPROVAL_TIMEOUT_S 60: an approval not used within a minute is cancelled, unless the aircraft
+//   can no longer stop short of its hold line (3A.14). Past the line, it's used. Mine.
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayExitId, RunwayId } from '../airport/types.ts';
@@ -191,6 +192,8 @@ export const ARRIVAL_JITTER = 0.15;
 export const CROSSING_WINDOW_S = 80;
 export const DEPARTURE_MARGIN_S = 15;
 export const APPROVAL_TIMEOUT_S = 60;
+/** Travel to spare, seconds, when tower judges whether an aircraft can still stop short of a hold it's approved past (cannotStopShort). Mine. */
+const COMMIT_MARGIN_S = 1;
 /** 6,000 ft: same-runway separation when either aircraft is Category III (7110.65 3-9-6a, 3-10-3b). */
 export const SAME_RUNWAY_CAT_III_M = 6000 * 0.3048;
 
@@ -468,12 +471,45 @@ function trackApprovals(sim: Sim): void {
       return true;
     }
     if (approval.entered) return false;
-    if (sim.world.tick - approval.tick >= APPROVAL_TIMEOUT_S * TICK_HZ) {
+    // Past its hold line (3A.14): in use while its route still runs into the runway's area, so never
+    // cancelled (tower's protection of a crossing under way); used, and dropped, once nothing ahead
+    // does, as a route that passes a hold line and never enters the area (KJFK's 13L/31R on the way
+    // to 4L).
+    if (holdLineLeftM(ac, approval) < 0) return runwayAreaAhead(sim, ac, approval.runways);
+    if (sim.world.tick - approval.tick >= APPROVAL_TIMEOUT_S * TICK_HZ && !cannotStopShort(ac, approval)) {
       cancelApproval(sim, approval, 'not used');
       return false;
     }
     return true;
   });
+}
+
+/** Whether `ac`'s track, from its nose on, runs through any of `runways`' areas. */
+function runwayAreaAhead(sim: Sim, ac: Aircraft, runways: readonly RunwayId[]): boolean {
+  for (let i = placeOf(ac.track, ac.s).i; i < ac.track.edges.length; i++) {
+    const e = ac.track.edges[i];
+    if (e !== undefined && (sim.runwayAreas.get(e) ?? []).some((r) => runways.includes(r))) return true;
+  }
+  return false;
+}
+
+/** How far `ac`'s nose is short of `approval`'s hold line along its route, meters: negative once past it; Infinity if the hold isn't on its route. */
+function holdLineLeftM(ac: Aircraft, approval: CrossingApproval): number {
+  const c = ac.clearance;
+  const hold = c?.path.holdShorts.find((h) => h.id === approval.holdShort);
+  if (!c || !hold) return Infinity;
+  return nodeAt(ac.track, hold.index + c.pathOffset) - ac.s;
+}
+
+/**
+ * Whether `ac`, moving, can no longer stop short of `approval`'s hold line braking at DECEL_MPS2
+ * with COMMIT_MARGIN_S of travel to spare (3A.14). Tower doesn't cancel such an approval: the
+ * aircraft would roll onto the runway without one (the 4s' unauthorized crossings,
+ * investigations/3a14-4s-crossings.md). Stopped at the line it can: that's the wait the timeout is for.
+ */
+function cannotStopShort(ac: Aircraft, approval: CrossingApproval): boolean {
+  const left = holdLineLeftM(ac, approval);
+  return ac.v > 0 && left >= 0 && left <= ac.v ** 2 / (2 * DECEL_MPS2) + ac.v * COMMIT_MARGIN_S;
 }
 
 function cancelApproval(sim: Sim, approval: CrossingApproval, reason: string): void {
@@ -1394,8 +1430,11 @@ function planExit(index: AirportIndex, areas: ReadonlyMap<EdgeId, RunwayId[]>, e
   const edgeEndAt = endAt;
   let areaEnd = (areas.get(first.id) ?? []).includes(end.runway) ? endAt : at;
   let holdAt: number | null = null;
+  // Its clear point: the exit's own (RunwayExit.clearOf, 3A.14) or the first hold line protecting the runway.
   const holdHere = (node: NodeId, via: EdgeId) =>
-    index.airport.holdShorts.some((h) => h.kind === 'runway' && h.node === node && h.towardEdge === via && h.runways.includes(end.runway));
+    x.clearOf !== undefined
+      ? node === x.clearOf
+      : index.airport.holdShorts.some((h) => h.kind === 'runway' && h.node === node && h.towardEdge === via && h.runways.includes(end.runway));
   if (holdHere(nodes[1] ?? '', first.id)) holdAt = endAt;
   let previous: Edge = first;
   for (let k = 0; ; k++) {

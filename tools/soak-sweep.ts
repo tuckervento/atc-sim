@@ -2,7 +2,7 @@
 // reliable at): `npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10`.
 //
 // Each run is src/web/soak/run.ts's `runSession`, as `npm run test:soak` runs it: KJFK with the
-// bot's flows (KJFK_FLOWS), at the 31s' peak from KJFK's data (src/web/soak/traffic.ts, peakRates) times the load, for
+// bot's flows (KJFK_FLOWS), at the 31s' peak (or `--config`'s, 3A.14) from KJFK's data (src/web/soak/traffic.ts, peakRates) times the load, for
 // `--minutes` of sim time (default the soak's 180), stopping at its first failure. One child
 // process per run (this file with `--one`), `--jobs` at a time. Prints a line per run as it ends,
 // then a table; `--out <file>` also writes every run as a JSON line.
@@ -23,6 +23,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { withConfiguration } from '../src/airport/graph.ts';
 import { loadAirport } from '../src/airport/load.ts';
 import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
@@ -93,11 +94,14 @@ interface Extras {
   groundStops: boolean;
   /** What a missed release window costs (3B.11): strict, as the soak, unless `--misses` says. */
   missedWindows?: MissedWindows;
+  /** KJFK's configuration (3A.14): its default (the 31s) unless `--config` says; its own peak. */
+  configuration?: string;
 }
 
-function runOne(load: number, seed: number, minutes: number, zap: boolean, { releaseShare, trafficManager, groundStops, missedWindows }: Extras): Run {
+function runOne(load: number, seed: number, minutes: number, zap: boolean, { releaseShare, trafficManager, groundStops, missedWindows, configuration }: Extras): Run {
   const read = (name: string) => JSON.parse(readFileSync(new URL(name, DATA_DIR), 'utf8')) as unknown;
-  const airport = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
+  const kjfk = loadAirport(read('KJFK.json'), read('KJFK.overrides.json'));
+  const airport = configuration === undefined ? kjfk : withConfiguration(kjfk, configuration);
   const manager = trafficManager === null ? null : trafficManagerFor(trafficManager, groundStops);
   const releases = releaseShare === null ? undefined : { share: releaseShare, lateS: RELEASE_LATE_S };
   const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), load), flows: KJFK_FLOWS, zapStuck: zap, ...(releases ? { releases } : {}), ...(manager ? { trafficManager: manager } : {}), ...(missedWindows ? { missedWindows } : {}) });
@@ -133,7 +137,7 @@ function runOne(load: number, seed: number, minutes: number, zap: boolean, { rel
 }
 
 function line(r: Run): string {
-  const took = `took off 31L ${r.tookOffBy['31L'] ?? 0} / 31R ${r.tookOffBy['31R'] ?? 0}`;
+  const took = `took off ${Object.keys(r.tookOffBy).sort().map((end) => `${end} ${r.tookOffBy[end] ?? 0}`).join(' / ') || 'none'}`;
   const steady = r.steadyTakeoffsPerHour === null ? '' : ` (${r.steadyTakeoffsPerHour.toFixed(1)}/h after ${FILL_MIN} min)`;
   const zaps = r.zapped ? `; zaps ${r.zaps.length}` : '';
   const head = `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}, crossings cancelled ${r.bot.cancelledCrossings}; [${r.sort}] ${r.failure ?? 'no failure'}${zaps}; wall ${r.wallS.toFixed(0)} s`;
@@ -189,7 +193,7 @@ async function main(argv: string[]): Promise<number> {
   for (let i = 0; i < args.length; i += 2) {
     const [k, v] = [args[i], args[i + 1]];
     if (k === undefined || !k.startsWith('--') || v === undefined) {
-      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]] [--misses strict|late|short]');
+      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]] [--misses strict|late|short] [--config 31s|4s]');
       return 2;
     }
     opts.set(k.slice(2), v);
@@ -211,13 +215,15 @@ async function main(argv: string[]): Promise<number> {
   // What a missed release window costs (3B.11): strict by default, as in the soak.
   const misses = opts.get('misses') ?? 'strict';
   if (!(MISSED_WINDOWS as readonly string[]).includes(misses)) throw new Error(`--misses: expected strict, late or short, got '${misses}'`);
+  // KJFK's configuration (3A.14): the default (31s) unless given.
+  const configuration = opts.get('config');
   const queue = loads.flatMap((load) => seeds.map((seed) => ({ load, seed })));
   const runs: Run[] = [];
   let crashed = 0;
   const worker = async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
       try {
-        const r = await child(next.load, next.seed, minutes, zap, { releaseShare, trafficManager, groundStops: groundStops === 'on', missedWindows: misses as MissedWindows });
+        const r = await child(next.load, next.seed, minutes, zap, { releaseShare, trafficManager, groundStops: groundStops === 'on', missedWindows: misses as MissedWindows, ...(configuration === undefined ? {} : { configuration }) });
         runs.push(r);
         console.info(line(r));
       } catch (e) {

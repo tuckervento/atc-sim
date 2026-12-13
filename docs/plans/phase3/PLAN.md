@@ -378,15 +378,37 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     neighbour in the way, the other plan is taken. The soak 10 of 10 with no mutual blocks, takeoffs
     against main's 926 (expected up, not down); 3A.18 then re-soaked on top.
 
+- [ ] **3A.20 — A wingspan from traffic on a nearby lane** (added 2026-12-12, Q, from 3A.14's sweeps;
+  `investigations/3a14-4s-crossings.md`)
+  - Why: see-and-avoid looks along shared nodes and edges, so two aircraft on lanes that pass within a
+    wingspan without meeting can collide. The 4s found three: the connector from F toward A beside F
+    west of F/A (21.7 m; the bot avoids it in the 4s), FA beside 4R (40 m; FA's `clearOf`), and the
+    K/B/J triangle north of 31L (40–54 m; two B789s).
+  - Scope: pilots stop for a body on a nearby lane closer than their wingspans allow, sharing no node,
+    as they do for traffic ahead; one rule for every such spot. Then the 4s' `avoid` and maybe `clearOf`
+    can go.
+  - Depends on: 3A.14
+  - Acceptance: tests at each spot above; the 4s soak (seeds 1–10, its own peak) with no collision; the
+    31s soak 10 of 10.
+
+- [ ] **3A.21 — K3, a narrowbody-only takeoff lane** (added 2026-12-12, Q, from 3A.14)
+  - Scope: a departure line may carry a wingspan limit; a route to its runway uses it only for an
+    aircraft that fits; the validator and the bot honour it. Then KJFK's K3 lane on 4L.
+  - Depends on: 3A.14
+  - Acceptance: tests: a narrowbody may be routed to K3, a widebody isn't; the 4s smoke.
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting
     4L and 4R in the mix". Which configurations, and how a session picks one, is to be designed
     with Q first.
   - Design (Q, 2026-12-12):
-    - **One configuration: land 4R, depart 4L** (the segregated 4s flow). Its data: 4R's arrival
-      exits and exit order, 4L's departure line(s), hold shorts, tower positions, and peak traffic
-      (marked [Unverified] until sourced).
+    - **One configuration: land 4R, depart 4L and 31L** (Q, after checking real use: JFK's
+      documented 4s flow; docs/research/airport-data.md §6.1). Its data: 4R's exits F, FA, E (FB
+      beyond FA), 4L's lines on K with lanes K1 and K2 (K4 west the way out), 31L's existing lines,
+      and peak traffic sized in the sim ([Unverified]). The approach holds beyond 31R bind only
+      when 31R lands (a hold kind, `approach`).
+    - **K3, a narrowbody-only lane** (Q): later, with a size limit on departure lines.
     - **Picked on the setup screen** (`withConfiguration`); the default stays 31s.
     - **A smoke run per configuration now; the full soak later.** The bot is written for 31L/31R
       (`HEADWAY_S`, `MAX_31R_UNACCEPTED`): it learns the 4s enough for the smoke run.

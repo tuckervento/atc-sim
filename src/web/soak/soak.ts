@@ -12,6 +12,7 @@
 import { expect, inject } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
+import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { getGridlocks, getUnauthorizedCrossings } from '../../sim/sim.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
@@ -60,11 +61,15 @@ export function soakLine(r: RunResult): string {
     return xs.length === 0 ? 'none' : `n ${xs.length} max ${Math.max(...xs).toFixed(0)} s p95 ${percentile(xs, 0.95).toFixed(0)} s`;
   };
   const c = r.report.counts;
+  // By the run's configuration (3A.14): its departing ends in its order, and each runway crossed.
+  const configuration = r.sim.tower.configuration?.id ?? '?';
+  const departing = [...r.sim.tower.ends].filter(([, setup]) => setup.departures).map(([end]) => end);
+  const crossed = Object.keys(r.crossingWaitsS).sort();
   return [
-    `soak seed ${r.seed} at ${SOAK_LOAD} of the peak: ${r.minutes.toFixed(0)} min, session ${r.session.state}`,
-    `took off 31L ${r.tookOffBy['31L'] ?? 0} / 31R ${r.tookOffBy['31R'] ?? 0} (${steadyPerHour(r.sim.world.score.departures.map((d) => d.tick), r.minutes).toFixed(1)}/h after ${FILL_MIN} min)`,
+    `soak seed ${r.seed}${configuration === '31s' ? '' : ` (${configuration})`} at ${SOAK_LOAD} of the peak: ${r.minutes.toFixed(0)} min, session ${r.session.state}`,
+    `took off ${departing.map((end) => `${end} ${r.tookOffBy[end] ?? 0}`).join(' / ')} (${steadyPerHour(r.sim.world.score.departures.map((d) => d.tick), r.minutes).toFixed(1)}/h after ${FILL_MIN} min)`,
     `landed ${c.landed}, at gate ${c.atGate}, towed ${c.towed}, go-arounds ${r.goArounds}`,
-    `4L crossings ${waits('4L')}; 31R crossings ${waits('31R')}`,
+    `crossings ${crossed.length === 0 ? 'none' : crossed.map((d) => `${d} ${waits(d)}`).join(', ')}`,
     `opposing holds ${r.bot.opposingHolds} (longest ${r.bot.maxOpposingWaitS.toFixed(0)} s), re-routes ${r.bot.reroutes}, holding ${r.bot.holdingUses}`,
     `lost ${r.report.lost.length}, stuck ${r.report.stuck.length}, gridlocks ${getGridlocks(r.sim).length}, collisions ${r.session.state === 'running' ? 0 : 1}, unauthorized crossings ${getUnauthorizedCrossings(r.sim).length}`,
     `zaps ${r.report.zaps.length}${r.report.zaps.map((z) => ` [${z.callsign} ${(z.tick / 600).toFixed(1)} min: ${z.cause === 'gridlock' ? `gridlock with ${z.with.join(', ')}` : z.stuck.map((x) => x.bound).join(', ')}]`).join('')}, jammed ${r.report.jammed.length}`,
@@ -90,9 +95,10 @@ export function simFaults(r: Pick<RunResult, 'failure' | 'minutes' | 'rolledOuts
   return faults;
 }
 
-/** Runs and checks one seed. */
-export function soak(seed: number): void {
-  const airport = loadAirport(kjfkBase, kjfkOverrides);
+/** Runs and checks one seed, in KJFK's default configuration (the 31s) or `configuration` (the 4s' smoke, 3A.14). */
+export function soak(seed: number, configuration?: string): void {
+  const kjfk = loadAirport(kjfkBase, kjfkOverrides);
+  const airport = configuration === undefined ? kjfk : withConfiguration(kjfk, configuration);
   const minutes = inject('soakMinutes');
   const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), SOAK_LOAD), flows: KJFK_FLOWS, zapStuck: true, releases: SOAK_RELEASES, ...(SOAK_TRAFFIC_MANAGER ? { trafficManager: SOAK_TRAFFIC_MANAGER } : {}) });
   console.info(soakLine(r));

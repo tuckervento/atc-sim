@@ -388,6 +388,24 @@ The same paragraph adds that assigning a takeoff runway "does not authorize the 
   - Optionally add a stress run at about **94 ops/hour** (47/47), the 31s' average capacity.
   - The 81 counts scheduled carrier operations only; GA and other unscheduled traffic is on top.
 
+### 6.1 The 4s (3A.14, 2026-12-12)
+
+Searched 2026-12-12 for which configurations JFK uses and whether the 4s and the 31s run together.
+**[Unverified]: from search-result excerpts; the documents weren't read in full.**
+
+| Finding | Source |
+|---|---|
+| "4R, 4L \| 4L, 31L" (land 4R and 4L, depart 4L and 31L) is a current operation, about 38% of marginal-weather time; 31L departures roll from past the 4L intersection | FAA JFK Airport Capacity Profile 2014 (above) |
+| "Land 4R/4L, Depart 4L/31L" among JFK's flow sets | PANYNJ JFK Airport Committee presentation, Sep 2022: https://www.panynj.gov/content/dam/port-authority/aircraft-noise/jfkac-presentation-sep-2022.pdf |
+| Arrivals on 4R, departures on 4L and 31L, independent | MIT thesis on New York terminal-area capacity: https://dspace.mit.edu/bitstream/handle/1721.1/62877/722506998-MIT.pdf |
+| 2008–09: 31R \| 31L the most used visual configuration, 31L, 31R \| 31L second, 4R \| 4L, 31L sixth | MIT (Simaiakis, Balakrishnan): https://web.mit.edu/Hamsa/www/pubs/SimaiakisBalakrishnanTRR.pdf |
+| 2026 by month: 4R the top arrival runway in February (33%), 31L the top departure runway (41%); 22L/22R lead in spring and summer; 4L the top departure runway in September (40%) | PANYNJ monthly Runway Utilization Reports, e.g. https://www.panynj.gov/content/dam/port-authority/aircraft-noise/panynj-runway-utilization-feb-2026.pdf |
+
+- **So the 4s and 31L do run together:** the documented 4s flow departs 4L and 31L. Q picked it
+  for 3A.14 ("Land 4R, depart 4L and 31L"). The PRD's "land 4L, depart 4R" was corrected.
+- **No source gives a 4s peak or an arrival/departure split.** The 4s' `peakTraffic` is sized in
+  the sim (3A.14, as 1.14a did for the 31s), **[Unverified]**.
+
 ---
 
 ## 7. OpenStreetMap licensing (ODbL), in plain terms

@@ -128,6 +128,11 @@ describe('checks (one change to TEST each)', () => {
     expect(r.errors[0]?.message).toContain('stops at node "r1D"');
   });
 
+  it("rejects a runway exit's clear point (clearOf, 3A.14) that isn't on its own taxiway; accepts one that is", () => {
+    expect(codes(check({ runwayExits: { patch: [{ id: 'x27C', clearOf: 'aD' }] } }).errors)).toEqual(['runway-exit-clear-of-off-taxiway']);
+    expect(codes(check({ runwayExits: { patch: [{ id: 'x27C', clearOf: 'cHN' }] } }).errors)).toEqual([]);
+  });
+
   it('rejects a runway exit whose name does not match its edge', () => {
     const r = check({ runwayExits: { patch: [{ id: 'x27C', taxiway: 'D' }] } });
     expect(codes(r.errors)).toEqual(['runway-exit-name-mismatch']);
