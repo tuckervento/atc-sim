@@ -161,15 +161,18 @@ describe('a junction box kept clear (1.14, C3 seed 2 at J/Z)', () => {
   });
 });
 
-describe("a waiter beside a narrow wedge is the player's to sequence (Q, 2026-11-21; C3 seed 1 at B/Q)", () => {
+describe('a waiter beside a narrow wedge waits clear of the ways on through the junction (3A.20, Q 2026-12-12; C3 seed 1 at B/Q)', () => {
   // South of B/Q, B curves back toward Q (they meet again at MB), so the two run 5-34 m apart.
   // VIR9880 (A333), coming north-west up Q to turn onto B, stops for ITY5985 (A333) as it goes
-  // south through B/Q: 57 m short, by the junction rules, with its wing over B's lane just ahead
-  // of ITY. ITY, held by traffic ahead, then can't pass that wing. From 1.14 to 2026-11-21 the sim
-  // pulled such a stop back out of the other's path ("out of the way"). Q dropped that: it needs
-  // the other's route ahead, which a pilot can't know (investigations/1.14-rules-and-load.md,
-  // rule 6). A controller sequences the two; here no one does, so they gridlock, never touching.
-  it("the waiter stops where the junction rules put it, not out of the other's path, and the two gridlock: the player's", () => {
+  // south through B/Q. By the junction rules alone that was 57 m short, its wing over B's lane just
+  // ahead of ITY, which, held by traffic ahead, then couldn't pass: a gridlock, never touching.
+  // From 1.14 to 2026-11-21 the sim pulled such a stop back out of the other's path; Q dropped that,
+  // since it needs the other's route ahead, which a pilot can't know (investigations/
+  // 1.14-rules-and-load.md, rule 6), and this test pinned the gridlock as the player's. Since 3A.20 a
+  // yielder waits clear of every way the mover could go on through the junction, followed until its
+  // body is out of the junction's reach: B south of B/Q is one, so VIR waits about 83 m short, from
+  // the taxiways alone (Q, 2026-12-12: accepted).
+  it('the waiter stops back out of the wedge, and both get through without touching', () => {
     const sim = createSim(KJFK, { seed: 1 });
     // Traffic ahead of ITY on B, until VIR has stopped.
     addAircraft(sim, { callsign: 'BLK1', type: 'A320', at: { kind: 'edge', edge: 'w5786355-n45349123-n45345623', from: 'n45345623', distanceM: 141 } });
@@ -181,14 +184,21 @@ describe("a waiter beside a narrow wedge is the player's to sequence (Q, 2026-11
     stepClear(sim, 100, pairs);
     transmit(sim, 'VIR9880 taxi ramp T4 via L:Q L:B L:G L:A R:A10');
     for (let t = 0; t < 120 * 10 && !(aircraft(sim, 'VIR9880').v === 0 && aircraft(sim, 'VIR9880').blockedBy !== null); t++) stepClear(sim, 1, pairs);
-    expect(aircraft(sim, 'VIR9880').blockedBy).toBe('ITY5985');
+    const vir = aircraft(sim, 'VIR9880');
+    expect(vir.blockedBy).toBe('ITY5985');
+    const BQ = 'n45345623';
+    const atBQ = (ac: ReturnType<typeof aircraft>) => {
+      const at = ac.track.nodeAt[ac.track.nodes.indexOf(BQ)];
+      if (at === undefined) throw new Error(`${ac.callsign} doesn't go through B/Q`);
+      return at;
+    };
+    // Out of the wedge: farther back than the junction rules alone put it (57 m).
+    expect(atBQ(vir) - vir.s).toBeGreaterThan(80);
     removeAircraft(sim, 'BLK1');
-    for (let t = 0; t < 4 * 60 * 10 && getGridlocks(sim).length === 0; t++) stepClear(sim, 1, [['ITY5985', 'VIR9880']]);
-    const [gridlock] = getGridlocks(sim);
-    if (gridlock === undefined) throw new Error('no gridlock in 4 min: something resolved it for the player');
-    expect(gridlock).toMatchObject({ origin: 'player' });
-    expect(gridlock.aircraft.map((a) => a.callsign).sort()).toEqual(['ITY5985', 'VIR9880']);
+    stepClear(sim, 4 * 60 * 10, [['ITY5985', 'VIR9880']]);
+    expect(getGridlocks(sim)).toEqual([]);
     expect(getSession(sim)).toEqual({ state: 'running' });
+    for (const ac of [aircraft(sim, 'ITY5985'), vir]) expect(ac.s, ac.callsign).toBeGreaterThan(atBQ(ac));
   });
 });
 

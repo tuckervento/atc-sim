@@ -72,6 +72,16 @@
 //     - at J/Z, an A320 at its own reach (37.9 m) needed 39.9 for an A333 and 45.4 for a B77W.
 //     Each turner stopped in the junction with the yielder in its sweep, and each waited on the
 //     other.
+//     - Every way on, until out of reach (3A.20, the 4s at K/B/J, load 0.9 seed 1): each way out is
+//       followed on through the junctions after it, every way a taxiing aircraft could turn (to
+//       90°), until the mover's whole body is a wingspan plus SPACING_M from the junction in the
+//       plane. 3A.10 swept one aircraft length along the straightest way; at KJFK's K/B/J triangle
+//       a B789 turned off B onto J 74.6 m past K/B, and its tail and left wing came back over J's
+//       stub onto the B789 yielding on K. It also keeps a waiter beside a narrow wedge out of it
+//       (B/Q, below: Q accepted, 2026-12-12).
+//     - Its nose past the junction, the mover is an occupied node's body, not an approach. That stop
+//       waits clear of the same ways on (clearOfGoingOn) while it's taxiing on: without it the stop
+//       jumped forward to the node's half-span as the nose passed, back under the turn.
 //   - The same sweep widens the C3 seed 2 rule above (3A.10): a waiter goes first if it's in the
 //     mover's way on through the junction, not only if its nose is within the mover's half-span.
 //     It may have stopped there before the mover came (at its own reach, behind a queue), and it
@@ -120,12 +130,17 @@
 // - Right of way, give-way, and gridlock resolution (two aircraft each waiting for the other).
 //   Who goes first at a merge is the pilots' courtesy above; ground's give-way (PRD C11) is
 //   Phase 4 (BACKLOG.md, Q 2026-12-07).
+// - Lanes that pass within a wingspan away from any junction both use (3A.20; Q, 2026-12-12: the
+//   junction rule only). Bodies on them are seen where they are (footprints), not where they're
+//   heading, so two movers coming alongside can meet. KJFK's connector from F toward A, beside F, is
+//   one: the bot avoids it in the 4s (kjfk-flows.ts). A general rule needs its own design: KJFK has
+//   about 1,000 taxiway edge pairs within 60 m that share no node.
 // - A waiter beside a narrow wedge, where two taxiways leave a junction at a narrow angle and run
-//   close (B and Q south of B/Q, 5-34 m apart): its stop can leave its wing over the other's lane
-//   ahead, and neither can move again. From 1.14 to 2026-11-21 a stop was pulled back out of the
-//   path the other had still to take; Q dropped that, since it needs the other's route ahead, which
-//   a pilot can't know (investigations/1.14-rules-and-load.md, rule 6). It's the player's to
-//   sequence (traffic.test.ts, "a waiter beside a narrow wedge").
+//   close (B and Q south of B/Q, 5-34 m apart), used to be the player's to sequence: its stop left
+//   its wing over the other's lane ahead, and neither could move again. Rule 6 (1.14 to 2026-11-21)
+//   pulled it out of the other's route, which a pilot can't know, and Q dropped it. Since 3A.20 the
+//   ways on through the junction (taxiways, not routes) keep it out (traffic.test.ts, "a waiter
+//   beside a narrow wedge"). A wedge with no junction the two both go through still isn't handled.
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type { Edge, EdgeId, NodeId, Point } from '../airport/types.ts';
@@ -207,6 +222,11 @@ export interface Occupancy {
   reservedMoving: ReadonlySet<string>;
   /** For each junction, the aircraft coming up to it that will go through it, nearest first. */
   approaches: Map<NodeId, Approach[]>;
+  /**
+   * Aircraft taxiing on (cleared, or ramp's; not held), by callsign: one in a junction is going on
+   * through it, and an occupied node's stop waits clear of its ways on (clearOfGoingOn, 3A.20).
+   */
+  goingOn: Map<string, Aircraft>;
 }
 
 export function occupancyOf(sim: Sim): Occupancy {
@@ -214,6 +234,7 @@ export function occupancyOf(sim: Sim): Occupancy {
   const byNode = new Map<NodeId, Occupant[]>();
   const bodies: Body[] = [];
   const approaches = new Map<NodeId, Approach[]>();
+  const goingOn = new Map<string, Aircraft>();
   const add = <K>(map: Map<K, Occupant[]>, key: K, o: Occupant) => {
     const list = map.get(key);
     if (list) list.push(o);
@@ -226,6 +247,7 @@ export function occupancyOf(sim: Sim): Occupancy {
     const push = pushBodyOf(sim, ac);
     if (push) bodies.push(push);
     bodies.push(...turnInBodiesOf(sim, ac));
+    if (ac.motion === 'taxi' && !ac.holdPosition && (ac.clearance !== null || ac.controller === 'ramp')) goingOn.set(ac.callsign, ac);
     const { nodes, edges, nodeAt } = ac.track;
     const spans = bodySpans(ac);
     if (spans.length === 0) {
@@ -252,7 +274,7 @@ export function occupancyOf(sim: Sim): Occupancy {
   const movements = sim.world.reservations.movements;
   const reserved = new Set(movements.map((m) => m.id));
   const reservedMoving = new Set(movements.filter((m) => !m.done).map((m) => m.id));
-  return { byEdge, byNode, bodies, reserved, reservedMoving, approaches };
+  return { byEdge, byNode, bodies, reserved, reservedMoving, approaches, goingOn };
 }
 
 /**
@@ -408,7 +430,8 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
       }
     }
     for (const o of near) {
-      if (o.callsign !== ac.callsign) considerGraph(at - (o.wingspanM / 2 + SPACING_M), o.callsign);
+      if (o.callsign === ac.callsign) continue;
+      considerGraph(clearOfGoingOn(index, occupancy, ac, at - (o.wingspanM / 2 + SPACING_M), node, o.callsign, edges[j - 1]), o.callsign);
     }
   }
 
@@ -573,17 +596,52 @@ function yieldPoint(index: AirportIndex, ac: Aircraft, y0: number, node: NodeId,
   // Its sweeps on through the junction, any way it could leave but back along `ac`'s own arm
   // (3A.10): a turner's tail or wing swings out over the arms beside it.
   const through = other.tower ? [] : throughSweeps(index, other, node).filter((w) => w.exit !== ownVia);
+  return heldBackFrom(ac, y0, lane === null ? through : [lane, ...through]);
+}
+
+/**
+ * From `y0` back, SWEEP_STEP_M at a time, to the first place `ac`'s footprint is clear of every
+ * shape in `ground`, less SPACING_M; `y0` itself if it's clear there. Never behind the nose: already
+ * in it, it waits where it is.
+ */
+function heldBackFrom(ac: Aircraft, y0: number, ground: readonly { shape: FootprintShape; box: Box }[]): number {
   const inWay = (s: number) => {
     const shape = footprintOf({ ...ac, s });
     const box = boxOf(shape);
-    if (lane !== null && boxesOverlap(box, lane.box) && polygonsOverlap(shape, lane.shape)) return true;
-    return through.some((w) => boxesOverlap(box, w.box) && polygonsOverlap(shape, w.shape));
+    return ground.some((g) => boxesOverlap(box, g.box) && polygonsOverlap(shape, g.shape));
   };
   if (!inWay(y0)) return y0;
   for (let s = y0 - SWEEP_STEP_M; s > ac.s; s -= SWEEP_STEP_M) {
     if (!inWay(s)) return s - SPACING_M;
   }
   return ac.s;
+}
+
+/**
+ * An occupied node's stop, `y0`, for the body there, `callsign` (3A.20, K/B/J): if it's a mover
+ * going on through the junction (in `occupancy.goingOn`, its nose past the node), `ac` waits clear
+ * of every way it could go on (throughSweeps, but back along `ac`'s own arm, `ownVia`), as it did
+ * while that one came up to the junction (yieldPoint). Without it the stop jumped forward to the
+ * node's half-span the tick the mover's nose passed, back under a turn at the next junction. A body
+ * that isn't going on (parked, held, no clearance), tower's own movements (their exit guards stand),
+ * and two movements the reservations hold keep `y0`.
+ */
+function clearOfGoingOn(index: AirportIndex, occupancy: Occupancy, ac: Aircraft, y0: number, node: NodeId, callsign: string, ownVia: EdgeId | undefined): number {
+  const mover = occupancy.goingOn.get(callsign);
+  if (mover === undefined || y0 <= ac.s) return y0;
+  if (occupancy.reservedMoving.has(ac.callsign) && occupancy.reservedMoving.has(callsign)) return y0;
+  const { nodes, nodeAt, edges } = mover.track;
+  // The junction it went into: its track's last pass of `node` at or behind its nose, with a way in.
+  let j = -1;
+  for (let k = 1; k < nodes.length; k++) {
+    const at = nodeAt[k];
+    if (at === undefined || at > mover.s) break;
+    if (nodes[k] === node) j = k;
+  }
+  const [via, junctionAtM] = [edges[j - 1], nodeAt[j]];
+  if (j < 1 || via === undefined || junctionAtM === undefined) return y0;
+  const approach: Approach = { callsign, wingspanM: mover.wingspanM, v: mover.v, distanceM: junctionAtM - mover.s, via, waiting: false, tower: false, aircraft: mover, junctionAtM };
+  return heldBackFrom(ac, y0, throughSweeps(index, approach, node).filter((w) => w.exit !== ownVia));
 }
 
 /** A mover's sweep through a junction onto one way out (throughSweeps). */
@@ -603,9 +661,16 @@ const throughCache = new WeakMap<Aircraft, Map<NodeId, { track: Track; sweeps: T
 /**
  * The ground `other` would sweep going on through `node` onto each open taxiway or ramp lane out
  * of it but the one it comes in by (3A.10, investigations/best-fit-gridlock.md): its own track up
- * to the junction, then that way out and on along the straightest way (straightOn) until its
- * whole body is past, swept from the nose at the junction until the tail is. Every way it could
- * go, not the one it will: a pilot sees the junction and the aircraft, not its route.
+ * to the junction, then that way out and on along every way it could take after (waysOn), swept
+ * from the nose at the junction until its whole body is out of the junction's reach
+ * (wayOnReachM). Every way it could go, not the one it will: a pilot sees the junction, the
+ * taxiways and the aircraft, not its route.
+ *
+ * Out of reach, not just its tail past the junction (3A.20, the 4s at K/B/J): a yielder waits just
+ * short of the junction, and a way on that turns at the next junction can swing a wing or tail back
+ * over it. At KJFK's K/B/J triangle a B789 turned right off B onto J 74.6 m past K/B, and its tail
+ * and left wing came back over J's stub onto the B789 yielding on K, 70 m from K/B with its nose 94 m
+ * on. Swept only its own length straight on along B, as 3A.10 had it, that turn was never seen.
  */
 function throughSweeps(index: AirportIndex, other: Approach, node: NodeId): ThroughSweep[] {
   const ac = other.aircraft;
@@ -619,48 +684,84 @@ function throughSweeps(index: AirportIndex, other: Approach, node: NodeId): Thro
   const j = ac.track.nodeAt.indexOf(other.junctionAtM);
   if (j < 0 || ac.track.nodes[j] !== node) throw new Error(`${ac.callsign}: no junction ${node} at ${other.junctionAtM} m on its track`);
   const [nodes, edges] = [ac.track.nodes.slice(0, j + 1), ac.track.edges.slice(0, j)];
+  const centre = nodePoint(index, node);
+  const reachM = wayOnReachM(ac);
+  const body = { lengthM: ac.lengthM, wingspanM: ac.wingspanM };
+  // The footprint is rigid about the nose: every part of it is within this of the nose.
+  const nose = pointOf(ac.track, other.junctionAtM).point;
+  const bodyReachM = Math.max(...footprintOf({ ...body, track: ac.track, s: other.junctionAtM }).map(([x, y]) => Math.hypot(x - nose[0], y - nose[1])));
   const sweeps: ThroughSweep[] = [];
   for (const exit of edgesAt(index, node)) {
     if (exit.id === other.via || exit.closed || exit.kind === 'runway') continue;
-    const on = straightOn(index, node, exit, ac.lengthM);
-    const track = buildTrack(index, [...nodes, ...on.nodes], [...edges, ...on.edges]);
-    const to = Math.min(track.lengthM, other.junctionAtM + ac.lengthM);
-    if (to <= other.junctionAtM) continue;
-    const shape = shapeOf(sweptStretches({ track, lengthM: ac.lengthM, wingspanM: ac.wingspanM }, other.junctionAtM, to).map((x) => x.hull));
-    sweeps.push({ exit: exit.id, shape, box: boxOf(shape) });
+    for (const on of waysOn(index, node, exit, centre, reachM + bodyReachM)) {
+      const track = buildTrack(index, [...nodes, ...on.nodes], [...edges, ...on.edges]);
+      const to = Math.min(track.lengthM, other.junctionAtM + WAY_ON_MAX_M);
+      if (to <= other.junctionAtM) continue;
+      const stretches = sweptStretches({ ...body, track }, other.junctionAtM, to);
+      // Up to the first stretch wholly out of reach: the body is past.
+      const out = stretches.findIndex((x) => x.hull.every(([px, py]) => Math.hypot(px - centre[0], py - centre[1]) > reachM));
+      const kept = out < 0 ? stretches : stretches.slice(0, Math.max(1, out));
+      const shape = shapeOf(kept.map((x) => x.hull));
+      sweeps.push({ exit: exit.id, shape, box: boxOf(shape) });
+    }
   }
   byNode.set(node, { track: ac.track, sweeps });
   return sweeps;
 }
 
-/** The sharpest turn the straightest way on takes, degrees: past this, the way ends there. */
-const STRAIGHT_ON_MAX_TURN_DEG = 90;
+/**
+ * How far from a junction, in the plane, a mover's way on is followed (throughSweeps): its own
+ * wingspan plus SPACING_M. A yielder's half-span plus the mover's, with the spacing, taking the
+ * yielder no wider than the mover (rarely otherwise: an A388 yielding to something smaller).
+ * [Builder], mine. In the plane, not along the way: a way that curves back (a triangle) comes back
+ * near the junction.
+ */
+function wayOnReachM(ac: Aircraft): number {
+  return ac.wingspanM + SPACING_M;
+}
+
+/** The farthest a way on is swept along from the junction, whatever its shape: LOOKAHEAD_M (movement.ts), 300 m. */
+const WAY_ON_MAX_M = 300;
+
+/** The sharpest turn a way on takes at a node, degrees: past this, that way ends there. */
+const WAY_ON_MAX_TURN_DEG = 90;
 
 /**
- * From `node` out along `first`, then on along the straightest open taxiway or ramp lane at each
- * node (no turn past STRAIGHT_ON_MAX_TURN_DEG), until at least `minM` long or there's no way on:
- * the nodes after `node` and the edges.
+ * Every way on from `node` out along `first`: at each node after, on along every open taxiway or
+ * ramp lane but back the way it came, turning no more than WAY_ON_MAX_TURN_DEG. A way ends at a node
+ * farther than `outM` from `centre` in the plane, past WAY_ON_MAX_M along it, or with no way on.
+ * Each as the nodes after `node` and the edges.
  */
-function straightOn(index: AirportIndex, node: NodeId, first: Edge, minM: number): { nodes: NodeId[]; edges: EdgeId[] } {
-  const nodes = [otherEnd(first, node)];
-  const edges = [first.id];
-  let [via, at, length] = [first, otherEnd(first, node), edgeLength(index, first)];
-  while (length < minM) {
+function waysOn(index: AirportIndex, node: NodeId, first: Edge, centre: Point, outM: number): { nodes: NodeId[]; edges: EdgeId[] }[] {
+  const ways: { nodes: NodeId[]; edges: EdgeId[] }[] = [];
+  const walk = (via: Edge, at: NodeId, nodes: NodeId[], edges: EdgeId[], length: number) => {
+    const p = nodePoint(index, at);
+    if (length >= WAY_ON_MAX_M || Math.hypot(p[0] - centre[0], p[1] - centre[1]) > outM) {
+      ways.push({ nodes, edges });
+      return;
+    }
     const inDir = direction(index, via, at, 'in');
-    let best: { edge: Edge; turn: number } | null = null;
+    let on = false;
     for (const e of edgesAt(index, at)) {
       if (e.id === via.id || e.closed || e.kind === 'runway') continue;
       const out = direction(index, e, at, 'out');
       const turn = (Math.acos(Math.max(-1, Math.min(1, inDir[0] * out[0] + inDir[1] * out[1]))) * 180) / Math.PI;
-      if (turn <= STRAIGHT_ON_MAX_TURN_DEG && (best === null || turn < best.turn)) best = { edge: e, turn };
+      if (turn > WAY_ON_MAX_TURN_DEG) continue;
+      on = true;
+      const next = otherEnd(e, at);
+      walk(e, next, [...nodes, next], [...edges, e.id], length + edgeLength(index, e));
     }
-    if (best === null) break;
-    [via, at] = [best.edge, otherEnd(best.edge, at)];
-    nodes.push(at);
-    edges.push(via.id);
-    length += edgeLength(index, via);
-  }
-  return { nodes, edges };
+    if (!on) ways.push({ nodes, edges });
+  };
+  const next = otherEnd(first, node);
+  walk(first, next, [next], [first.id], edgeLength(index, first));
+  return ways;
+}
+
+function nodePoint(index: AirportIndex, node: NodeId): Point {
+  const n = index.nodes.get(node);
+  if (!n) throw new Error(`unknown node "${node}"`);
+  return [n.x, n.y];
 }
 
 /** The unit direction of `edge` at `node`: arriving at it ('in') or leaving it ('out'). */

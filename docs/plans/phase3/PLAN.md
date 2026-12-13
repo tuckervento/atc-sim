@@ -397,6 +397,43 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Depends on: 3A.14
   - Acceptance: tests: a narrowbody may be routed to K3, a widebody isn't; the 4s smoke.
 
+- [ ] **3A.22 — Fuselage-only bodies, a dev switch** (added 2026-12-12, Q, during 3A.20: "i'm
+  wondering if the collision rules are too complex. would it be simpler if we mostly ignore wing
+  collisions and treated them more like regular rectangles?")
+  - Why: much of see-and-avoid (`src/sim/traffic.ts`) exists because wings reach past a lane:
+    half-span offsets at occupied nodes and junctions, the yielder's stop held clear of the mover's
+    lane in and ways on (1.14, 3A.10, 3A.20), the box kept clear, the wider "waiter in the way goes
+    first". Every spot logged so far (K/B/J, B/Q, F's connector, FA beside 4R) is lanes 5–54 m apart:
+    clear for fuselages, not for widebody wings. A span-wide rectangle would be simpler geometry but
+    more conservative than the footprint, and remove no rules; a fuselage-only body (length × about
+    the fuselage width) is the one that could.
+  - Scope:
+    - **A dev switch `?bodies=full|fuselage`** (full by default, Q decides by playing), and the same in
+      `soak-sweep` / `RunOptions`: the shape collisions (rules.ts) and see-and-avoid (traffic.ts) use.
+    - **To decide with Q:** whether the ramp's checks (neighbouring stands, ways out, push and turn-in
+      sweeps, reservations) keep full footprints; how the map draws wings that may overlap with no
+      collision.
+    - **Not in scope:** deleting the wing rules. If fuselage-only wins, that's a follow-up task.
+  - Depends on: 3A.20 (the current model, committed first)
+  - Acceptance: the 31s soak and the 4s soak in both modes: collisions, gridlocks and zaps, takeoffs,
+    wall time, recorded side by side; Q plays both and picks.
+
+- [ ] **3A.23 — A follower turning a corner behind a leader moving off** (added 2026-12-13, Q, from
+  3A.20's 4s soak; `investigations/3a20-kjfk-collisions.md`)
+  - Why: 4s seed 5 at its peak collides at t79433 (after 3A.20; its timing moved). AFR5355 (B77W)
+    turns from B onto K behind DAL8114 (B763), which creeps off across 31L from K's hold. The
+    follower's in-line stop advances with the leader along the track, but its body swinging through
+    the turn reaches the leader's tail faster; the footprint rule ignores a contact beyond the
+    in-line stop ("their stop already keeps them apart") until it's too late. Pre-existing: the
+    isolated scene collides identically on main and with 3A.20 (3 of 12 timings).
+  - Scope: the scene as a test, red first; a rule that keeps a turning follower clear of a leader
+    moving off, without loosening queues through bends (why the exemption exists:
+    tower-capacity.test.ts). Proposed to Q before building. 3A.22 may make it moot (a wing/tail
+    contact).
+  - Depends on: 3A.20; decide after 3A.22?
+  - Acceptance: the scene's 3 timings clear; the 4s soak 10 of 10 with no collision; the 31s soak 10
+    of 10, takeoffs not down.
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting

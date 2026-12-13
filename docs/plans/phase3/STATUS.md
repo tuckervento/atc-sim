@@ -1,10 +1,24 @@
 # STATUS
 
-_Last updated: 2026-12-12 (3A.14 done: the 4s at KJFK, land 4R and depart 4L and 31L; 3A.20 and 3A.21 added)_
+_Last updated: 2026-12-13 (3A.20 done: a yielder waits clear of every way on through a junction; 3A.22 and 3A.23 added)_
 
 ## Snapshot
 
-34 of 42 tasks done: 3A.1–3A.19, 3B.1–3B.11, 3C.1, 3D.1, 3D.3 and 3D.4 (3A.20 and 3A.21 added).
+35 of 44 tasks done: 3A.1–3A.20, 3B.1–3B.11, 3C.1, 3D.1, 3D.3 and 3D.4 (3A.22 and 3A.23 added).
+
+**3A.20:** a wingspan from traffic on a nearby lane, as a junction rule (Q's scope; a general nearby-lane
+rule not built).
+- **A yielder waits clear of every way the mover could go on through the junction,** followed past the
+  next junctions until its body is a wingspan plus 20 m out of reach. Before, it was one aircraft length
+  straight on. It holds whether the mover is still coming up to the junction or already in it.
+- **K/B/J fixed:** 4s load 0.9 seed 1 collided (a B789 turning onto J swung its wing back over the one
+  yielding on K); now clean. **B/Q no longer gridlocks** (Q accepted: the waiter stops 83 m short, out
+  of the wedge).
+- **The 31s soak 10 of 10, but takeoffs 976 → 954** (seed 9 −12). **The 4s soak 9 of 10:** seed 5
+  collides at K/B, a follower turning behind a leader moving off. It's pre-existing (identical on main in
+  isolation) and logged as 3A.23. The bot's `avoid` and FA's `clearOf` stay.
+- **Logged:** 3A.22, fuselage-only bodies behind a dev switch (Q: "are the collision rules too
+  complex?"); 3A.23, the seed 5 follower.
 
 **3A.14:** the 4s at KJFK: land 4R, depart 4L and 31L (Q, after checking real use: JFK's documented 4s flow).
 - **Picked on the setup screen** (the 31s stay the default), with their own levels: peak 30 landings and
@@ -114,6 +128,26 @@ Next: Q orders.
 
 ## Completed
 
+- [x] 3A.20 — A wingspan from traffic on a nearby lane — done 2026-12-13 (me, inline on main; not
+  committed). Scope and decisions in Deviations "3A.20"; traces in `investigations/3a20-kjfk-collisions.md`.
+  Verified:
+  - **K/B/J test** (`traffic-converging.test.ts`, "a triangle", the 4s): red on main at tick 144 (the
+    run's own 143), red again after the first fix (the occupied-node stop, probed), then green. A probe
+    showed AMX467 holding 101.1 m short of K/B before and after BAW8744's nose passes (was 50.0).
+  - **B/Q test flipped** (`traffic.test.ts`, Q): it pinned a gridlock; now the waiter stops more than
+    80 m short (83.2, probed; 57 before) and both get through without touching. Red on main by
+    construction (main gridlocks there).
+  - typecheck exit 0; `npm test` **1269 of 1269**; smoke **6 of 6** (4s seeds 1–3 took off 52, 50, 56;
+    31s seeds 1–3: 72, 52, 60).
+  - **The reproducer** (4s, load 0.9, seeds 1–3, 120 min, releases 0.4, traffic manager peak): seed 1
+    ran 120 min clean (it collided at t17543 on main); seeds 2–3 clean.
+  - **The 4s soak at its peak** (seeds 1–10, 180 min, releases 0.4, traffic manager peak): **9 of 10.**
+    Seed 5 collides at t79433 (3A.23, pre-existing: identical in isolation on main, 3 of 12 timings).
+    The other nine took off 747 (main 749); zaps 20 → 11; wall about 5–20% longer.
+  - **The 31s soak** (`npm run test:soak`) **10 of 10**, collisions 0, gridlocks 0, jammed 0; **takeoffs
+    976 → 954**: 106, 81, 92, 89, 107, 93, 98, 93, 94, 101 (seed 9 −12, seed 3 −6, seed 1 +4).
+  - Not done (Q): a test at F's connector (the router never takes the unnamed connector, so no
+    clearance puts an aircraft there; 15 of 15 4s sizing runs without `avoid` were clean on main).
 - [x] 3A.14 — The 4s at KJFK — done 2026-12-12 (me, inline on main). Q's verdict in play **pending**.
   Decisions in Deviations "3A.14"; the crossing failures in `investigations/3a14-4s-crossings.md`. Verified:
   - **Data** (`KJFK.overrides.json`): `validate-airport` 0 errors, **0 warnings** (the 3 old ones were the
@@ -1802,6 +1836,28 @@ Next: Q orders.
 - **Crossings name the runway by the end in use.** Gridlocks list the aircraft in the cycle's order.
 - **The bottom-left box hides while a report is up** (mine): it covered the report's buttons.
 
+### 3A.20 — A wingspan from traffic on a nearby lane (2026-12-13)
+
+- **A junction rule, not a general nearby-lane rule** (Q, after the re-check): on main only K/B/J
+  reproduced; F's connector didn't (15 of 15 4s sizing runs clean without `avoid`); FA beside 4R is
+  tower's runway-clear judgment (`clearOf`), not a pilot rule. KJFK has about 1,000 taxiway edge pairs
+  within 60 m that share no node, so a general rule needs its own design; "Not handled" in traffic.ts
+  says so. PLAN's literal text ("one rule for every such spot") is not met.
+- **Every way on, until out of reach** (`throughSweeps`, `waysOn`): every way at each later node
+  (turns to 90°, not runways), until the mover's body is its wingspan plus SPACING_M from the junction in
+  the plane, capped at 300 m along. Values mine ([Builder]): K/B/J's contact was 70 m out, nose 94 m on.
+- **The occupied-node stop waits clear too** (`clearOfGoingOn`, Q): found by probe after the first fix
+  stayed red; the stop jumped forward when the mover's nose passed the junction. Taxiing on only (cleared
+  or ramp's, not held); not tower's movements; not two the reservations hold.
+- **B/Q's wedge is no longer the player's** (Q accepted, 2026-12-13): the new sweep keeps the waiter out,
+  from the taxiways alone, not the other's route (rule 6's objection).
+- **Kept:** the bot's `avoid` at F's connector (Q: no test possible by clearance) and FA's `clearOf`.
+- **Takeoffs cost:** 31s soak 976 → 954 (−2.3%). Recorded, not chased.
+- **The 4s soak's seed 5 collision is 3A.23** (Q), not a 3A.20 blocker: pre-existing, shown in isolation
+  on a worktree of main.
+- **3A.22 logged** (Q, mid-task): fuselage-only bodies behind a dev switch, to see whether the wing rules
+  can go.
+
 ### 3A.14 — The 4s at KJFK (2026-12-12)
 
 - **Land 4R, depart 4L and 31L** (Q): first "land 4R, depart 4L"; on Q's ask I checked real use (sources in
@@ -2021,8 +2077,10 @@ Next: Q orders.
 ## Next Up
 
 - **Q orders the next task.** Eligible by PLAN:
-  - 3A.20 (a wingspan from traffic on a nearby lane; then the 4s soak), 3A.21 (K3 for narrowbodies);
+  - 3A.22 (fuselage-only bodies, a dev switch), 3A.23 (the follower turning behind a leader moving off;
+    maybe after 3A.22), 3A.21 (K3 for narrowbodies);
   - 3C.2 (pilots make mistakes); 3D.2 (pipeline latency).
+- **Open from 3A.20, for Q:** the 31s soak's takeoffs 976 → 954 (acceptable?); commit (not done).
 - **Open from the batch, for Q:**
   - 3B.11: play `?misses=late` and `?misses=short` and pick the default (strict until then). `late` halves
     the misses after tower took the aircraft (16 → 7); `short` gives seed 2 its takeoffs back.

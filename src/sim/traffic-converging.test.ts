@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { edgeLength, indexAirport } from '../airport/graph.ts';
+import { edgeLength, indexAirport, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, step, type Sim } from './sim.ts';
 import { nextStop } from './stops.ts';
@@ -204,6 +204,32 @@ describe('see-and-avoid at a narrow wedge: a yielder waits clear of the mover\'s
       const ac = aircraft(sim, cs);
       expect(ac.s, cs).toBeGreaterThan(at(ac, UA));
     }
+  });
+});
+
+describe("see-and-avoid at a triangle: a yielder waits clear of every way the mover could go on, past the next junction (3A.20; the 4s, load 0.9 seed 1 at K/B/J)", () => {
+  // K, B and J make a triangle north of 31L: K/J (n1743802426), K/B (n1743722042) and B/J
+  // (n45354745), J's stub between K/J and B/J 53.8 m long. AMX467 (B789) comes down K for K1;
+  // BAW8744 (B789) comes east along B through K/B first, then turns right onto J at B/J, 74.6 m on.
+  // AMX467 yielded half a span plus the spacing short of K/B, just past K/J, and BAW8744's tail and
+  // left wing swung back over J's stub onto it in the turn. The way-on check had swept only one
+  // aircraft length straight on along B.
+  const KJFK_4S = indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s'));
+  const KB = 'n1743722042';
+
+  it('AMX467 142.3 m out at 10.5 m/s, BAW8744 6.1 m out at 9.5 m/s (seed 1 at t17400): both get through without overlapping', () => {
+    const sim = createSim(KJFK_4S, { seed: 1 });
+    addAircraft(sim, { callsign: 'AMX467', type: 'B789', at: { kind: 'edge', edge: 'w1355659410-n1743802427-n1743802426', from: 'n1743802427', distanceM: 25.2 } });
+    addAircraft(sim, { callsign: 'BAW8744', type: 'B789', at: { kind: 'edge', edge: 'w5786355-n1743722042-n1743722025', from: 'n1743722025', distanceM: 97.4 - 6.1 } });
+    transmit(sim, 'AMX467 taxi 4L via K K1');
+    transmit(sim, 'BAW8744 taxi 31L via B R:J R:Z');
+    const [amx, baw] = [aircraft(sim, 'AMX467'), aircraft(sim, 'BAW8744')];
+    expect([at(amx, KB) - amx.s, at(baw, KB) - baw.s].map((x) => Math.round(x * 10) / 10)).toEqual([142.3, 6.1]);
+    [amx.v, baw.v] = [10.52, 9.53];
+    stepClear(sim, 900, [['AMX467', 'BAW8744']]);
+    expect(getSession(sim).state).toBe('running');
+    expect(sim.world.rules.gridlocks).toEqual([]);
+    for (const ac of [amx, baw]) expect(ac.s, ac.callsign).toBeGreaterThan(at(ac, KB));
   });
 });
 
