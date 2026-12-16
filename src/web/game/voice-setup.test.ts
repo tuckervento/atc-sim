@@ -4,7 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Airport } from '../../airport/types.ts';
 import { CLOSE, PROTOCOL_VERSION } from '../../voice/protocol.ts';
-import { startVoice, VOICE_SERVER_URL, type VoiceServer } from './voice-setup.ts';
+import type { Clip } from '../../voice/radio.ts';
+import { voiceNamed } from '../../voice/voices.ts';
+import { failedLineRow, startVoice, VOICE_SERVER_URL, type VoiceServer } from './voice-setup.ts';
 
 class StubSocket {
   static last: StubSocket;
@@ -100,5 +102,14 @@ describe('startVoice', () => {
     expect(await starting).toEqual({ on: false, reason: expected });
     expect(stored.get('atc.voicePassword')).toBe('correct horse');
     expect(replaced).toEqual([]);
+  });
+});
+
+describe('failedLineRow', () => {
+  const clip: Clip = { id: 1, line: { speaker: 'pilot', callsign: 'DAL4', text: 'Wilco.' }, voice: voiceNamed('Gary') };
+
+  it('says a line that failed by itself, and nothing once the server is lost: that was said once', () => {
+    expect(failedLineRow(clip, 'speak: HTTP 500', false)).toBe('DAL4: the line "Wilco." failed: speak: HTTP 500');
+    expect(failedLineRow(clip, 'the voice server closed the connection', true)).toBeNull();
   });
 });

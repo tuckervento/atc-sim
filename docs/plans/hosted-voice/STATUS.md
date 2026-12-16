@@ -46,7 +46,7 @@ All on branch `hosted-voice`, not pushed. Left: 3 → 5 → 6, in that order, th
     typed, loads no voice code and contacts nothing; a wrong password logs its reason and a reload asks
     again; the right one is trimmed, sent first as `auth`, stored, and used by a reload.
   - After the server drops mid-session: the log says so once, typed commands apply, pilots answer in the
-    radio log, the clock runs. See the open question below.
+    radio log, the clock runs.
 
 ## Blocked
 
@@ -87,8 +87,10 @@ All on branch `hosted-voice`, not pushed. Left: 3 → 5 → 6, in that order, th
 - **For Task 5:** count an IPv6 address by its /64 for the lockout (from the Cloudflare draft): one person
   usually has the whole /64, so locking single addresses wouldn't stop them.
 - **For Task 6:** README already describes `--public` as finished. Check it against what's built.
-- **Open question for Q:** after a drop, or once the day's budget is spent, every pilot line adds a "Voice:
-  … failed" row to the event log for the rest of the session. Typed play works, but the log is noisy.
+- **2026-12-15, a quiet log once voice is lost (Q: "yes quiet the log"):** beyond PLAN. The loss is logged
+  once; after it, a pilot line that can't be voiced adds no "Voice: … failed" row. The words stay in the
+  radio log, and pressing Space still says the transmission failed. `npm test` 1332 of 1332 (2 new, each
+  seen red first); checked in Chrome by dropping the stub server mid-session.
 - **Open for Q before Task 9:** the pause cap's default (Phase 3, 3D.2) is still off; production follows it.
 
 ## Next Up

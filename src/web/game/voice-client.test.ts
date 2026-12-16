@@ -97,6 +97,22 @@ describe('the voice client', () => {
     expect(problems).toEqual(['the voice server closed the connection']);
   });
 
+  it('says the server is lost by the time an open line fails for it, and not for a line that fails alone', async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.hello();
+    const client = await connecting;
+    const lostAtFailure: boolean[] = [];
+    const speak = (id: number) => client.speak(clip(id, 'One.'), () => undefined, () => lostAtFailure.push(client.isLost));
+    speak(1);
+    speak(2);
+    socket.server({ type: 'error', id: 1, where: 'speak', message: 'HTTP 500' });
+    expect(lostAtFailure).toEqual([false]);
+    socket.onclose?.({} as CloseEvent);
+    speak(3);
+    expect(lostAtFailure).toEqual([false, true, true]);
+  });
+
   it('refuses to connect when the socket closes before hello, or when the server lacks a voice the radio may use', async () => {
     const gone = new FakeSocket();
     const failing = connectVoice(gone);

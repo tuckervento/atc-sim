@@ -78,6 +78,8 @@ export interface VoiceClient {
   log(row: BrowserRow): void;
   /** Something went wrong that isn't one request's: a server error with no id, a frame for no request, the connection lost. */
   onProblem(listener: (message: string) => void): void;
+  /** The connection is gone, as onProblem said once: every open and later request fails with the same reason. */
+  readonly isLost: boolean;
 }
 
 /**
@@ -207,6 +209,9 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
     },
     onProblem(listener) {
       problems.push(listener);
+    },
+    get isLost() {
+      return lost !== null;
     },
   };
 

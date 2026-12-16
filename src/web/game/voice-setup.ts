@@ -21,7 +21,7 @@ import type { Airport } from '../../airport/types.ts';
 import type { RadioLine } from '../../voice/lines.ts';
 import type { BrowserRow } from '../../voice/session-log.ts';
 import { CLOSE, closeReason, MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
-import { Radio, type Clock } from '../../voice/radio.ts';
+import { Radio, type Clip, type Clock } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
 import { searchWithoutSeed, type InterpMode, type RadioFxMode } from './params.ts';
@@ -80,6 +80,14 @@ export interface GameVoice {
 export interface VoiceServer {
   url: string;
   password: string | null;
+}
+
+/**
+ * The log row for a line whose audio failed, or null once the server is lost: the loss was said
+ * once, every later line fails for it, and the radio log still has the words.
+ */
+export function failedLineRow(clip: Clip, error: string, serverLost: boolean): string | null {
+  return serverLost ? null : `${clip.line.callsign ?? 'Radio'}: the line "${clip.line.text}" failed: ${error}`;
 }
 
 export type VoiceStart = { on: true; voice: GameVoice } | { on: false; reason: string };
@@ -141,7 +149,11 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
     client.speak(clip, onPcm, onEnd);
   };
   const fx = radioFx === 'on' ? createRadioFx(audio, RADIO_FX_DEFAULT) : null;
-  const sink = webAudioSink(audio, speak, (clip, error) => problem(`${clip.line.callsign ?? 'Radio'}: the line "${clip.line.text}" failed: ${error}`), {
+  const report = (clip: Clip, error: string) => {
+    const row = failedLineRow(clip, error, client.isLost);
+    if (row !== null) problem(row);
+  };
+  const sink = webAudioSink(audio, speak, report, {
     onFirstSample: (clip, pageMs) => transmitter?.firstSample(clip, pageMs),
     pauseCapMs,
     ...(fx === null ? {} : { outputFor: (clip) => fx.inputFor(clip.voice.name) }),
