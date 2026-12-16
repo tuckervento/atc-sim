@@ -1,0 +1,32 @@
+# Hosted voice server. Replace CHANGE-ME with the Fly app name in TWO places:
+#   1. `app` below
+#   2. VOICE_HOSTNAMES in [env] ("<app>.fly.dev")
+# The secrets (API keys, VOICE_PASSWORD) are set with `fly secrets set`, never here.
+#
+# Run it on one machine only (`fly deploy --ha=false`): the daily budget, the session limit and the
+# lockouts are each machine's own.
+app = "CHANGE-ME"
+primary_region = "iad"
+
+[env]
+  PORT = "8080"
+  VOICE_DATA_DIR = "/data"
+  VOICE_ORIGINS = "https://tuckervento.github.io"
+  VOICE_HOSTNAMES = "CHANGE-ME.fly.dev"
+
+# Holds spend.json and the session logs. Create it first:
+#   fly volumes create voice_data --region iad --size 1
+[mounts]
+  source = "voice_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Always on: a cold start would repeat the warm-up and ElevenLabs' first-use delay.
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

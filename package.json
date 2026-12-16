@@ -4,6 +4,9 @@
   "private": true,
   "description": "Voice-driven air traffic control ground-control game (v1: JFK Ground).",
   "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

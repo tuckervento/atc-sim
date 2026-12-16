@@ -1,4 +1,5 @@
-# Builds the web app and publishes dist/ to GitHub Pages on every push to main.
+# Builds the web app and publishes dist/ to GitHub Pages on every push to main, after deploying
+# the voice server to Fly when VOICE_SERVER_URL is set (README, "Hosted voice").
 # One-time setup in the repo: Settings → Pages → Source: "GitHub Actions".
 name: Deploy to GitHub Pages
 
@@ -24,19 +25,36 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 26
           cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+        env:
+          VITE_VOICE_SERVER_URL: ${{ vars.VOICE_SERVER_URL }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
-  deploy:
+  # Deploys the voice server before Pages, so a new client never meets an old server. Skipped
+  # until the repo variable VOICE_SERVER_URL is set; Pages then still deploys, typed only.
+  voice-server:
     needs: build
+    if: vars.VOICE_SERVER_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+      # --ha=false: never a spare machine. Each would keep its own daily budget, doubling the cap.
+      - run: flyctl deploy --remote-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  deploy:
+    needs: [build, voice-server]
+    if: always() && needs.build.result == 'success' && (needs.voice-server.result == 'success' || needs.voice-server.result == 'skipped')
     runs-on: ubuntu-latest
     environment:
       name: github-pages

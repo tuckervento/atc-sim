@@ -8,7 +8,7 @@ instructions to simulated pilots while a simulated ramp and tower handle their s
 
 ## Commands
 
-Requires current Node LTS and npm.
+Requires Node 26 (the voice server runs `.ts` files natively) and npm.
 
 | Command | What it does |
 |---|---|
@@ -28,3 +28,69 @@ Requires current Node LTS and npm.
 | `tools/` | Importers and scripts that run in Node. |
 | `data/airports/` | Airport data files. |
 | `spikes/` | Throwaway experiments, each its own standalone package. Not part of the root build, type-check or tests. |
+
+## Hosted voice
+
+The GitHub Pages build can offer voice to friends, through one voice server on Fly.io behind a
+shared password. Design: [`docs/plans/hosted-voice/design.md`](docs/plans/hosted-voice/design.md).
+Without the password the game plays typed, as before. Local play is unchanged: `npm run
+voice-server` and `npm run dev`, no password.
+
+**How it works.** `fly.toml` and the `Dockerfile` run `node src/server/main.ts --public` on Node 26
+in one always-on shared-cpu-1x (256 MB) machine in `iad`. In public mode the server:
+
+- checks the `Host` and `Origin` headers, then asks the browser for the password as its first
+  message (5 s allowed). Five wrong passwords in 10 minutes lock that IP out for 10 minutes.
+- allows 3 concurrent sessions, and refuses requests whose prompts, hints or text it doesn't expect.
+- keeps a daily budget of $10 (UTC) in `spend.json` on the volume. It reserves before each
+  provider call and settles after, so the total survives restarts. When it is spent, voice stops
+  and the game plays typed.
+- keeps session logs under `voice-logs/` on the volume, with no expiry. The setup screen says
+  voice transcripts are kept.
+
+**Environment** (set in `fly.toml`'s `[env]` or as Fly secrets; the server refuses to start if a
+required one is missing, naming it):
+
+| Variable | |
+|---|---|
+| `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `CARTESIA_API_KEY`, `ELEVENLABS_API_KEY` | Required. Secrets. |
+| `VOICE_PASSWORD` | Required, at least 12 characters. Secret. |
+| `VOICE_HOSTNAMES` | Required. Comma list of allowed `Host` values, for example `<app>.fly.dev`. |
+| `VOICE_ORIGINS` | Required. Comma list of allowed `Origin` values, for example `https://tuckervento.github.io`. |
+| `VOICE_DATA_DIR` | Required. Where `spend.json` and `voice-logs/` live (`/data`). |
+| `VOICE_DAILY_BUDGET_USD` | Optional, default 10. |
+| `VOICE_MAX_SESSIONS` | Optional, default 3. |
+| `PORT` | Optional, default 8080. |
+
+**Try it locally.** Public mode reads the environment, not `.env.local`, so export the four keys, then:
+
+```
+VOICE_PASSWORD=<12+ characters> VOICE_HOSTNAMES=127.0.0.1:8080 \
+VOICE_ORIGINS=http://localhost:4173 VOICE_DATA_DIR=/tmp/voice-data \
+npm run voice-server -- --public
+```
+
+`--max-spend` and `--log-dir` are refused with `--public`; use `VOICE_DAILY_BUDGET_USD` and
+`VOICE_DATA_DIR`. To point a production build at it:
+`VITE_VOICE_SERVER_URL=ws://127.0.0.1:8080/ws npm run build && npx vite preview`.
+
+**Going live (one-time, Q's).**
+
+1. `fly launch --no-deploy` (or `fly apps create`), then put the app name in `fly.toml`, in both
+   `app` and `VOICE_HOSTNAMES`.
+2. `fly volumes create voice_data --region iad --size 1`
+3. `fly secrets set DEEPGRAM_API_KEY=... OPENAI_API_KEY=... CARTESIA_API_KEY=... ELEVENLABS_API_KEY=... VOICE_PASSWORD=...`
+4. In the GitHub repo settings, add the secret `FLY_API_TOKEN` (from `fly tokens create deploy`)
+   and the variable `VOICE_SERVER_URL` = `wss://<app>.fly.dev/ws`.
+
+After that, each push to `main` runs typecheck and tests, deploys the voice server
+(`voice-server` job), then deploys Pages. Until `VOICE_SERVER_URL` is set the `voice-server` job
+is skipped and Pages deploys typed only. If the server deploy fails, Pages is not deployed, so a
+new client never meets an old server.
+
+**Operating it.**
+
+- Disk use: `fly ssh console -C "du -sh /data"`
+- Fetch a log: `fly ssh sftp get /data/voice-logs/<file>`, then `npm run voice-report -- <file>`
+- Rotate the password: `fly secrets set VOICE_PASSWORD=...`. A browser holding the old one is
+  told `wrong voice password` and asks again next visit.

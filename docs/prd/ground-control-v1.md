@@ -34,7 +34,7 @@ Q enjoys listening to JFK Ground on busy days, with controllers sequencing traff
 ### Goals (v1)
 1. Control ground traffic at JFK entirely by voice, using natural real-world phrasing rather than a memorized script. **[Q]**
    - That means every radio transmission. Coordination a real controller does with tower by landline, such as tower's exit priorities (§8.4), is typed. **[Q]** (2026-12-05)
-   - Voice needs the local server, which holds the API keys (§9.2). The hosted build has no voice and is played typed. **[Q]** (2026-12-05)
+   - Voice needs a voice server, which holds the API keys (§9.2). Locally that is Q's own server, with no password. The hosted build has voice too, from a server on Fly.io behind one shared password, with a spending cap of $10 a day; without the password it is played typed. **[Q]** (2026-12-05; revised 2026-12-13, `docs/plans/hosted-voice/design.md`)
 2. Pilots answer in professional "pilot" voices at the speed and cadence of a busy ground frequency. **[Q]**
 3. Busy sessions: at high traffic there is almost always someone on frequency. **[Q]**
 4. A clear score and an end-of-session report that can be trusted (§4.8, §9.3). **[Q]**
@@ -616,6 +616,7 @@ Resolved:
 | Pilots wait out an exchange (2.5 s / 10 s); calling a pilot drops their queued calls; no arrival call after an early handoff (2026-11-23) | Q |
 | "Negative, via …" keeps a refused taxi's destination (2026-11-23) | Q |
 | Reconciliation (2026-12-05): crossers obey without second-guessing (built in Phase 3, behind a dev switch); approvals lapse after 60 s; go-arounds; "unable" when too close to stop; early handoffs; voice only with the local server; every transmission by voice, tower coordination typed; one accented voice stays; latency times the pipeline, not the frequency; 90% accuracy kept | Q |
+| Hosted voice: the GitHub Pages build gets voice from a Fly.io server behind one shared password, with a $10/day spending cap and 3 concurrent sessions; hosted session logs are kept; replaces "the hosted build has no voice" (2026-12-13) | Q |
 | Everything else tagged [Proposal] | Claude |
 
 ## 15. Sources

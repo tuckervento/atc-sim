@@ -1,0 +1,8 @@
+node_modules
+dist
+spikes
+voice-logs
+.env*
+docs
+investigations
+data/airports/raw
