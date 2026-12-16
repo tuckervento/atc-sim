@@ -212,21 +212,21 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
   const rows: Row[] = [];
   let failed = false;
   try {
-    meter.check(CEILING_USD.interpret, 'warm-up interpreter call');
+    const warmHeld = meter.reserve(CEILING_USD.interpret, 'warm-up interpreter call');
     const warm = await interpreter.interpret({ prompt: 'Reply with the single word: ready.', context: 'Warm-up.', transcript: 'warm-up', schema: null });
-    meter.add(warm.usd);
+    meter.settle(warmHeld, warm.usd);
     io.log(`interpreter warm-up: ${Math.round(warm.ms)} ms\n`);
     for (const { line, expected, situation } of lines) {
       const audio = pcm.get(line.num)!;
-      meter.check(novaUsd((audio.length / 2 / MIC_SAMPLE_RATE) * 1000), `speech-to-text of line ${line.num}`);
+      const sttHeld = meter.reserve(novaUsd((audio.length / 2 / MIC_SAMPLE_RATE) * 1000), `speech-to-text of line ${line.num}`);
       const turn = stt.startTurn({ hints });
       await stream(turn, audio);
       const released = performance.now();
       const heard = await turn.finish();
-      meter.add(heard.usd);
-      meter.check(CEILING_USD.interpret, `interpreter call for line ${line.num}`);
+      meter.settle(sttHeld, heard.usd);
+      const interpHeld = meter.reserve(CEILING_USD.interpret, `interpreter call for line ${line.num}`);
       const result = await interpreter.interpret({ prompt, context: situation.context, transcript: heard.transcript, schema: variant.schema });
-      meter.add(result.usd);
+      meter.settle(interpHeld, result.usd);
       const answer = variant.read(result.text, situation.onFrequency, airport);
       const totalMs = performance.now() - released;
       rows.push({

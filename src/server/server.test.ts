@@ -202,6 +202,43 @@ describe('the voice server', () => {
     expect(refused.message).toMatch(/^spend cap: \$0\.0003 spent \+ up to \$0\.0011 for this interpret would pass --max-spend \$0\.0012$/);
   });
 
+  it('a failed or cancelled request gives its reservation back', async () => {
+    const f = fakes();
+    const services: Services = {
+      stt: { startTurn: (o) => ({ ...f.services.stt.startTurn(o), finish: () => Promise.reject(new Error('no final transcript')) }) },
+      interpreter: { interpret: () => Promise.reject(new Error('HTTP 500')) },
+      voices: { ...f.services.voices, elevenlabs: { speak: () => Promise.reject(new Error('HTTP 500')) } },
+    };
+    const meter = new SpendMeter(1);
+    /** What's held in flight: the whole cap can be reserved only when nothing is. */
+    const nothingHeld = () => {
+      try {
+        meter.settle(meter.reserve(1, 'check'), 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const c = await start(services, meter);
+    c.send({ type: 'interpret', id: 1, prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    await c.next('error', 1);
+    expect(nothingHeld(), 'after a failed interpret').toBe(true);
+    c.send({ type: 'speak', id: 2, voice: 'Daniel', text: 'Wilco.' });
+    await c.next('error', 2);
+    expect(nothingHeld(), 'after a failed speak').toBe(true);
+    c.send({ type: 'stt-start', id: 3, hints: [] });
+    c.send({ type: 'stt-end', id: 3 });
+    await c.next('error', 3);
+    expect(nothingHeld(), 'after a failed turn').toBe(true);
+    c.send({ type: 'stt-start', id: 4, hints: [] });
+    c.send({ type: 'stt-cancel', id: 4 });
+    c.send({ type: 'speak', id: 5, voice: 'Gary', text: 'Wilco.' });
+    await c.next('speak-end', 5);
+    expect(meter.spent).toBeCloseTo(0.0002, 12);
+    const open = () => meter.reserve(1 - 0.0002, 'check');
+    expect(open, 'after a cancelled turn').not.toThrow();
+  });
+
   it('answers a malformed message, an unknown voice, or audio for no open turn with an error naming it', async () => {
     const c = await start(fakes().services);
     c.ws.send('{"type":"speak","id":4}');

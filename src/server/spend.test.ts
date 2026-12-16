@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SpendCapError } from './budget.ts';
 import { novaUsd, openaiUsd, SpendMeter, voiceUsd } from './spend.ts';
 
 describe('prices', () => {
@@ -17,12 +18,12 @@ describe('prices', () => {
 describe('SpendMeter', () => {
   it('adds up what was spent, and refuses the request that would pass the cap', () => {
     const meter = new SpendMeter(0.01);
-    meter.check(0.004, 'speak');
-    meter.add(0.004);
-    meter.check(0.006, 'speak');
-    meter.add(0.005);
+    meter.settle(meter.reserve(0.004, 'speak'), 0.004);
+    meter.settle(meter.reserve(0.006, 'speak'), 0.005);
     expect(meter.spent).toBeCloseTo(0.009, 10);
-    expect(() => meter.check(0.002, 'interpret')).toThrow('spend cap: $0.0090 spent + up to $0.0020 for this interpret would pass --max-spend $0.01');
+    const refused = () => meter.reserve(0.002, 'interpret');
+    expect(refused).toThrow(SpendCapError);
+    expect(refused).toThrow('spend cap: $0.0090 spent + up to $0.0020 for this interpret would pass --max-spend $0.01');
   });
 
   it('refuses a cap or an amount that is not a positive number', () => {
@@ -31,5 +32,15 @@ describe('SpendMeter', () => {
     const meter = new SpendMeter(1);
     expect(() => meter.add(-0.1)).toThrow('spend: bad amount -0.1');
     expect(() => meter.add(Number.NaN)).toThrow('spend: bad amount NaN');
+  });
+
+  it('counts reservations in flight against the cap, and settles each once', () => {
+    const meter = new SpendMeter(0.01);
+    const r = meter.reserve(0.006, 'speak');
+    expect(() => meter.reserve(0.006, 'interpret')).toThrow('spend cap: $0.0000 spent + $0.0060 in flight + up to $0.0060 for this interpret would pass --max-spend $0.01');
+    meter.settle(r, 0.001);
+    expect(meter.spent).toBe(0.001);
+    expect(() => meter.settle(r, 0.001)).toThrow('spend: this reservation is already settled');
+    expect(() => meter.reserve(0.006, 'interpret')).not.toThrow();
   });
 });

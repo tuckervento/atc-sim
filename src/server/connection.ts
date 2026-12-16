@@ -1,7 +1,7 @@
 // One client of the voice server: its requests routed to the three services (protocol.ts), and
 // every frame it's sent checked by the guard. A failed request answers with an `error` frame for
-// its id; nothing is dropped silently. The spend meter is checked before each paid request and
-// charged after it.
+// its id; nothing is dropped silently. Each paid request reserves its worst-case cost before it's
+// sent and settles at its real cost after (budget.ts).
 //
 // Each connection is one session log (2.7, src/voice/session-log.ts): a `session` row when it
 // opens; a `request` row as each paid request finishes or fails (stt-end, interpret, speak), with
@@ -11,15 +11,16 @@
 import type { WebSocket } from 'ws';
 import { decodeAudio, encodeAudio, parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import { VOICES, voiceNamed } from '../voice/voices.ts';
+import type { Budget, Reservation } from './budget.ts';
 import { describeError } from './env.ts';
 import { containsKey, WITHHELD_MESSAGE } from './guard.ts';
 import type { Services, SttTurn } from './services.ts';
 import type { SessionLogOpener, UnstampedRow } from './session-log.ts';
-import { CEILING_USD, voiceUsd, type SpendMeter } from './spend.ts';
+import { CEILING_USD, voiceUsd } from './spend.ts';
 
 export interface ConnectionDeps {
   services: Services;
-  meter: SpendMeter;
+  meter: Budget;
   /** Every loaded key: redacted from errors, and never sent. */
   keys: readonly string[];
   /** Server-side log lines (stderr by default). */
@@ -30,7 +31,13 @@ export interface ConnectionDeps {
 
 export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   const log = deps.log ?? ((line: string) => console.error(line));
-  const turns = new Map<number, SttTurn>();
+  /** The open speech-to-text turns, each with its held ceiling. */
+  const turns = new Map<number, { turn: SttTurn; held: Reservation }>();
+  /** A turn cancelled, or open when the socket closed: charged nothing. */
+  const drop = ({ turn, held }: { turn: SttTurn; held: Reservation }): void => {
+    turn.cancel();
+    deps.meter.settle(held, 0);
+  };
   const sessionLog = deps.openLog();
   if (sessionLog.path !== null) log(`voice-server: a client connected; logging to ${sessionLog.path}`);
 
@@ -58,6 +65,18 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
     send({ type: 'error', id, where, message: describeError(err, deps.keys) });
   };
 
+  /** Runs a paid request and settles what was held for it: its cost, or nothing if it failed. */
+  const charged = async <T extends { usd: number }>(held: Reservation, run: () => Promise<T>): Promise<T> => {
+    let usd = 0;
+    try {
+      const r = await run();
+      usd = r.usd;
+      return r;
+    } finally {
+      deps.meter.settle(held, usd);
+    }
+  };
+
   const handle = async (m: ClientMessage): Promise<void> => {
     switch (m.type) {
       case 'auth':
@@ -65,34 +84,40 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
         return;
       case 'stt-start': {
         if (turns.has(m.id)) throw new Error(`turn ${m.id} is already open`);
-        deps.meter.check(CEILING_USD.stt, 'transmission');
-        const turn = deps.services.stt.startTurn({ hints: m.hints });
-        turns.set(m.id, turn);
+        const held = deps.meter.reserve(CEILING_USD.stt, 'transmission');
+        let turn: SttTurn;
+        try {
+          turn = deps.services.stt.startTurn({ hints: m.hints });
+        } catch (err) {
+          deps.meter.settle(held, 0);
+          throw err;
+        }
+        turns.set(m.id, { turn, held });
         turn.ready.catch((err: unknown) => {
-          if (turns.get(m.id) === turn) error(m.id, 'stt', err);
+          if (turns.get(m.id)?.turn === turn) error(m.id, 'stt', err);
         });
         return;
       }
       case 'stt-end': {
-        const turn = turns.get(m.id);
-        if (!turn) throw new Error(`no open turn ${m.id}`);
+        const open = turns.get(m.id);
+        if (!open) throw new Error(`no open turn ${m.id}`);
         turns.delete(m.id);
-        const r = await turn.finish();
-        deps.meter.add(r.usd);
+        const r = await charged(open.held, () => open.turn.finish());
         const timings = { connectMs: r.connectMs, readyBeforeRelease: r.readyBeforeRelease, finalMs: r.finalMs, audioMs: r.audioMs, usd: r.usd };
         record({ kind: 'request', service: 'stt', id: m.id, timings });
         send({ type: 'transcript', id: m.id, text: r.transcript, timings });
         return;
       }
       case 'stt-cancel': {
-        turns.get(m.id)?.cancel();
+        const open = turns.get(m.id);
+        if (!open) return;
         turns.delete(m.id);
+        drop(open);
         return;
       }
       case 'interpret': {
-        deps.meter.check(CEILING_USD.interpret, 'interpret');
-        const r = await deps.services.interpreter.interpret({ prompt: m.prompt, context: m.context, transcript: m.transcript, schema: m.schema });
-        deps.meter.add(r.usd);
+        const held = deps.meter.reserve(CEILING_USD.interpret, 'interpret');
+        const r = await charged(held, () => deps.services.interpreter.interpret({ prompt: m.prompt, context: m.context, transcript: m.transcript, schema: m.schema }));
         const timings = { ms: r.ms, serverMs: r.serverMs, newConnection: r.newConnection, usd: r.usd };
         record({ kind: 'request', service: 'interpret', id: m.id, timings });
         send({ type: 'answer', id: m.id, text: r.text, timings });
@@ -100,12 +125,13 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
       }
       case 'speak': {
         const voice = voiceNamed(m.voice);
-        deps.meter.check(voiceUsd(voice.provider, m.text.length), 'speak');
+        const held = deps.meter.reserve(voiceUsd(voice.provider, m.text.length), 'speak');
         send({ type: 'speak-start', id: m.id });
-        const r = await deps.services.voices[voice.provider].speak({ voice, text: m.text }, (pcm) => {
-          if (ws.readyState === ws.OPEN) ws.send(encodeAudio({ kind: 'voice', id: m.id, pcm }));
-        });
-        deps.meter.add(r.usd);
+        const r = await charged(held, () =>
+          deps.services.voices[voice.provider].speak({ voice, text: m.text }, (pcm) => {
+            if (ws.readyState === ws.OPEN) ws.send(encodeAudio({ kind: 'voice', id: m.id, pcm }));
+          }),
+        );
         const timings = { firstByteMs: r.firstByteMs, ms: r.ms, usd: r.usd };
         record({ kind: 'request', service: 'speak', id: m.id, voice: voice.name, chars: m.text.length, timings });
         send({ type: 'speak-end', id: m.id, timings });
@@ -131,12 +157,12 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
         error(frame.id, 'protocol', new Error(`a client sends mic audio, not ${frame.kind} audio`));
         return;
       }
-      const turn = turns.get(frame.id);
-      if (!turn) {
+      const open = turns.get(frame.id);
+      if (!open) {
         error(frame.id, 'stt', new Error(`audio for turn ${frame.id}, which isn't open`));
         return;
       }
-      turn.push(frame.pcm);
+      open.turn.push(frame.pcm);
       return;
     }
     let message: ClientMessage;
@@ -158,7 +184,7 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   });
 
   ws.on('close', () => {
-    for (const turn of turns.values()) turn.cancel();
+    for (const open of turns.values()) drop(open);
     turns.clear();
   });
 

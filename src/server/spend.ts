@@ -1,8 +1,10 @@
 // What the voice server spends, and the cap that stops a run (PRD §11: $5/hr soft, $10/hr hard).
 // Prices are Phase 0's (docs/spikes/voice-loop.md § Shortlist and § Findings, read 2026-11-14),
 // list rates where there's a promo, so estimates err high. Plan credits make voice cheaper in
-// practice. The meter is per server run and in memory; 2.7's session logs keep the record.
+// practice. SpendMeter is per server run and in memory (2.7's session logs keep the record); the
+// hosted server's daily budget is budget.ts's.
 
+import { checkUsd, SpendCapError, type Budget, type Reservation } from './budget.ts';
 import type { VoiceProvider } from '../voice/voices.ts';
 
 /** Deepgram Nova-3: $0.0077/min list plus $0.0013/min for keyterms, billed on audio sent. */
@@ -12,7 +14,7 @@ const OPENAI_PER_1M = { input: 0.1, cacheRead: 0.01, cacheWrite: 0.125, output: 
 /** Cartesia sonic-3.6 at $65 per 1M characters (Pro overage); ElevenLabs Flash v2.5 at $0.04 per 1K (pay-as-you-go). */
 const VOICE_USD_PER_CHAR: Readonly<Record<VoiceProvider, number>> = { cartesia: 65 / 1_000_000, elevenlabs: 0.04 / 1000 };
 
-/** Upper bounds checked before a request whose cost isn't known yet. */
+/** Upper bounds, reserved before a request whose cost isn't known yet. */
 export const CEILING_USD = {
   /** A 30 s transmission. */
   stt: novaUsd(30_000),
@@ -39,8 +41,10 @@ export function voiceUsd(provider: VoiceProvider, chars: number): number {
   return chars * VOICE_USD_PER_CHAR[provider];
 }
 
-export class SpendMeter {
+/** A local run's --max-spend. */
+export class SpendMeter implements Budget {
   readonly capUsd: number;
+  private readonly open = new Set<Reservation>();
   private total = 0;
 
   constructor(capUsd: number) {
@@ -52,15 +56,27 @@ export class SpendMeter {
     return this.total;
   }
 
-  /** Throws if a request costing up to `ceilingUsd` would take the run past its cap. */
-  check(ceilingUsd: number, what: string): void {
-    if (this.total + ceilingUsd > this.capUsd) {
-      throw new Error(`spend cap: $${this.total.toFixed(4)} spent + up to $${ceilingUsd.toFixed(4)} for this ${what} would pass --max-spend $${this.capUsd}`);
+  reserve(ceilingUsd: number, what: string): Reservation {
+    checkUsd(ceilingUsd);
+    let inFlight = 0;
+    for (const r of this.open) inFlight += r.ceilingUsd;
+    if (this.total + inFlight + ceilingUsd > this.capUsd) {
+      const held = inFlight > 0 ? ` + $${inFlight.toFixed(4)} in flight` : '';
+      throw new SpendCapError(`spend cap: $${this.total.toFixed(4)} spent${held} + up to $${ceilingUsd.toFixed(4)} for this ${what} would pass --max-spend $${this.capUsd}`);
     }
+    const r: Reservation = { ceilingUsd };
+    this.open.add(r);
+    return r;
+  }
+
+  settle(r: Reservation, actualUsd: number): void {
+    checkUsd(actualUsd);
+    if (!this.open.delete(r)) throw new Error('spend: this reservation is already settled');
+    this.total += actualUsd;
   }
 
   add(usd: number): void {
-    if (!(Number.isFinite(usd) && usd >= 0)) throw new Error(`spend: bad amount ${usd}`);
+    checkUsd(usd);
     this.total += usd;
   }
 }

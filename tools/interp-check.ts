@@ -127,9 +127,9 @@ if (values.transcripts !== undefined) {
   console.log('| # | transcript | answer | reader |');
   console.log('|---|---|---|---|');
   for (const [i, transcript] of transcripts.entries()) {
-    meter.check(CEILING_USD.interpret, 'interpreter call');
+    const held = meter.reserve(CEILING_USD.interpret, 'interpreter call');
     const result = await interpreter.interpret({ prompt, context, transcript, schema: variant.schema });
-    meter.add(result.usd);
+    meter.settle(held, result.usd);
     const answer = variant.read(result.text, onFrequency(views), airport);
     const verdict = answer.ok ? `understood: ${answer.terse}` : `not understood${answer.callsign === null ? ', no pilot named' : `, pilot ${answer.callsign}`} (${answer.reason})`;
     console.log(`| ${i + 1} | ${transcript} | ${result.text.trim().replaceAll('\n', ' / ')} | ${verdict} |`);
@@ -149,10 +149,10 @@ for (const line of LINES) {
     console.log(`line ${line.num}:\n${liveContext(views, airport)}\n`);
     continue;
   }
-  meter.check(CEILING_USD.interpret, 'interpreter call');
+  const held = meter.reserve(CEILING_USD.interpret, 'interpreter call');
   if (interpreter === null) throw new Error('unreachable: no interpreter outside --dry-run');
   const result = await interpreter.interpret({ prompt, context: liveContext(views, airport), transcript: line.transcript, schema: variant.schema });
-  meter.add(result.usd);
+  meter.settle(held, result.usd);
   const answer = variant.read(result.text, onFrequency(views), airport);
   const match = answer.ok && isDeepStrictEqual(answer.command, want.command);
   if (match) exact++;

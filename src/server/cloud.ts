@@ -4,6 +4,7 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VOICES } from '../voice/voices.ts';
+import type { Budget } from './budget.ts';
 import { cartesiaVoice } from './cartesia.ts';
 import { deepgramStt } from './deepgram.ts';
 import { elevenlabsVoice } from './elevenlabs.ts';
@@ -11,7 +12,6 @@ import { KEY_VARS, readEnvFile, requireKey } from './env.ts';
 import { trackConnections } from './net.ts';
 import { openaiInterpreter } from './openai.ts';
 import type { Services } from './services.ts';
-import type { SpendMeter } from './spend.ts';
 
 /** The repo root's .env.local (gitignored by `.env.*`). */
 export const ENV_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.env.local');
@@ -45,14 +45,14 @@ export function cloudServices(envPath = ENV_PATH): Cloud {
  * and "Roger." in each voice. The first API use of an ElevenLabs library voice took about 5 s in
  * Phase 0, so no transmission should pay that. About $0.003. Throws on the first failure.
  */
-export async function warmUp(services: Services, meter: SpendMeter, log: (line: string) => void): Promise<void> {
+export async function warmUp(services: Services, budget: Budget, log: (line: string) => void): Promise<void> {
   const t0 = performance.now();
   const interp = await services.interpreter.interpret({ prompt: 'Reply with the single word: ready.', context: 'Warm-up.', transcript: 'warm-up', schema: null });
-  meter.add(interp.usd);
+  budget.add(interp.usd);
   log(`  interpreter warm: ${Math.round(interp.ms)} ms`);
   for (const voice of VOICES) {
     const r = await services.voices[voice.provider].speak({ voice, text: 'Roger.' }, () => undefined);
-    meter.add(r.usd);
+    budget.add(r.usd);
     log(`  ${voice.name} (${voice.provider}) warm: first byte ${Math.round(r.firstByteMs)} ms`);
   }
   log(`  warm-up done in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
