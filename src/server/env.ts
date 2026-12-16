@@ -1,6 +1,7 @@
 // API keys for the voice server, and keeping them out of everything it prints or sends. Ported
 // from spikes/voice-loop/stt/env.ts, with the keys passed in rather than held module-wide:
-// - keys come from the repo root's .env.local (gitignored by `.env.*`), never from the browser
+// - keys come from the repo root's .env.local (gitignored by `.env.*`), or in public mode from the
+//   environment (Fly's secrets), never from the browser
 // - an empty value counts as missing; a value with whitespace is refused before use
 // - redact() removes each key, and any word carrying its first 6 or last 4 characters (OpenAI
 //   echoes a masked key in its errors)
@@ -31,7 +32,7 @@ export function readEnvFile(path: string): Record<string, string> {
 /** The key in `env[name]`, or an error naming the variable (never the value). */
 export function requireKey(env: Readonly<Record<string, string | undefined>>, name: string): string {
   const key = env[name];
-  if (key === undefined || key.trim() === '') throw new Error(`${name} is missing or empty in .env.local`);
+  if (key === undefined || key.trim() === '') throw new Error(`${name} is missing or empty in .env.local or the environment`);
   if (/\s/.test(key)) throw new Error(`${name} contains whitespace; re-paste it`);
   return key;
 }

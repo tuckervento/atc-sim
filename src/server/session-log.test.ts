@@ -1,7 +1,7 @@
 // The session log on disk holds text only (PRD §6.1): a whole session through the server, with
 // the player's audio going up and the voices' audio coming down, leaves no audio in the file.
 
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -151,5 +151,32 @@ describe('the session log on disk', () => {
     expect(audioIn(`${JSON.stringify({ kind: 'line', text: b64 })}\n`)).toEqual(['row 1.text: a run of base64']);
     expect(audioIn(`${JSON.stringify({ kind: 'line', audio: [...pcm] })}\n`)).toEqual(['row 1.audio: an array of numbers']);
     expect(audioIn(`{"kind":"line","text":"${Buffer.from(pcm).toString('latin1').replace(/["\\\n]/g, '')}"}\n`)).toContain('control characters: binary');
+  });
+
+  it("stops at a session's limit, keeping what came before it whole", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'voice-logs-'));
+    const log = fileSessionLogs(dir, { maxSessionBytes: 500, maxTotalBytes: 10_000 })();
+    let kept = 0;
+    expect(() => {
+      for (; kept < 10; kept++) log.write(line);
+    }).toThrow("this session's log has reached its limit of 500 bytes");
+    const text = readFileSync(log.path as string, 'utf8');
+    expect(kept).toBeGreaterThan(0);
+    expect(text.length).toBeLessThanOrEqual(500);
+    expect(text.trimEnd().split('\n').map((l) => (JSON.parse(l) as { kind: string }).kind)).toEqual(Array(kept).fill('line'));
+    // Another session has its own.
+    expect(() => fileSessionLogs(dir, { maxSessionBytes: 500, maxTotalBytes: 10_000 })().write(line)).not.toThrow();
+  });
+
+  it('opens no new log once the folder is full, and deletes nothing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'voice-logs-'));
+    writeFileSync(join(dir, 'session-old.jsonl'), 'x'.repeat(600));
+    writeFileSync(join(dir, 'session-older.jsonl'), 'x'.repeat(399));
+    const open = fileSessionLogs(dir, { maxSessionBytes: 500, maxTotalBytes: 1000 });
+    expect(() => open().write(line)).not.toThrow();
+    const before = readdirSync(dir);
+    expect(before).toHaveLength(3);
+    expect(open).toThrow(`the session logs in ${dir} have reached their limit of 1000 bytes: fetch and clear some`);
+    expect(readdirSync(dir)).toEqual(before);
   });
 });

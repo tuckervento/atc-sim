@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -98,5 +98,27 @@ describe('DailyBudget', () => {
     // Still held, so it can settle properly.
     budget.settle(r, 0.1);
     expect(budget.spent).toBe(0.1);
+  });
+
+  it("reserves nothing more while the total can't be saved, and works again once it can, with nothing lost", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'budget-'));
+    const file = join(dir, 'spend.json');
+    const logged: string[] = [];
+    const options = { file, capUsd: 1, now: () => new Date('2026-12-15T12:00:00Z'), log: (l: string) => logged.push(l) };
+    const budget = new DailyBudget(options);
+    budget.add(0.1);
+    const inFlight = budget.reserve(0.2, 'speak');
+    // A directory where the temporary file goes: nothing can be written there.
+    mkdirSync(`${file}.tmp`);
+    // The request was made, so its cost stands; only keeping it failed.
+    budget.settle(inFlight, 0.2);
+    expect(budget.spent).toBeCloseTo(0.3, 12);
+    for (let i = 0; i < 3; i++) expect(() => budget.reserve(0.1, 'speak')).toThrow("the day's voice spend can't be saved, so nothing more is spent until it can");
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatch(/^voice-server: can't save the day's spend, so no paid request is taken until it can be: EISDIR/);
+    rmdirSync(`${file}.tmp`);
+    budget.settle(budget.reserve(0.1, 'speak'), 0.1);
+    expect(logged.slice(1)).toEqual(["voice-server: the day's spend is saved again"]);
+    expect(new DailyBudget(options).spent).toBeCloseTo(0.4, 12);
   });
 });

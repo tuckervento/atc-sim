@@ -15,7 +15,7 @@ import { SpendCapError, type Budget, type Reservation } from './budget.ts';
 import { describeError } from './env.ts';
 import { containsKey, WITHHELD_MESSAGE } from './guard.ts';
 import type { Services, SttTurn } from './services.ts';
-import type { SessionLogOpener, UnstampedRow } from './session-log.ts';
+import type { SessionLog, SessionLogOpener, UnstampedRow } from './session-log.ts';
 import { CEILING_USD, interpretCeilingUsd, novaUsd, voiceUsd } from './spend.ts';
 
 /**
@@ -104,16 +104,27 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
     deps.budget.settle(t.held, soFar(t));
     open = null;
   };
-  const sessionLog = deps.openLog();
-  if (sessionLog.path !== null) log(`voice-server: a client connected; logging to ${sessionLog.path}`);
+  /** Null once it can't be written: a full disk costs the session its log, not the player their game, or everyone the server. */
+  let sessionLog: SessionLog | null = null;
+  const logFailed = (err: unknown): void => {
+    sessionLog = null;
+    log(`voice-server: can't write this session's log, so the rest of it isn't kept: ${describeError(err, deps.keys)}`);
+  };
+  try {
+    sessionLog = deps.openLog();
+    if (sessionLog.path !== null) log(`voice-server: a client connected; logging to ${sessionLog.path}`);
+  } catch (err) {
+    logFailed(err);
+  }
 
   const record = (row: UnstampedRow): void => {
-    if (containsKey(JSON.stringify(row), deps.keys)) {
-      log(`voice-server: withheld a log row (${row.kind}) that contained an API key`);
-      sessionLog.write({ kind: 'withheld', what: row.kind });
-      return;
+    const withheld = containsKey(JSON.stringify(row), deps.keys);
+    if (withheld) log(`voice-server: withheld a log row (${row.kind}) that contained an API key`);
+    try {
+      sessionLog?.write(withheld ? { kind: 'withheld', what: row.kind } : row);
+    } catch (err) {
+      logFailed(err);
     }
-    sessionLog.write(row);
   };
 
   const send = (message: ServerMessage): void => {

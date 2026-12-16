@@ -3,7 +3,7 @@
 // The voice server writes JSONL files to a gitignored folder (fileSessionLogs); tests and the smoke
 // run keep the rows in memory (memorySessionLogs).
 
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LogRow } from '../voice/session-log.ts';
 
@@ -19,23 +19,40 @@ export interface SessionLog {
 /** Opens one connection's log. */
 export type SessionLogOpener = () => SessionLog;
 
+/** Hosted only: whoever has the password can send rows without end, and a full disk can't keep the day's spend (budget.ts). */
+export interface LogLimits {
+  maxSessionBytes: number;
+  /** Every log in the folder together, checked as a session opens. */
+  maxTotalBytes: number;
+}
+const NO_LIMITS: LogLimits = { maxSessionBytes: Number.POSITIVE_INFINITY, maxTotalBytes: Number.POSITIVE_INFINITY };
+
 const stamp = (row: UnstampedRow): LogRow => ({ at: new Date().toISOString(), ...row }) as LogRow;
 
 /**
  * One file per connection in `dir` (created if missing): `session-<ISO time>.jsonl`, with the
  * colons made dashes, and `-2`, `-3`… if two open in the same millisecond. A row is appended as
- * it's written, so a crash loses nothing already logged.
+ * it's written, so a crash loses nothing already logged. Past a limit, writing throws, and the
+ * connection goes on without its log (connection.ts); nothing is ever deleted to make room.
  */
-export function fileSessionLogs(dir: string): SessionLogOpener {
+export function fileSessionLogs(dir: string, limits: LogLimits = NO_LIMITS): SessionLogOpener {
   return () => {
     mkdirSync(dir, { recursive: true });
+    const total = limits.maxTotalBytes === Number.POSITIVE_INFINITY ? 0 : readdirSync(dir).reduce((sum, name) => sum + statSync(join(dir, name)).size, 0);
+    if (total >= limits.maxTotalBytes) throw new Error(`the session logs in ${dir} have reached their limit of ${limits.maxTotalBytes} bytes: fetch and clear some`);
     const base = `session-${new Date().toISOString().replace(/:/g, '-')}`;
     let path = join(dir, `${base}.jsonl`);
     for (let n = 2; existsSync(path); n++) path = join(dir, `${base}-${n}.jsonl`);
     appendFileSync(path, '');
+    let bytes = 0;
     return {
       path,
-      write: (row) => appendFileSync(path, `${JSON.stringify(stamp(row))}\n`),
+      write(row) {
+        const text = `${JSON.stringify(stamp(row))}\n`;
+        bytes += Buffer.byteLength(text);
+        if (bytes > limits.maxSessionBytes) throw new Error(`this session's log has reached its limit of ${limits.maxSessionBytes} bytes`);
+        appendFileSync(path, text);
+      },
     };
   };
 }

@@ -46,7 +46,10 @@ in one always-on shared-cpu-1x (256 MB) machine in `iad`. In public mode the ser
   provider call and settles after, so the total survives restarts. When it is spent, voice stops
   and the game plays typed.
 - keeps session logs under `voice-logs/` on the volume, with no expiry. The setup screen says
-  voice transcripts are kept.
+  voice transcripts are kept. One session's log stops at 5 MB. Once they reach 800 MB together, new
+  sessions play without a log until you clear some. Nothing is deleted for you.
+- takes no paid request while it can't save the day's spend, and says so in `fly logs`.
+- pings each player every 20 s, so one whose laptop slept gives up their slot.
 
 **Environment** (set in `fly.toml`'s `[env]` or as Fly secrets; the server refuses to start if a
 required one is missing, naming it):
@@ -62,16 +65,18 @@ required one is missing, naming it):
 | `VOICE_MAX_SESSIONS` | Optional, default 3. |
 | `PORT` | Optional, default 8080. |
 
-**Try it locally.** Public mode reads the environment, not `.env.local`, so export the four keys, then:
+**Try it locally.** Public mode reads its settings and keys from the environment. `--env-file` takes the
+four keys from your `.env.local`:
 
 ```
 VOICE_PASSWORD=<12+ characters> VOICE_HOSTNAMES=127.0.0.1:8080 \
 VOICE_ORIGINS=http://localhost:4173 VOICE_DATA_DIR=/tmp/voice-data \
-npm run voice-server -- --public
+node --env-file=.env.local src/server/main.ts --public
 ```
 
-`--max-spend` and `--log-dir` are refused with `--public`; use `VOICE_DAILY_BUDGET_USD` and
-`VOICE_DATA_DIR`. To point a production build at it:
+It spends real money: about $0.002 to start, then as you play. `--port`, `--max-spend` and `--log-dir`
+are refused with `--public`; use `PORT`, `VOICE_DAILY_BUDGET_USD` and `VOICE_DATA_DIR`. To point a
+production build at it:
 `VITE_VOICE_SERVER_URL=ws://127.0.0.1:8080/ws npm run build && npx vite preview`.
 
 **Going live (one-time, Q's).**

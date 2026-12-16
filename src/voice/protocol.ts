@@ -65,7 +65,7 @@ export function decodeAudio(bytes: Uint8Array): AudioFrame {
 // ---- text: requests and answers ----------------------------------------------------------
 
 /** Longer than any password the server would be given. */
-const MAX_PASSWORD_CHARS = 200;
+export const MAX_PASSWORD_CHARS = 200;
 
 /** A JSON Schema, passed through to the language model untouched. */
 export type JsonSchema = Record<string, unknown>;

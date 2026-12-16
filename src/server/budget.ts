@@ -59,12 +59,16 @@ export class DailyBudget implements Budget {
   private readonly open = new Set<Reservation>();
   private total = 0;
   private day: string;
+  /** Whether the last save worked. */
+  private saved = true;
+  private readonly log: (line: string) => void;
 
-  constructor(options: { file: string; capUsd: number; now?: () => Date }) {
+  constructor(options: { file: string; capUsd: number; now?: () => Date; log?: (line: string) => void }) {
     if (!(Number.isFinite(options.capUsd) && options.capUsd > 0)) throw new Error(`the daily voice budget must be a positive number of dollars, got ${options.capUsd}`);
     this.file = options.file;
     this.capUsd = options.capUsd;
     this.now = options.now ?? (() => new Date());
+    this.log = options.log ?? ((line) => console.error(line));
     this.day = this.today();
     mkdirSync(dirname(this.file), { recursive: true });
     if (existsSync(this.file)) {
@@ -82,6 +86,8 @@ export class DailyBudget implements Budget {
   reserve(ceilingUsd: number, what: string): Reservation {
     checkUsd(ceilingUsd);
     this.startDay();
+    if (!this.saved) this.save();
+    if (!this.saved) throw new Error("the day's voice spend can't be saved, so nothing more is spent until it can");
     let inFlight = 0;
     for (const r of this.open) inFlight += r.ceilingUsd;
     if (this.total + inFlight + ceilingUsd > this.capUsd) {
@@ -107,11 +113,23 @@ export class DailyBudget implements Budget {
     this.save();
   }
 
-  /** Written beside the file and renamed over it, so a crash mid-write leaves the old total, not half a file. */
+  /**
+   * Written beside the file and renamed over it, so a crash mid-write leaves the old total, not half
+   * a file. If it can't be, nothing throws here, where the money is already spent: `reserve` refuses
+   * instead, as a restart would read the older total and could spend the difference again.
+   */
   private save(): void {
     const kept: Kept = { day: this.day, spentUsd: this.total };
-    writeFileSync(`${this.file}.tmp`, `${JSON.stringify(kept)}\n`);
-    renameSync(`${this.file}.tmp`, this.file);
+    try {
+      writeFileSync(`${this.file}.tmp`, `${JSON.stringify(kept)}\n`);
+      renameSync(`${this.file}.tmp`, this.file);
+    } catch (err) {
+      if (this.saved) this.log(`voice-server: can't save the day's spend, so no paid request is taken until it can be: ${err instanceof Error ? err.message : String(err)}`);
+      this.saved = false;
+      return;
+    }
+    if (!this.saved) this.log("voice-server: the day's spend is saved again");
+    this.saved = true;
   }
 
   /** Past 00:00 UTC: today's total starts at 0. Reservations in flight stay, and settle into the new day. */

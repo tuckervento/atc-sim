@@ -10,7 +10,7 @@ const OTHER = 'dg-9876543210zyxwvu';
 
 describe('requireKey', () => {
   it('names the variable when a key is missing, empty or has whitespace, and never shows the value', () => {
-    expect(() => requireKey({}, 'DEEPGRAM_API_KEY')).toThrow('DEEPGRAM_API_KEY is missing or empty in .env.local');
+    expect(() => requireKey({}, 'DEEPGRAM_API_KEY')).toThrow('DEEPGRAM_API_KEY is missing or empty in .env.local or the environment');
     expect(() => requireKey({ DEEPGRAM_API_KEY: '  ' }, 'DEEPGRAM_API_KEY')).toThrow('DEEPGRAM_API_KEY is missing or empty');
     const spaced = 'abc123 def456';
     let message = '';

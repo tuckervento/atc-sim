@@ -23,9 +23,13 @@ export interface Cloud {
   close(): void;
 }
 
-/** The four providers, from .env.local. Throws naming any missing key. */
+/** The four providers, from .env.local. */
 export function cloudServices(envPath = ENV_PATH): Cloud {
-  const env = readEnvFile(envPath);
+  return cloudServicesFrom(readEnvFile(envPath));
+}
+
+/** The four providers, with the keys in `env`: .env.local's, or in public mode the process's. Throws naming any missing key. */
+export function cloudServicesFrom(env: Readonly<Record<string, string | undefined>>): Cloud {
   const [deepgram, openai, cartesia, elevenlabs] = KEY_VARS.map((name) => requireKey(env, name)) as [string, string, string, string];
   trackConnections();
   const cartesiaVoices = cartesiaVoice({ key: cartesia });

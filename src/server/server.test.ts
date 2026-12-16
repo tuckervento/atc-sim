@@ -1,13 +1,17 @@
 // The voice server over a real socket, with fake services. The fakes implement the three
 // interfaces in services.ts and use no provider type, so a local backend could stand in the same way.
 
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import type { LineRow } from '../voice/session-log.ts';
 import { VOICES } from '../voice/voices.ts';
 import type { ConnectionDeps, RequestLimits } from './connection.ts';
+import { DailyBudget } from './budget.ts';
 import { Lockout } from './lockout.ts';
 import { flyClientIp, passwordMatches, startServer, type Gate, type RunningServer } from './server.ts';
 import { memorySessionLogs, type SessionLogOpener } from './session-log.ts';
@@ -728,5 +732,55 @@ describe('public mode', () => {
     expect(reasons).toEqual(Array(4).fill('wrong voice password'));
     expect(logged).toEqual(Array(4).fill('voice-server: refused a connection: wrong voice password'));
     expect(JSON.stringify([right.raw, logs.sessions])).not.toContain(PASSWORD);
+  });
+
+  it("a log that can't be written doesn't end the session", async () => {
+    for (const failFrom of [0, 1, 2]) {
+      const logged: string[] = [];
+      let writes = 0;
+      const openLog: SessionLogOpener = () => {
+        if (failFrom === 0) throw new Error('ENOSPC: no space left on device');
+        return {
+          path: null,
+          write: () => {
+            if (++writes >= failFrom) throw new Error('ENOSPC: no space left on device');
+          },
+        };
+      };
+      const port = await startPublic({}, { openLog, log: (l) => logged.push(l) });
+      const c = await knock(port);
+      c.auth(PASSWORD);
+      await c.next('hello');
+      for (const id of [1, 2]) {
+        c.send({ type: 'speak', id, voice: 'Gary', text: 'Wilco.' });
+        await c.next('speak-end', id);
+      }
+      // Said once, not for every row.
+      expect(logged).toEqual(["voice-server: can't write this session's log, so the rest of it isn't kept: ENOSPC: no space left on device"]);
+      expect(writes).toBe(failFrom);
+      await server?.close();
+    }
+  });
+
+  it("a turn dropped while the day's spend can't be saved doesn't end the server", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'server-')), 'spend.json');
+    const logged: string[] = [];
+    const budget = new DailyBudget({ file, capUsd: 1, log: (l) => logged.push(l) });
+    const port = await startPublic({}, { budget });
+    const c = await knock(port);
+    c.auth(PASSWORD);
+    await c.next('hello');
+    c.send({ type: 'stt-start', id: 1, hints: [] });
+    c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: new Uint8Array(32_000) }));
+    c.send({ type: 'speak', id: 2, voice: 'Gary', text: 'Wilco.' });
+    await c.next('speak-end', 2);
+    mkdirSync(`${file}.tmp`); // Nothing can be written there now.
+    c.ws.close();
+    await vi.waitFor(() => expect(logged).toHaveLength(1));
+    const next = await knock(port);
+    next.auth(PASSWORD);
+    await next.next('hello');
+    next.send({ type: 'speak', id: 1, voice: 'Gary', text: 'Wilco.' });
+    expect((await next.next('error', 1)).message).toContain("can't be saved");
   });
 });
