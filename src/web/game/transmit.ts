@@ -13,7 +13,12 @@
 //   with no callsign, and is logged. Every slot gets its answer: an unanswered one would hold the
 //   frequency.
 // - Timing (PRD §6.3): from the last release before the answer starts to the answer's first sample
-//   out of the speakers, with the server's speech-to-text and interpreter times beside it.
+//   out of the speakers, with the server's speech-to-text and interpreter times beside it. Two
+//   measures: end to end (all of it), and the pipeline's (3D.2): the same less the time the answer
+//   waited for the frequency once it was ready (behind other lines, the pilots' holds, a pause).
+//   The mic's own gap after the release (MIC_GAP_MS) isn't a wait: a clear frequency has it too, so
+//   on a clear frequency the two are equal. Waiting for audio after the radio starts the line is
+//   the pipeline's.
 // - The session log (2.7): one row per transmission, written once its answer is known and timed:
 //   at the answer's first sample; at once when there's no reply; or, if the answer's audio never
 //   came out, when its line ends.
@@ -24,7 +29,7 @@ import { liveContext, onFrequency } from '../../voice/context.ts';
 import type { RadioLine } from '../../voice/lines.ts';
 import { staticPrompt, terseStaticPrompt } from '../../voice/prompt.ts';
 import type { InterpretTimings, JsonSchema, SttTimings } from '../../voice/protocol.ts';
-import type { Clip, Radio, Reply } from '../../voice/radio.ts';
+import { MIC_GAP_MS, type Clip, type Radio, type Reply } from '../../voice/radio.ts';
 import type { AnswerEvent, TransmissionRow } from '../../voice/session-log.ts';
 import type { VoiceSpec } from '../../voice/voices.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
@@ -45,6 +50,8 @@ export interface TransmissionTiming {
   /** Page time, ms: the answer's first sample out. */
   firstSample: number;
   endToEndMs: number;
+  /** endToEndMs less the answer's wait for the frequency (3D.2; PRD §6.3's "what's timed"). */
+  pipelineMs: number;
   stt: SttTimings | null;
   interpreter: InterpretTimings | null;
 }
@@ -85,6 +92,10 @@ interface Logged {
   answer: AnswerEvent[] | null;
   /** Undefined until known: null when there's no audio to time (no reply, or it never came out). */
   timing: TransmissionTiming | null | undefined;
+  /** Page time, ms: the answer went to the radio. */
+  answeredAt: number | null;
+  /** Page time, ms: the radio last started the answer's line (again, after a cut by pause). */
+  startedAt: number | null;
 }
 
 export class Transmitter {
@@ -115,9 +126,10 @@ export class Transmitter {
     this.hints = sttHints(options.session.airport);
     // An answer that ends with no first sample: its audio never came out (the sink reported why).
     options.radio.onEvent((e) => {
-      if (e.type !== 'end') return;
       const logged = this.answering.get(e.clip.line);
       if (logged === undefined) return;
+      if (e.type === 'start') logged.startedAt = e.at;
+      if (e.type !== 'end') return;
       this.answering.delete(e.clip.line);
       this.settle(logged, null);
     });
@@ -196,6 +208,7 @@ export class Transmitter {
       from: this.lastRelease,
       firstSample: pageMs,
       endToEndMs: pageMs - this.lastRelease,
+      pipelineMs: pageMs - this.lastRelease - frequencyWait(logged, this.lastRelease),
       stt: outcome.stt,
       interpreter: outcome.interpreter,
     };
@@ -203,7 +216,8 @@ export class Transmitter {
     this.settle(logged, timing);
     const s = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
     const parts = [timing.stt ? `speech-to-text ${s(timing.stt.finalMs)}` : null, timing.interpreter ? `interpreter ${s(timing.interpreter.ms)}` : null].filter((p) => p !== null);
-    this.logInfo(`${timing.callsign ?? 'Station calling'}: ${(timing.endToEndMs / 1000).toFixed(1)} s, release to answer${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`);
+    const pipeline = timing.pipelineMs < timing.endToEndMs ? `; ${(timing.pipelineMs / 1000).toFixed(1)} s of it the pipeline` : '';
+    this.logInfo(`${timing.callsign ?? 'Station calling'}: ${(timing.endToEndMs / 1000).toFixed(1)} s, release to answer${pipeline}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}`);
   }
 
   /** Applies the settled transmissions at the head of the queue, in order. */
@@ -212,10 +226,11 @@ export class Transmitter {
       this.queue.shift();
       const outcome = head.outcome;
       if (outcome.error !== null) this.logInfo(`Voice: the transmission failed: ${outcome.error}`);
-      const logged: Logged = { tx: head, outcome, said: null, answer: null, timing: undefined };
+      const logged: Logged = { tx: head, outcome, said: null, answer: null, timing: undefined, answeredAt: null, startedAt: null };
       const reply: Reply = {
         answer: (line, voice) => {
           logged.said = { line, voice };
+          logged.answeredAt = this.options.now();
           this.answering.set(line, logged);
           head.reply.answer(line, voice);
         },
@@ -258,6 +273,7 @@ export class Transmitter {
       from: t === null ? null : t.from,
       firstSample: t === null ? null : t.firstSample,
       endToEndMs: t === null ? null : t.endToEndMs,
+      pipelineMs: t === null ? null : t.pipelineMs,
       stt: outcome.stt,
       interpreter: outcome.interpreter,
       error: outcome.error,
@@ -269,4 +285,14 @@ export class Transmitter {
     const tick = this.options.session.sim.world.tick;
     this.options.log([{ tick, time: formatSimTime(tick / TICK_HZ), kind: 'info', callsign: null, text }]);
   }
+}
+
+/**
+ * How long a ready answer waited for the frequency before the radio started it: from when it was
+ * ready, or the mic's gap after `from` ran out if later, to its start. Zero on a clear frequency.
+ */
+function frequencyWait(logged: Logged, from: number): number {
+  const { answeredAt, startedAt } = logged;
+  if (answeredAt === null || startedAt === null) throw new Error(`transmission ${logged.tx.n}: its answer's first sample came before the radio started it`);
+  return Math.max(0, startedAt - Math.max(answeredAt, from + MIC_GAP_MS));
 }

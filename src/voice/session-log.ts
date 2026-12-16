@@ -49,6 +49,8 @@ export interface TransmissionRow {
   /** The answer's first sample out of the speakers. */
   firstSample: number | null;
   endToEndMs: number | null;
+  /** endToEndMs less the answer's wait for the frequency (3D.2). Not in logs from before 3D.2, which still report (voice-report.ts). */
+  pipelineMs: number | null;
   stt: SttTimings | null;
   interpreter: InterpretTimings | null;
   /** A failure on the way (speech-to-text, the interpreter, the spend cap). */
@@ -71,6 +73,9 @@ export interface LineRow {
   cut: number | null;
   /** Its audio was a line already heard, kept in the browser (2.12), not a speak request. */
   replayed: boolean;
+  /** Silences mid-line (3D.2): chunks that came after the audio before them ran out (radio-audio.ts's Gaps). Not in logs from before 3D.2. */
+  gaps: number;
+  gapMs: number;
 }
 
 /**
@@ -177,6 +182,7 @@ const transmissionRow = shape({
   from: orNull(num),
   firstSample: orNull(num),
   endToEndMs: orNull(num),
+  pipelineMs: orNull(num),
   stt: orNull(sttTimings),
   interpreter: orNull(interpretTimings),
   error: orNull(str),
@@ -195,6 +201,8 @@ const lineRow = shape({
   end: orNull(num),
   cut: orNull(num),
   replayed: bool,
+  gaps: num,
+  gapMs: num,
 });
 
 /** A report row's item: a single value, or a count with its rates; with the lines it is made of (3A.16), when it has any. */

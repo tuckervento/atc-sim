@@ -77,7 +77,8 @@ export interface GameVoice {
 export type VoiceStart = { on: true; voice: GameVoice } | { on: false; reason: string };
 
 /** `radioFx` (radio-fx PLAN, R.4): `on` plays the radio's lines through the radio chain (radio-fx.ts); `off` builds none of it. */
-export async function startVoice(airport: Airport, seed: number, interp: InterpMode, radioFx: RadioFxMode): Promise<VoiceStart> {
+/** `pauseCapMs`: pauses inside a line shortened to this (3D.2, `?pausecap=`); null: as the voices make them. */
+export async function startVoice(airport: Airport, seed: number, interp: InterpMode, radioFx: RadioFxMode, pauseCapMs: number | null): Promise<VoiceStart> {
   let client: VoiceClient;
   const socket = new WebSocket(VOICE_SERVER_URL);
   let timer: number | undefined;
@@ -123,6 +124,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
   const fx = radioFx === 'on' ? createRadioFx(audio, RADIO_FX_DEFAULT) : null;
   const sink = webAudioSink(audio, speak, (clip, error) => problem(`${clip.line.callsign ?? 'Radio'}: the line "${clip.line.text}" failed: ${error}`), {
     onFirstSample: (clip, pageMs) => transmitter?.firstSample(clip, pageMs),
+    pauseCapMs,
     ...(fx === null ? {} : { outputFor: (clip) => fx.inputFor(clip.voice.name) }),
   });
   // The Radio keys the chain through the wrapper; the speaker asks the sink itself what was replayed.
@@ -131,7 +133,11 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
   const speaker = createSpeaker({ airport, seed, radio, replayed: (id) => sink.replayed(id) });
   window.atcRadioTrace = speaker.trace;
   // The session log (2.7): the server writes these with its own rows, one file per connection.
-  speaker.onAired((e) => client.log({ kind: 'line', clip: e.clip, speaker: e.speaker, callsign: e.callsign, voice: e.voice, text: e.text, start: e.start, end: e.end, cut: e.cut, replayed: e.replayed }));
+  // onAired comes in the radio's end or cut event, before the sink releases the clip, so its gaps are there to read.
+  speaker.onAired((e) => {
+    const gaps = sink.gaps(e.clip);
+    client.log({ kind: 'line', clip: e.clip, speaker: e.speaker, callsign: e.callsign, voice: e.voice, text: e.text, start: e.start, end: e.end, cut: e.cut, replayed: e.replayed, gaps: gaps.count, gapMs: gaps.ms });
+  });
 
   return {
     on: true,
@@ -141,7 +147,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
       resume: () => radio.resume(),
       onProblem: (listener) => problems.push(listener),
       logRow: (row) => client.log(row),
-      status: `Voice on (${interp} interpreter, radio FX ${radioFx}).${audio.state === 'suspended' ? ' Click the page or press a key to start the radio.' : ''}`,
+      status: `Voice on (${interp} interpreter, radio FX ${radioFx}, ${pauseCapMs === null ? 'pauses as voiced' : `pauses capped at ${pauseCapMs} ms`}).${audio.state === 'suspended' ? ' Click the page or press a key to start the radio.' : ''}`,
       attach(session, log) {
         const tx = new Transmitter({ session, radio, server: client, interp, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });
         transmitter = tx;

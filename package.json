@@ -19,6 +19,7 @@
     "voice-smoke": "node src/server/smoke.ts",
     "interp-check": "node tools/interp-check.ts",
     "voice-report": "node tools/voice-report.ts",
+    "voice-pacing-probe": "node src/server/pacing-probe.ts",
     "voice-regression": "node tools/voice-regression/main.ts"
   },
   "devDependencies": {

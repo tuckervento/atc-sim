@@ -93,6 +93,47 @@ describe('webAudioSink', () => {
     expect(ended).toBe(1);
   });
 
+  it('counts the gaps in a play (3D.2): a chunk that came after the audio before it ran out, and the silence it left', () => {
+    const ctx = new FakeContext();
+    const { source, stream } = handSource();
+    const sink = webAudioSink(ctx, source, () => {});
+    sink.load(clip);
+    sink.play(1, () => {});
+    stream(1).onPcm(pcm(2400)); // 0.1 s from 10.005: runs out at 10.105
+    ctx.currentTime = 10.1;
+    stream(1).onPcm(pcm(2400)); // in time: queued at 10.105, runs out at 10.205
+    expect(sink.gaps(1)).toEqual({ count: 0, ms: 0 });
+    ctx.currentTime = 10.455;
+    stream(1).onPcm(pcm(2400)); // 250 ms late
+    ctx.currentTime = 10.6;
+    stream(1).onPcm(pcm(2400)); // 45 ms late
+    expectStarts(ctx.nodes, [10.005, 10.105, 10.455, 10.6]);
+    expect(sink.gaps(1).count).toBe(2);
+    expect(sink.gaps(1).ms).toBeCloseTo(295, 6);
+    // Cut by pause: still there to read; played again from kept chunks, it starts from no gaps.
+    sink.stop(1);
+    expect(sink.gaps(1).count).toBe(2);
+    sink.play(1, () => {});
+    expect(sink.gaps(1)).toEqual({ count: 0, ms: 0 });
+    expect(() => sink.gaps(9)).toThrow('no clip 9');
+  });
+
+  it('with a pause cap (3D.2), cuts each clip\'s pauses as its chunks come, and schedules no empty chunk', () => {
+    const ctx = new FakeContext();
+    const { source, stream } = handSource();
+    const sink = webAudioSink(ctx, source, () => {}, { pauseCapMs: 100 });
+    sink.load(clip);
+    const loud = new Uint8Array(4800); // 0.1 s at about -6 dBFS
+    for (let i = 0; i < 2400; i++) new DataView(loud.buffer).setInt16(i * 2, i % 2 === 0 ? 16_000 : -16_000, true);
+    stream(1).onPcm(loud);
+    stream(1).onPcm(pcm(2400)); // 0.1 s of silence: within the cap
+    stream(1).onPcm(pcm(4800)); // 0.2 s more: all past the cap, so nothing
+    stream(1).onPcm(loud);
+    stream(1).onEnd(null);
+    sink.play(1, () => {});
+    expectStarts(ctx.nodes, [10.005, 10.105, 10.205]);
+  });
+
   it('stops every node at once with no ended, and plays the kept audio again from its start', () => {
     const ctx = new FakeContext();
     const { source, stream } = handSource();

@@ -14,7 +14,7 @@ import { SpendMeter } from './spend.ts';
 const KEY = 'sk-test-0123456789abcdefWXYZ';
 
 /** A browser's line row (src/voice/session-log.ts). */
-const LINE: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 100, end: 2100, cut: null, replayed: false };
+const LINE: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 100, end: 2100, cut: null, replayed: false, gaps: 0, gapMs: 0 };
 
 /** Fake services: speech-to-text reports the bytes it got; voices send `pcm` chunks; the interpreter echoes. */
 function fakes(options: { answer?: (r: InterpretRequest) => string; pcm?: number[][] } = {}) {

@@ -3,7 +3,10 @@
 // comes from:
 // - speech-to-text, the interpreter and the voices' first byte: the server's request rows (every
 //   successful request, so the voices include pilots' own calls, not just answers)
-// - end to end: the browser's transmission rows, release to the answer's first sample out (§6.3)
+// - end to end: the browser's transmission rows, release to the answer's first sample out. Two
+//   measures (3D.2): the pipeline's, which §6.3's targets apply to (the answer's waits for the
+//   frequency taken out), and release to answer with them in, for comparison. Logs from before
+//   3D.2 have only the second.
 // - spend: what the meter charged each request; the server's warm-up isn't in any session. A line
 //   replayed from audio already heard (2.12) sent no request, so it's counted among the airings
 //   and nowhere else: no spend, no voice first byte
@@ -45,6 +48,26 @@ const seconds = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toF
 const verdict = (ms: number | null, target: number) => (ms === null ? 'no data' : ms <= target ? 'ok' : 'over');
 const usd = (x: number) => `$${x.toFixed(4)}`;
 
+/**
+ * Silences mid-line (3D.2): airings whose audio ran out before the next chunk came, by voice.
+ * Logs from before 3D.2 have no gaps on their lines.
+ */
+function gapLines(lines: ReadonlyArray<LogRow & { kind: 'line' }>): string[] {
+  if (lines.length === 0) return [];
+  if (lines.every((l) => !('gaps' in l))) return ['Gaps mid-line: not measured (the log is from before 3D.2).'];
+  const byVoice = new Map<string, { airings: number; gappy: number; ms: number }>();
+  for (const l of lines) {
+    const v = byVoice.get(l.voice) ?? { airings: 0, gappy: 0, ms: 0 };
+    v.airings++;
+    if ((l.gaps ?? 0) > 0) v.gappy++;
+    v.ms += l.gapMs ?? 0;
+    byVoice.set(l.voice, v);
+  }
+  const all = [...byVoice.values()].reduce((a, v) => ({ gappy: a.gappy + v.gappy, ms: a.ms + v.ms }), { gappy: 0, ms: 0 });
+  const voices = [...byVoice].sort(([a], [b]) => a.localeCompare(b)).map(([name, v]) => `${name} ${v.gappy} of ${v.airings}${v.gappy > 0 ? ` (${seconds(v.ms)})` : ''}`);
+  return [`Gaps mid-line: ${all.gappy} of ${lines.length} airings, ${seconds(all.ms)} of silence in all.`, `  ${voices.join('; ')}`];
+}
+
 export function voiceReport(rows: readonly LogRow[], name: string): string {
   const out: string[] = [`Session log: ${name}`];
   if (rows.length === 0) return [...out, 'No rows.'].join('\n');
@@ -73,7 +96,8 @@ export function voiceReport(rows: readonly LogRow[], name: string): string {
   const cut = lines.filter((l) => l.cut !== null).length;
   // Logs from before 2.12 have no mark on their lines, and replayed none.
   const replayed = lines.filter((l) => l.replayed === true).length;
-  out.push(`Radio airings: ${lines.length} (pilot ${pilot}, tower ${lines.length - pilot}), ${cut} cut by pause, ${replayed} replayed from audio already heard.`, '');
+  out.push(`Radio airings: ${lines.length} (pilot ${pilot}, tower ${lines.length - pilot}), ${cut} cut by pause, ${replayed} replayed from audio already heard.`);
+  out.push(...gapLines(lines), '');
 
   const requests = rows.filter((r): r is RequestRow & { at: string } => r.kind === 'request');
   const ok = requests.filter((r) => 'timings' in r);
@@ -81,10 +105,13 @@ export function voiceReport(rows: readonly LogRow[], name: string): string {
   const interpMs = ok.flatMap((r) => (r.service === 'interpret' && 'timings' in r ? [r.timings.ms] : []));
   const voiceMs = ok.flatMap((r) => (r.service === 'speak' && 'timings' in r ? [r.timings.firstByteMs] : []));
   const e2eMs = transmissions.flatMap((t) => (t.endToEndMs === null ? [] : [t.endToEndMs]));
+  // Logs from before 3D.2 have no pipelineMs on their rows.
+  const pipelineMs = transmissions.flatMap((t) => (t.pipelineMs == null ? [] : [t.pipelineMs]));
 
   const stage = (label: string, values: number[], target: string) => `${label.padEnd(18)}${String(values.length).padStart(3)}${seconds(rank(values, 0.5)).padStart(9)}${seconds(rank(values, 0.95)).padStart(9)}  ${target}`;
-  const e2eMedian = rank(e2eMs, 0.5);
-  const e2eP95 = rank(e2eMs, 0.95);
+  const pipelineMedian = rank(pipelineMs, 0.5);
+  const pipelineP95 = rank(pipelineMs, 0.95);
+  const before3D2 = transmissions.every((t) => !('pipelineMs' in t));
   out.push(
     'Latency (nearest rank; targets PRD §6.3)',
     `${'stage'.padEnd(18)}${'n'.padStart(3)}${'median'.padStart(9)}${'p95'.padStart(9)}  target`,
@@ -92,10 +119,13 @@ export function voiceReport(rows: readonly LogRow[], name: string): string {
     stage('interpreter', interpMs, `median ≤ ${TARGET_MS.interpreter / 1000} s: ${verdict(rank(interpMs, 0.5), TARGET_MS.interpreter)}`),
     stage('voice first byte', voiceMs, `median ≤ ${TARGET_MS.voice / 1000} s: ${verdict(rank(voiceMs, 0.5), TARGET_MS.voice)}`),
     stage(
-      'end to end',
-      e2eMs,
-      `median ≤ ${(TARGET_MS.endToEnd / 1000).toFixed(1)} s: ${verdict(e2eMedian, TARGET_MS.endToEnd)}; p95 ≤ ${(TARGET_MS.endToEndP95 / 1000).toFixed(1)} s: ${verdict(e2eP95, TARGET_MS.endToEndP95)}`,
+      'pipeline',
+      pipelineMs,
+      before3D2 && e2eMs.length > 0
+        ? 'no data: the log is from before 3D.2'
+        : `median ≤ ${(TARGET_MS.endToEnd / 1000).toFixed(1)} s: ${verdict(pipelineMedian, TARGET_MS.endToEnd)}; p95 ≤ ${(TARGET_MS.endToEndP95 / 1000).toFixed(1)} s: ${verdict(pipelineP95, TARGET_MS.endToEndP95)}`,
     ),
+    stage('release to answer', e2eMs, 'waits for the frequency included, for comparison'),
     '',
   );
 

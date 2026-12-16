@@ -44,9 +44,10 @@ class FakeClock implements Clock {
   }
 }
 
-/** Every clip lasts 2 s; records when each started. */
+/** Every clip lasts `lengthMs` (2 s unless a test sets it); records when each started. */
 class FakeSink implements AudioSink {
   readonly started: Array<{ at: number; clip: Clip }> = [];
+  lengthMs = 2000;
   private readonly clips = new Map<number, Clip>();
   private readonly clock: FakeClock;
   constructor(clock: FakeClock) {
@@ -57,7 +58,7 @@ class FakeSink implements AudioSink {
   }
   play(id: number, ended: () => void): void {
     this.started.push({ at: this.clock.t, clip: this.clips.get(id) as Clip });
-    this.clock.setTimer(ended, 2000);
+    this.clock.setTimer(ended, this.lengthMs);
   }
   stop(): void {}
   release(): void {}
@@ -212,6 +213,70 @@ describe('the player speaks', () => {
     expect(v.tx.timings.map((t) => [t.callsign, t.heard, t.from, t.endToEndMs])).toEqual([['DAL4', 'delta four hold position', 2300, 750]]);
     expect(v.log.at(-1)?.text).toBe('DAL4: 0.8 s, release to answer (speech-to-text 0.32 s, interpreter 1.50 s)');
   });
+  describe("the pipeline's time (PRD §6.3): the frequency's waits taken out", () => {
+    /** Answers DAL4's transmission with a hold, at the clock's time now. */
+    const answerDal4 = async (v: ReturnType<typeof setup>) => {
+      v.server.turns[0]?.resolve('delta four hold position');
+      await settle();
+      v.server.asked[0]?.resolve(answer('DAL4 hold'));
+      await settle();
+    };
+    const readback = (v: ReturnType<typeof setup>) => {
+      const s = v.sink.started.find((x) => x.clip.line.callsign === 'DAL4');
+      if (s === undefined) throw new Error("DAL4's readback never played");
+      return s;
+    };
+
+    it('a reply queued behind a 3 s line measures processing only', async () => {
+      const v = setup();
+      v.sink.lengthMs = 3000;
+      v.radio.say({ speaker: 'pilot', callsign: 'JBU11', text: 'Ground, JetBlue eleven, test.' }, voiceNamed('Gary'));
+      expect(v.sink.started.map((s) => s.at)).toEqual([0]); // JBU11 is on the air 0–3000
+      v.transmit(200, 1200); // the player talks over it; it plays through
+      v.clock.advanceTo(2700); // 1.5 s of processing
+      await answerDal4(v);
+      v.clock.advanceTo(3500);
+      const r = readback(v);
+      expect(r.at).toBe(3000 + 500); // behind JBU11's line, then LINE_GAP_MS
+      v.tx.firstSample(r.clip, r.at + 50);
+      expect(v.tx.timings.map((t) => [t.endToEndMs, t.pipelineMs])).toEqual([[2350, 1550]]);
+      expect(v.log.at(-1)?.text).toBe('DAL4: 2.4 s, release to answer; 1.6 s of it the pipeline (speech-to-text 0.32 s, interpreter 1.50 s)');
+    });
+
+    it('a 5 s pause is excluded', async () => {
+      const v = setup();
+      v.transmit(0, 1000);
+      v.clock.advanceTo(2000);
+      v.radio.pause();
+      v.clock.advanceTo(2500); // 1.5 s of processing, answered while paused
+      await answerDal4(v);
+      v.clock.advanceTo(7000);
+      expect(v.sink.started).toEqual([]);
+      v.radio.resume();
+      v.clock.advanceTo(7500);
+      const r = readback(v);
+      expect(r.at).toBe(7000 + 500); // the frequency comes back LINE_GAP_MS after resume
+      v.tx.firstSample(r.clip, r.at + 50);
+      expect(v.tx.timings.map((t) => [t.endToEndMs, t.pipelineMs])).toEqual([[6550, 1550]]);
+    });
+
+    it.each([
+      ['after the mic gap', 2500, 2500],
+      ['inside the mic gap: the gap is the pipeline\'s too', 1300, 1000 + MIC_GAP_MS],
+    ])('on a clear frequency the two measures are equal (answered %s)', async (_, answeredAt, startsAt) => {
+      const v = setup();
+      v.transmit(0, 1000);
+      v.clock.advanceTo(answeredAt);
+      await answerDal4(v);
+      v.clock.advanceTo(startsAt);
+      const r = readback(v);
+      expect(r.at).toBe(startsAt);
+      v.tx.firstSample(r.clip, r.at + 50);
+      const end = startsAt + 50 - 1000;
+      expect(v.tx.timings.map((t) => [t.endToEndMs, t.pipelineMs])).toEqual([[end, end]]);
+    });
+  });
+
   it("logs one row per transmission at its answer's first sample, in the order made: what was heard, the command, the sim's answer, the readback and the times", async () => {
     const v = setup();
     v.transmit(0, 1000);
@@ -242,6 +307,7 @@ describe('the player speaks', () => {
         from: 2300,
         firstSample: 3010,
         endToEndMs: 710,
+        pipelineMs: 710,
         stt: { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 1000, usd: 0 },
         interpreter: { ms: 1500, serverMs: 1400, newConnection: false, usd: 0 },
         error: null,
@@ -253,9 +319,10 @@ describe('the player speaks', () => {
     const jbu = v.sink.started[1]?.clip;
     if (jbu === undefined) throw new Error('JBU11 never played');
     v.tx.firstSample(jbu, 5520);
-    expect(v.rows.map((r) => [r.n, r.callsign, r.releasedAt, r.from, r.endToEndMs, r.readback])).toEqual([
-      [1, 'DAL4', 1000, 2300, 710, dal.line.text],
-      [2, 'JBU11', 2300, 2300, 3220, jbu.line.text],
+    // JBU11's answer waited out DAL4's 2 s readback and LINE_GAP_MS: not the pipeline's.
+    expect(v.rows.map((r) => [r.n, r.callsign, r.releasedAt, r.from, r.endToEndMs, r.pipelineMs, r.readback])).toEqual([
+      [1, 'DAL4', 1000, 2300, 710, 710, dal.line.text],
+      [2, 'JBU11', 2300, 2300, 3220, 720, jbu.line.text],
     ]);
   });
 

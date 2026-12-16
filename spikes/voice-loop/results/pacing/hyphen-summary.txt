@@ -1,0 +1,83 @@
+Pacing probe: 48 lines, 6 voices. Times are ms after the request.
+
+(a) Gaps as today's sink plays a readback on a clear frequency (prebuffer 0):
+voice      lines w/ gap  gaps  total ms  max ms  chunks  first ms  end ms
+Sebastian        0 of 8     0         0       0      35       131     405
+Derrick          0 of 8     0         0       0      36       126     411
+Gary             0 of 8     0         0       0      37       127     449
+Daniel           0 of 8     0         0       0      78       161     269
+Rob              0 of 8     0         0       0      44       167     260
+Russell          0 of 8     0         0       0      42       167     257
+  (chunks, first ms, end ms: medians per line)
+
+(b) Silences of 250 ms or more inside the audio as generated (the voice's own pauses):
+  Sebastian: none
+  Derrick: none
+  Gary: 5
+    line 4 at 3230 ms, 300 ms, near "three-one left, JetBlue"
+    line 5 at 1630 ms, 270 ms, near "three-one right, contact"
+    line 5 at 2740 ms, 290 ms, near "right, contact ramp,"
+    line 8 at 3170 ms, 290 ms, near "via Kilo Foxtrot,"
+    line 8 at 4770 ms, 250 ms, near "Alpha, Juliet, Zulu,"
+  Daniel: 13
+    line 1 at 1250 ms, 380 ms, near "three-one right, KLM"
+    line 2 at 1770 ms, 620 ms, near "three-one left, Finnair"
+    line 3 at 1430 ms, 510 ms, near "Taxi three-one left"
+    line 3 at 3410 ms, 520 ms, near "via Golf, WestJet"
+    line 4 at 3320 ms, 460 ms, near "to three-one left,"
+    line 5 at 1480 ms, 380 ms, near "Crossing three-one right,"
+    line 5 at 2760 ms, 340 ms, near "right, contact ramp,"
+    line 6 at 2950 ms, 390 ms, near "eleven, clear of"
+    line 8 at 1960 ms, 440 ms, near "runway three-one left"
+    line 8 at 4620 ms, 380 ms, near "Kilo Foxtrot, Alpha,"
+    line 8 at 7850 ms, 300 ms, near "Zulu, Singapore seventy"
+    line 9 at 710 ms, 680 ms, near "Hotel, Zulu to"
+    line 9 at 3140 ms, 420 ms, near "three-one left, KLM"
+  Rob: 7
+    line 1 at 1060 ms, 340 ms, near "three-one right, KLM"
+    line 4 at 2830 ms, 260 ms, near "to three-one left,"
+    line 6 at 450 ms, 460 ms, near "Ground, JetBlue fifty-two"
+    line 8 at 3340 ms, 270 ms, near "Kilo Foxtrot, Alpha,"
+    line 8 at 5840 ms, 270 ms, near "Zulu, Singapore seventy"
+    line 9 at 550 ms, 620 ms, near "Hotel, Zulu"
+    line 9 at 2500 ms, 470 ms, near "three-one left, KLM"
+  Russell: 4
+    line 5 at 1250 ms, 530 ms, near "Crossing three-one right,"
+    line 5 at 2510 ms, 480 ms, near "contact ramp, Aeromexico"
+    line 8 at 4470 ms, 560 ms, near "Alpha, Juliet, Zulu,"
+    line 9 at 500 ms, 500 ms, near "Hotel, Zulu to"
+
+(d) Through the pause cap (150 ms): silences of 250 ms or more left, and the lines' length:
+  Sebastian  silences left 0; 38.2 s → 37.4 s (-2%)
+  Derrick    silences left 0; 38.6 s → 37.4 s (-3%)
+  Gary       silences left 0; 40.8 s → 39.7 s (-3%)
+  Daniel     silences left 0; 51.1 s → 46.2 s (-10%)
+  Rob        silences left 0; 37.5 s → 35.1 s (-6%)
+  Russell    silences left 0; 32.6 s → 30.5 s (-7%)
+
+(c) With a prebuffer (start once that much audio is in hand, or the stream ended), by provider:
+provider    prebuffer lines w/ gap total gap ms  added first-audio ms: median   max
+cartesia            0      0 of 24            0                             0     0
+cartesia          100      0 of 24            0                             5     5
+cartesia          200      0 of 24            0                             5     5
+cartesia          300      0 of 24            0                            18    22
+cartesia          400      0 of 24            0                            18    31
+cartesia          500      0 of 24            0                            29    49
+cartesia          600      0 of 24            0                            30    56
+cartesia          800      0 of 24            0                            45    60
+elevenlabs          0      0 of 24            0                             0     0
+elevenlabs        100      0 of 24            0                             5    13
+elevenlabs        200      0 of 24            0                             6    13
+elevenlabs        300      0 of 24            0                             7    23
+elevenlabs        400      0 of 24            0                             7    25
+elevenlabs        500      0 of 24            0                            11    27
+elevenlabs        600      0 of 24            0                            12    27
+elevenlabs        800      0 of 24            0                            13    32
+
+(e) hyphen against as-is: silences of 250 ms or more inside the audio, the same lines (one take each: noisy):
+  Sebastian  as-is 1, hyphen 0; length 37.8 s → 38.2 s
+  Derrick    as-is 3, hyphen 0; length 39.3 s → 38.6 s
+  Gary       as-is 5, hyphen 5; length 41.5 s → 40.8 s
+  Daniel     as-is 16, hyphen 13; length 50.9 s → 51.1 s
+  Rob        as-is 9, hyphen 7; length 38.2 s → 37.5 s
+  Russell    as-is 3, hyphen 4; length 32.2 s → 32.6 s

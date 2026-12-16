@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { parseInterpParam, parseMissesParam, parseRadioFxParam, parseSeedParam, parseSetupParams, setupSearch } from './params.ts';
+import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -54,6 +54,21 @@ describe('parseMissesParam (3B.11: what a missed release window costs)', () => {
   it('survives Start: setupSearch keeps it among the other parameters', () => {
     const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
     expect(setupSearch('TEST', setup, '?airport=TEST&misses=late&seed=3')).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&misses=late');
+  });
+});
+
+describe('parsePauseCapParam (3D.2: pauses inside a line, shortened)', () => {
+  it('gives no cap (the voices as they come) when absent or empty, and the cap named, in ms', () => {
+    expect(parsePauseCapParam('')).toEqual({ ok: true, pauseCapMs: null });
+    expect(parsePauseCapParam('?seed=5&pausecap=')).toEqual({ ok: true, pauseCapMs: null });
+    expect(parsePauseCapParam('?pausecap=150')).toEqual({ ok: true, pauseCapMs: 150 });
+    expect(parsePauseCapParam('?seed=5&pausecap=80')).toEqual({ ok: true, pauseCapMs: 80 });
+  });
+
+  it('refuses anything else, saying what to use', () => {
+    for (const bad of ['0', '-5', '1.5', 'on', '5000']) {
+      expect(parsePauseCapParam(`?pausecap=${bad}`)).toEqual({ ok: false, message: `Bad pausecap "${bad}": use a whole number of ms from 1 to 1000, e.g. ?pausecap=150.` });
+    }
   });
 });
 

@@ -51,12 +51,13 @@ const transmission: TransmissionRow = {
   from: 1000,
   firstSample: 2800,
   endToEndMs: 1800,
+  pipelineMs: 1800,
   stt: { connectMs: 300, readyBeforeRelease: true, finalMs: 120, audioMs: 1000, usd: 0.00015 },
   interpreter: { ms: 1400, serverMs: 1200, newConnection: false, usd: 0.0001 },
   error: null,
   interp: 'json',
 };
-const line: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Holding position, Delta four.', start: 2800, end: 4600, cut: null, replayed: false };
+const line: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Holding position, Delta four.', start: 2800, end: 4600, cut: null, replayed: false, gaps: 0, gapMs: 0 };
 
 /** Every way audio could hide in a row, for each line of a JSONL file; empty when there's none. */
 function audioIn(file: string): string[] {

@@ -15,6 +15,7 @@
 // played through, isn't kept, so the next one like it is fetched as before.
 
 import type { AudioSink, Clip } from '../../voice/radio.ts';
+import { pauseCap } from '../../voice/pause-cap.ts';
 import { VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 
 /** Scheduling margin for a line's first chunk (the spike's LEAD_S). */
@@ -80,6 +81,17 @@ interface Entry {
   /** Its audio is a kept line's, not fetched. */
   replayed: boolean;
   playing: Playing | null;
+  /** The gaps in its latest play: kept past a stop, so a cut line's can be read. */
+  gaps: Gaps;
+}
+
+/**
+ * Silences inside a play (3D.2): a chunk that arrived after the audio before it had run out
+ * starts late, leaving `ms` of silence mid-line (the context's time past where it was due).
+ */
+export interface Gaps {
+  count: number;
+  ms: number;
 }
 
 /** A line heard to its end, kept for its speaker. */
@@ -117,11 +129,15 @@ export interface SinkOptions {
   onFirstSample?(clip: Clip, pageMs: number): void;
   /** Where a clip's audio goes (radio-fx PLAN, R.4: the radio chain's input for its voice). Default: the context's destination. */
   outputFor?(clip: Clip): AudioNode;
+  /** Pauses inside each fetched line shortened to this, ms (3D.2, `?pausecap=`); null or absent: as the voice made them. */
+  pauseCapMs?: number | null;
 }
 
 export interface WebAudioSink extends AudioSink {
   /** Whether a loaded clip plays a kept line's audio (true) or fetched its own (false), for the trace. */
   replayed(clipId: number): boolean;
+  /** The gaps in a loaded clip's latest play (3D.2), until it's released. */
+  gaps(clipId: number): Gaps;
 }
 
 /** `report`: a clip's audio failed. The line still ends, so the radio moves on, but it's said. */
@@ -157,6 +173,10 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
       node.connect(options.outputFor?.(e.clip) ?? ctx.destination);
       const at = Math.max(ctx.currentTime, p.nextAt);
       if (p.scheduled === 1) options.onFirstSample?.(e.clip, outputPageMs(ctx, at));
+      else if (at > p.nextAt) {
+        e.gaps.count++;
+        e.gaps.ms += (at - p.nextAt) * 1000;
+      }
       node.onended = () => {
         if (e.playing !== p) return;
         p.live--;
@@ -184,16 +204,19 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
     load(clip) {
       const heard = kept.get(speakerKey(clip));
       if (heard !== undefined && heard.voice === clip.voice.name && heard.text === clip.line.text) {
-        entries.set(clip.id, { clip, chunks: [...heard.chunks], done: true, failed: false, playedThrough: false, replayed: true, playing: null });
+        entries.set(clip.id, { clip, chunks: [...heard.chunks], done: true, failed: false, playedThrough: false, replayed: true, playing: null, gaps: { count: 0, ms: 0 } });
         return;
       }
-      const e: Entry = { clip, chunks: [], done: false, failed: false, playedThrough: false, replayed: false, playing: null };
+      const e: Entry = { clip, chunks: [], done: false, failed: false, playedThrough: false, replayed: false, playing: null, gaps: { count: 0, ms: 0 } };
       entries.set(clip.id, e);
+      const cap = options.pauseCapMs == null ? null : pauseCap(options.pauseCapMs, VOICE_SAMPLE_RATE);
       source(
         clip,
         (pcm) => {
           if (entries.get(clip.id) !== e) return; // released meanwhile
-          e.chunks.push(toFloat(pcm));
+          const samples = cap === null ? toFloat(pcm) : cap(toFloat(pcm));
+          if (samples.length === 0) return; // all pause past the cap: a buffer can't be empty
+          e.chunks.push(samples);
           schedule(e);
         },
         (error) => {
@@ -211,6 +234,7 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
       const e = entry(id);
       if (e.playing !== null) throw new Error(`radio audio: clip ${id} is already playing`);
       e.playing = { ended, nodes: [], scheduled: 0, nextAt: ctx.currentTime + LEAD_S, live: 0 };
+      e.gaps = { count: 0, ms: 0 };
       schedule(e);
       finishIfDone(e);
     },
@@ -233,6 +257,10 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
     },
     replayed(id) {
       return entry(id).replayed;
+    },
+    gaps(id) {
+      const { count, ms } = entry(id).gaps;
+      return { count, ms };
     },
   };
 }

@@ -18,19 +18,20 @@ const transmission: TransmissionRow = {
   from: 1000,
   firstSample: 2800,
   endToEndMs: 1800,
+  pipelineMs: 1800,
   stt: { connectMs: 400, readyBeforeRelease: true, finalMs: 120, audioMs: 1500, usd: 0.0002 },
   interpreter: { ms: 1500, serverMs: 1300, newConnection: false, usd: 0.0001 },
   error: null,
   interp: 'json',
 };
 
-const line: LineRow = { kind: 'line', clip: 3, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 500, end: 3100, cut: null, replayed: false };
+const line: LineRow = { kind: 'line', clip: 3, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 500, end: 3100, cut: null, replayed: false, gaps: 0, gapMs: 0 };
 
 describe('parseLogRow', () => {
   it('accepts a transmission row and a line row, deep-equal', () => {
     expect(parseLogRow(copy(transmission))).toEqual(transmission);
     expect(parseLogRow(copy(line))).toEqual(line);
-    const failed: TransmissionRow = { ...transmission, heard: null, callsign: null, command: null, notUnderstood: 'speech-to-text: socket closed', answer: [], readback: null, voice: null, from: null, firstSample: null, endToEndMs: null, stt: null, interpreter: null, error: 'speech-to-text: socket closed' };
+    const failed: TransmissionRow = { ...transmission, heard: null, callsign: null, command: null, notUnderstood: 'speech-to-text: socket closed', answer: [], readback: null, voice: null, from: null, firstSample: null, endToEndMs: null, pipelineMs: null, stt: null, interpreter: null, error: 'speech-to-text: socket closed' };
     expect(parseLogRow(copy(failed))).toEqual(failed);
   });
 
@@ -57,6 +58,20 @@ describe('parseLogRow', () => {
     const { replayed: _replayed, ...unmarked } = line;
     expect(() => parseLogRow(unmarked)).toThrow('row.replayed is missing');
     expect(() => parseLogRow({ ...line, replayed: 'yes' })).toThrow('row.replayed must be true or false');
+  });
+
+  it("carries a line's gaps (3D.2): how many, and their silence in ms; a line row without them is refused", () => {
+    const gappy: LineRow = { ...line, gaps: 2, gapMs: 295 };
+    expect(parseLogRow(copy(gappy))).toEqual(gappy);
+    const { gaps: _gaps, gapMs: _gapMs, ...unmarked } = line;
+    expect(() => parseLogRow(unmarked)).toThrow('row.gaps is missing');
+    expect(() => parseLogRow({ ...line, gapMs: null })).toThrow('row.gapMs');
+  });
+
+  it("carries a transmission's pipeline time (3D.2), a number or null; a row without one is refused", () => {
+    const { pipelineMs: _pipelineMs, ...unmarked } = transmission;
+    expect(() => parseLogRow(unmarked)).toThrow('row.pipelineMs is missing');
+    expect(() => parseLogRow({ ...transmission, pipelineMs: '1.8 s' })).toThrow('row.pipelineMs');
   });
 
   it("carries a transmission's interpreter (2.10): json or terse; a row without one, or with another, is refused", () => {

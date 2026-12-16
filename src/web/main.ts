@@ -16,7 +16,7 @@ import { withCallsign } from './game/console.ts';
 import { scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseInterpParam, parseMissesParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
+import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
@@ -98,7 +98,13 @@ async function start(): Promise<void> {
       showError(radioFx.message, []);
       return;
     }
-    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, interp.interp, radioFx.radioFx);
+    // Dev only (3D.2): pauses inside a line shortened to ?pausecap=<ms>; none unless set, until Q has played both.
+    const pauseCap = parsePauseCapParam(window.location.search);
+    if (!pauseCap.ok) {
+      showError(pauseCap.message, []);
+      return;
+    }
+    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, interp.interp, radioFx.radioFx, pauseCap.pauseCapMs);
   }
   try {
     play(airport, setup, voice, misses);
