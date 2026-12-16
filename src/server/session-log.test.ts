@@ -99,7 +99,7 @@ describe('the session log on disk', () => {
   it('holds no audio: no binary, no base64, no sample arrays', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'voice-logs-'));
     const logged: string[] = [];
-    server = await startServer({ services, meter: new SpendMeter(5), keys: [], port: 0, openLog: fileSessionLogs(dir), log: (l) => logged.push(l) });
+    server = await startServer({ services, budget: new SpendMeter(5), keys: [], port: 0, openLog: fileSessionLogs(dir), log: (l) => logged.push(l) });
     const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
     const received: ServerMessage[] = [];
     const waiters: Array<() => void> = [];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SpendCapError } from './budget.ts';
-import { novaUsd, openaiUsd, SpendMeter, voiceUsd } from './spend.ts';
+import type { JsonSchema } from '../voice/protocol.ts';
+import { interpretCeilingUsd, novaUsd, openaiUsd, SpendMeter, voiceUsd } from './spend.ts';
 
 describe('prices', () => {
   it("match Phase 0's", () => {
@@ -12,6 +13,20 @@ describe('prices', () => {
     // Cartesia $65 per 1M characters; ElevenLabs $0.04 per 1K.
     expect(voiceUsd('cartesia', 1_000_000)).toBeCloseTo(65, 8);
     expect(voiceUsd('elevenlabs', 1000)).toBeCloseTo(0.04, 10);
+  });
+});
+
+describe('interpretCeilingUsd', () => {
+  it('is never below the cost, even with every byte a token, all of it written to the cache, and a full answer', () => {
+    const worst = (bytes: number) => openaiUsd({ uncached: 0, cacheRead: 0, cacheWrite: bytes, output: 1024 });
+    const ask = (prompt: string, context = '', transcript = '', schema: JsonSchema | null = null) => interpretCeilingUsd({ prompt, context, transcript, schema });
+    expect(ask('x'.repeat(10_000), 'y'.repeat(2000), 'z'.repeat(50))).toBeGreaterThan(worst(12_050));
+    // Four bytes to a character here, so counting characters would fall short.
+    expect(ask('', '🛫'.repeat(5000))).toBeGreaterThan(worst(20_000));
+    const schema = { type: 'object', description: 's'.repeat(3000) };
+    expect(ask('', '', '', schema)).toBeGreaterThan(worst(3000));
+    // And near enough that a usual request holds a fraction of a cent.
+    expect(ask('x'.repeat(10_000), 'y'.repeat(2000), 'z'.repeat(50))).toBeLessThan(0.0025);
   });
 });
 

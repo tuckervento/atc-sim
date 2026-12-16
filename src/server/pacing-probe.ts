@@ -143,7 +143,7 @@ async function record(): Promise<{ traces: Trace[]; spent: number }> {
   const cloud = cloudServices();
   console.log('pacing: warming up');
   await warmUp(cloud.services, meter, (line) => console.log(line));
-  const server = await startServer({ services: cloud.services, meter, keys: cloud.keys, port: 0, openLog: memorySessionLogs().open });
+  const server = await startServer({ services: cloud.services, budget: meter, keys: cloud.keys, port: 0, openLog: memorySessionLogs().open });
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());

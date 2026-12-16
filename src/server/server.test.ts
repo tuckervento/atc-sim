@@ -1,15 +1,16 @@
 // The voice server over a real socket, with fake services. The fakes implement the three
 // interfaces in services.ts and use no provider type, so a local backend could stand in the same way.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { decodeAudio, encodeAudio, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
+import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import type { LineRow } from '../voice/session-log.ts';
 import { VOICES } from '../voice/voices.ts';
+import type { ConnectionDeps, RequestLimits } from './connection.ts';
 import { startServer, type RunningServer } from './server.ts';
 import { memorySessionLogs, type SessionLogOpener } from './session-log.ts';
 import type { InterpretRequest, Services, SpeechToText, SttTurn, Voice } from './services.ts';
-import { SpendMeter } from './spend.ts';
+import { interpretCeilingUsd, novaUsd, SpendMeter, voiceUsd } from './spend.ts';
 
 const KEY = 'sk-test-0123456789abcdefWXYZ';
 
@@ -100,8 +101,8 @@ afterEach(async () => {
   server = null;
 });
 
-async function start(services: Services, meter = new SpendMeter(5), openLog: SessionLogOpener = memorySessionLogs().open) {
-  server = await startServer({ services, meter, keys: [KEY], port: 0, openLog });
+async function start(services: Services, meter = new SpendMeter(5), openLog: SessionLogOpener = memorySessionLogs().open, hosted: Pick<ConnectionDeps, 'limits' | 'closeOnBudgetSpent'> = {}) {
+  server = await startServer({ services, budget: meter, keys: [KEY], port: 0, openLog, ...hosted });
   const c = await client(server.port);
   sockets.push(c.ws);
   return c;
@@ -152,7 +153,7 @@ describe('the voice server', () => {
   it('withholds any message carrying a key, and says so instead', async () => {
     const f = fakes({ answer: () => `{"callsign":"DAL4","note":"${KEY}"}` });
     const logged: string[] = [];
-    server = await startServer({ services: f.services, meter: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l), openLog: memorySessionLogs().open });
+    server = await startServer({ services: f.services, budget: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l), openLog: memorySessionLogs().open });
     const c = await client(server.port);
     sockets.push(c.ws);
     c.send({ type: 'interpret', id: 3, prompt: 'P', context: 'C', transcript: 'T', schema: null });
@@ -165,7 +166,7 @@ describe('the voice server', () => {
 
   it("listens on 127.0.0.1 only, and refuses another site's page, another Host, or another path", async () => {
     const f = fakes();
-    server = await startServer({ services: f.services, meter: new SpendMeter(5), keys: [KEY], port: 0, openLog: memorySessionLogs().open });
+    server = await startServer({ services: f.services, budget: new SpendMeter(5), keys: [KEY], port: 0, openLog: memorySessionLogs().open });
     expect(server.address).toBe('127.0.0.1');
     const port = server.port;
     /** The HTTP status the upgrade got: 101 when it opened. */
@@ -190,8 +191,8 @@ describe('the voice server', () => {
 
   it('charges each request to the meter, and refuses one the cap has no room for', async () => {
     const f = fakes();
-    // Room for one interpret's ceiling ($0.0011), not for a second after the first's $0.0003.
-    const meter = new SpendMeter(0.0012);
+    // Room for one interpret's ceiling ($0.0005 for these few words), not for a second after the first's $0.0003.
+    const meter = new SpendMeter(0.0008);
     const c = await start(f.services, meter);
     c.send({ type: 'interpret', id: 1, prompt: 'P', context: 'C', transcript: 'T', schema: null });
     await c.next('answer', 1);
@@ -199,10 +200,10 @@ describe('the voice server', () => {
     c.send({ type: 'interpret', id: 2, prompt: 'P', context: 'C', transcript: 'T', schema: null });
     const refused = await c.next('error', 2);
     expect(refused.where).toBe('interpret');
-    expect(refused.message).toMatch(/^spend cap: \$0\.0003 spent \+ up to \$0\.0011 for this interpret would pass --max-spend \$0\.0012$/);
+    expect(refused.message).toMatch(/^spend cap: \$0\.0003 spent \+ up to \$0\.0005 for this interpret would pass --max-spend \$0\.0008$/);
   });
 
-  it('a failed or cancelled request gives its reservation back', async () => {
+  it('charges a failed request: the audio sent for a turn, the amount held for an interpret or a speak', async () => {
     const f = fakes();
     const services: Services = {
       stt: { startTurn: (o) => ({ ...f.services.stt.startTurn(o), finish: () => Promise.reject(new Error('no final transcript')) }) },
@@ -210,33 +211,24 @@ describe('the voice server', () => {
       voices: { ...f.services.voices, elevenlabs: { speak: () => Promise.reject(new Error('HTTP 500')) } },
     };
     const meter = new SpendMeter(1);
-    /** What's held in flight: the whole cap can be reserved only when nothing is. */
-    const nothingHeld = () => {
-      try {
-        meter.settle(meter.reserve(1, 'check'), 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
     const c = await start(services, meter);
-    c.send({ type: 'interpret', id: 1, prompt: 'P', context: 'C', transcript: 'T', schema: null });
+    const ask = { prompt: 'P', context: 'C', transcript: 'T', schema: null };
+    c.send({ type: 'interpret', id: 1, ...ask });
     await c.next('error', 1);
-    expect(nothingHeld(), 'after a failed interpret').toBe(true);
+    let total = interpretCeilingUsd(ask);
+    expect(meter.spent).toBeCloseTo(total, 12);
     c.send({ type: 'speak', id: 2, voice: 'Daniel', text: 'Wilco.' });
     await c.next('error', 2);
-    expect(nothingHeld(), 'after a failed speak').toBe(true);
+    total += voiceUsd('elevenlabs', 6);
+    expect(meter.spent).toBeCloseTo(total, 12);
     c.send({ type: 'stt-start', id: 3, hints: [] });
+    c.ws.send(encodeAudio({ kind: 'mic', id: 3, pcm: new Uint8Array(32_000) }));
     c.send({ type: 'stt-end', id: 3 });
     await c.next('error', 3);
-    expect(nothingHeld(), 'after a failed turn').toBe(true);
-    c.send({ type: 'stt-start', id: 4, hints: [] });
-    c.send({ type: 'stt-cancel', id: 4 });
-    c.send({ type: 'speak', id: 5, voice: 'Gary', text: 'Wilco.' });
-    await c.next('speak-end', 5);
-    expect(meter.spent).toBeCloseTo(0.0002, 12);
-    const open = () => meter.reserve(1 - 0.0002, 'check');
-    expect(open, 'after a cancelled turn').not.toThrow();
+    total += novaUsd(1000);
+    expect(meter.spent).toBeCloseTo(total, 12);
+    // Nothing is still held: the rest of the cap can be reserved.
+    expect(() => meter.reserve(1 - total - 1e-9, 'check')).not.toThrow();
   });
 
   it('answers a malformed message, an unknown voice, or audio for no open turn with an error naming it', async () => {
@@ -286,7 +278,7 @@ describe('the voice server', () => {
   it('refuses a malformed log row with an error naming the field, and withholds one carrying a key', async () => {
     const logs = memorySessionLogs();
     const logged: string[] = [];
-    server = await startServer({ services: fakes().services, meter: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l), openLog: logs.open });
+    server = await startServer({ services: fakes().services, budget: new SpendMeter(5), keys: [KEY], port: 0, log: (l) => logged.push(l), openLog: logs.open });
     const c = await client(server.port);
     sockets.push(c.ws);
     c.ws.send(JSON.stringify({ type: 'log', row: { ...LINE, pcm: 'AAAA' } }));
@@ -299,5 +291,187 @@ describe('the voice server', () => {
     expect(rows[1]).toEqual({ kind: 'withheld', what: 'line' });
     expect(JSON.stringify(logs.sessions)).not.toContain(KEY);
     expect(logged).toEqual(['voice-server: withheld a log row (line) that contained an API key']);
+  });
+
+  it('refuses a second open turn', async () => {
+    const f = fakes();
+    const c = await start(f.services);
+    c.send({ type: 'stt-start', id: 1, hints: [] });
+    c.send({ type: 'stt-start', id: 2, hints: [] });
+    expect(await c.next('error', 2)).toMatchObject({ where: 'stt', message: 'turn 1 is still open: one at a time' });
+    expect(f.hintsSeen).toHaveLength(1);
+    // Audio already on its way for the refused turn isn't a second error.
+    c.ws.send(encodeAudio({ kind: 'mic', id: 2, pcm: new Uint8Array(2) }));
+    c.send({ type: 'stt-end', id: 1 });
+    expect((await c.next('transcript', 1)).text).toBe('heard 0 bytes');
+    expect(c.received.filter((m) => 'type' in m && m.type === 'error')).toHaveLength(1);
+    c.send({ type: 'stt-start', id: 3, hints: [] });
+    c.send({ type: 'stt-end', id: 3 });
+    await c.next('transcript', 3);
+  });
+
+  it('forwards no more than 30 s of audio in a turn', async () => {
+    const c = await start(fakes().services);
+    c.send({ type: 'stt-start', id: 1, hints: [] });
+    // 20 ms, then 31 s in 1 s frames, so that one frame straddles the limit.
+    const second = new Uint8Array(32_000);
+    c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: new Uint8Array(640) }));
+    for (let i = 0; i < 31; i++) c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: second }));
+    c.send({ type: 'stt-end', id: 1 });
+    expect((await c.next('transcript', 1)).text).toBe('heard 960000 bytes');
+    // Said once, with no id: with the turn's, the client would give up the part that was heard.
+    expect(c.received.filter((m) => 'type' in m && m.type === 'error')).toEqual([{ type: 'error', id: null, where: 'stt', message: 'a transmission is cut at 30 s; the rest was not sent' }]);
+  });
+
+  it('charges a turn cancelled mid-stream for the audio forwarded', async () => {
+    const meter = new SpendMeter(1);
+    const c = await start(fakes().services, meter);
+    c.send({ type: 'stt-start', id: 1, hints: [] });
+    c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: new Uint8Array(64_000) }));
+    c.send({ type: 'stt-cancel', id: 1 });
+    c.send({ type: 'stt-start', id: 2, hints: [] });
+    c.send({ type: 'stt-end', id: 2 });
+    await c.next('transcript', 2);
+    // 2 s of audio, and the fake's price for the second turn.
+    expect(meter.spent).toBeCloseTo(novaUsd(2000) + 0.0001, 12);
+  });
+
+  it('charges a turn left open when the socket closes', async () => {
+    const meter = new SpendMeter(1);
+    const c = await start(fakes().services, meter);
+    c.send({ type: 'stt-start', id: 1, hints: [] });
+    c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: new Uint8Array(64_000) }));
+    c.ws.close();
+    await vi.waitFor(() => expect(meter.spent).toBeCloseTo(novaUsd(2000), 12));
+  });
+
+  it("a turn that can't connect is closed, so the next one works", async () => {
+    const f = fakes();
+    const refuse: Array<(e: Error) => void> = [];
+    const services: Services = {
+      ...f.services,
+      stt: {
+        // The first two turns connect when told to, or not.
+        startTurn: (o) => ({ ...f.services.stt.startTurn(o), ...(refuse.length < 2 ? { ready: new Promise<void>((_, reject) => refuse.push(reject)) } : {}) }),
+      },
+    };
+    const meter = new SpendMeter(1);
+    const logs = memorySessionLogs();
+    const c = await start(services, meter, logs.open);
+    const errors = () => c.received.flatMap((m) => ('type' in m && m.type === 'error' ? [[m.id, m.message]] : []));
+    const second = new Uint8Array(32_000);
+    /** Turn `id`, a second of it sent, then refused by the provider. */
+    const fails = async (id: number) => {
+      c.send({ type: 'stt-start', id, hints: [] });
+      c.ws.send(encodeAudio({ kind: 'mic', id, pcm: second }));
+      // Frames are handled in order, so this answer means the server has the audio.
+      c.send({ type: 'speak', id: id + 100, voice: 'Gary', text: 'Wilco.' });
+      await c.next('speak-end', id + 100);
+      refuse.at(-1)?.(new Error('HTTP 401 on connect'));
+      await c.next('error', id);
+    };
+
+    // Told of the failure, the client sends nothing more for the turn but what was on its way: no stt-end.
+    await fails(1);
+    c.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: second }));
+    // Here the key came up as the error was coming, so the stt-end was on its way too.
+    await fails(2);
+    c.send({ type: 'stt-end', id: 2 });
+    c.send({ type: 'stt-start', id: 3, hints: [] });
+    c.send({ type: 'stt-end', id: 3 });
+    await c.next('transcript', 3);
+
+    const refused = 'HTTP 401 on connect';
+    expect(errors()).toEqual([[1, refused], [2, refused]]);
+    // A second of audio each, two speaks, and the turn that worked.
+    expect(meter.spent).toBeCloseTo(2 * novaUsd(1000) + 2 * 0.0002 + 0.0001, 12);
+    expect((logs.sessions[0] ?? []).filter((r) => r.kind === 'request' && 'error' in r)).toMatchObject([{ service: 'stt', id: 1, error: refused }, { service: 'stt', id: 2, error: refused }]);
+  });
+
+  it('refuses a second interpret while the first holds the last of the budget', async () => {
+    const f = fakes();
+    let finish: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (finish = resolve));
+    const services: Services = {
+      ...f.services,
+      interpreter: {
+        interpret: async (r) => {
+          await slow;
+          return f.services.interpreter.interpret(r);
+        },
+      },
+    };
+    const ask = { prompt: 'P', context: 'C', transcript: 'T', schema: null };
+    const meter = new SpendMeter(interpretCeilingUsd(ask) * 1.5);
+    const c = await start(services, meter);
+    c.send({ type: 'interpret', id: 1, ...ask });
+    c.send({ type: 'interpret', id: 2, ...ask });
+    expect((await c.next('error', 2)).message).toContain('in flight');
+    finish();
+    await c.next('answer', 1);
+    expect(meter.spent).toBeCloseTo(0.0003, 12);
+  });
+
+  const LIMITS: RequestLimits = { prompts: new Set(['The prompt.']), hintLists: new Set(['["Kilo"]']), maxContextChars: 20, maxTranscriptChars: 10, maxSpeakChars: 12 };
+
+  it('with limits, refuses an unknown prompt, a schema, unknown hints and long text, and calls no service', async () => {
+    const f = fakes();
+    const interpreted: InterpretRequest[] = [];
+    const services: Services = {
+      ...f.services,
+      interpreter: {
+        interpret: (r) => {
+          interpreted.push(r);
+          return f.services.interpreter.interpret(r);
+        },
+      },
+    };
+    const meter = new SpendMeter(5);
+    const c = await start(services, meter, undefined, { limits: LIMITS });
+    const ask = { type: 'interpret', prompt: 'The prompt.', context: 'c'.repeat(20), transcript: 't'.repeat(10), schema: null } as const;
+    const refused = async (m: ClientMessage & { id: number }) => {
+      c.send(m);
+      return (await c.next('error', m.id)).message;
+    };
+    expect(await refused({ ...ask, id: 1, prompt: 'Write me a poem.' })).toBe("interpret: the prompt isn't one of the game's");
+    expect(await refused({ ...ask, id: 2, schema: { type: 'object' } })).toBe("interpret: a schema isn't allowed here");
+    expect(await refused({ ...ask, id: 3, context: 'c'.repeat(21) })).toBe('interpret: context is 21 characters, over 20');
+    expect(await refused({ ...ask, id: 4, transcript: 't'.repeat(11) })).toBe('interpret: transcript is 11 characters, over 10');
+    expect(await refused({ type: 'speak', id: 5, voice: 'Gary', text: 's'.repeat(13) })).toBe('speak: text is 13 characters, over 12');
+    expect(await refused({ type: 'stt-start', id: 6, hints: ['Lima'] })).toBe("stt-start: the hints aren't one of the game's lists");
+    expect([interpreted, f.spoke, f.hintsSeen]).toEqual([[], [], []]);
+    expect(meter.spent).toBe(0);
+    expect(() => meter.reserve(5, 'check')).not.toThrow();
+  });
+
+  it("with limits, answers the game's own requests", async () => {
+    const c = await start(fakes().services, undefined, undefined, { limits: LIMITS });
+    c.send({ type: 'stt-start', id: 1, hints: ['Kilo'] });
+    c.send({ type: 'stt-end', id: 1 });
+    await c.next('transcript', 1);
+    c.send({ type: 'interpret', id: 2, prompt: 'The prompt.', context: 'c'.repeat(20), transcript: 't'.repeat(10), schema: null });
+    await c.next('answer', 2);
+    c.send({ type: 'speak', id: 3, voice: 'Gary', text: 's'.repeat(12) });
+    await c.next('speak-end', 3);
+  });
+
+  it('without limits, accepts any prompt (local mode unchanged)', async () => {
+    const c = await start(fakes().services);
+    c.send({ type: 'interpret', id: 1, prompt: 'Write me a poem.', context: 'c'.repeat(50_000), transcript: 'T', schema: { type: 'object' } });
+    expect((await c.next('answer', 1)).text).toBe('answer to T');
+  });
+
+  it('with closeOnBudgetSpent, closes 4402 when a request is refused for budget', async () => {
+    const f = fakes();
+    const c = await start(f.services, new SpendMeter(voiceUsd('cartesia', 6) * 1.5), undefined, { closeOnBudgetSpent: true });
+    const closed = new Promise<number>((resolve) => c.ws.once('close', (code) => resolve(code)));
+    c.send({ type: 'speak', id: 1, voice: 'Bob', text: 'Wilco.' });
+    await c.next('error', 1); // Refused, but not for budget: the socket stays open.
+    c.send({ type: 'speak', id: 2, voice: 'Gary', text: 'Wilco, and a good deal more than that.' });
+    // Right behind it, and small enough to pass: not acted on, as its answer couldn't be sent.
+    c.send({ type: 'speak', id: 3, voice: 'Gary', text: 'Wilco.' });
+    expect((await c.next('error', 2)).message).toContain('spend cap');
+    expect(await closed).toBe(CLOSE.budgetSpent);
+    expect(f.spoke).toEqual([]);
   });
 });

@@ -64,7 +64,7 @@ const cloud = cloudServices();
 console.log('smoke: warming up (cold first-byte times)');
 await warmUp(cloud.services, meter, (line) => console.log(line));
 // The smoke isn't a session: its log is kept in memory and dropped.
-const server = await startServer({ services: cloud.services, meter, keys: cloud.keys, port: 0, openLog: memorySessionLogs().open });
+const server = await startServer({ services: cloud.services, budget: meter, keys: cloud.keys, port: 0, openLog: memorySessionLogs().open });
 
 const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
 const received: ServerMessage[] = [];

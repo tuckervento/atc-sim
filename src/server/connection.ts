@@ -9,34 +9,100 @@
 // withheld, as a frame would be.
 
 import type { WebSocket } from 'ws';
-import { decodeAudio, encodeAudio, parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
+import { CLOSE, decodeAudio, encodeAudio, MIC_SAMPLE_RATE, parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import { VOICES, voiceNamed } from '../voice/voices.ts';
-import type { Budget, Reservation } from './budget.ts';
+import { SpendCapError, type Budget, type Reservation } from './budget.ts';
 import { describeError } from './env.ts';
 import { containsKey, WITHHELD_MESSAGE } from './guard.ts';
 import type { Services, SttTurn } from './services.ts';
 import type { SessionLogOpener, UnstampedRow } from './session-log.ts';
-import { CEILING_USD, voiceUsd } from './spend.ts';
+import { CEILING_USD, interpretCeilingUsd, novaUsd, voiceUsd } from './spend.ts';
+
+/**
+ * What a hosted client may ask for (hosted-voice PLAN, Task 3): the game's own prompts and hint
+ * lists, and text no longer than the game sends. Without it, whoever has the password has a
+ * general-purpose proxy to the providers.
+ */
+export interface RequestLimits {
+  /** Exact interpret.prompt values allowed. */
+  prompts: ReadonlySet<string>;
+  /** JSON.stringify of each hint list allowed in stt-start. */
+  hintLists: ReadonlySet<string>;
+  maxContextChars: number;
+  maxTranscriptChars: number;
+  maxSpeakChars: number;
+}
 
 export interface ConnectionDeps {
   services: Services;
-  meter: Budget;
+  /** What every paid request reserves from and settles to: a local run's --max-spend, or the hosted day's. */
+  budget: Budget;
   /** Every loaded key: redacted from errors, and never sent. */
   keys: readonly string[];
   /** Server-side log lines (stderr by default). */
   log?: (line: string) => void;
   /** Opens this connection's session log. */
   openLog: SessionLogOpener;
+  /** Public mode only; absent: no checks (local). */
+  limits?: RequestLimits;
+  /** Public mode: a request refused for budget gets its error, then the socket closes with CLOSE.budgetSpent. */
+  closeOnBudgetSpent?: boolean;
+}
+
+/** PCM16 mono at MIC_SAMPLE_RATE. */
+const PCM_BYTES_PER_MS = (MIC_SAMPLE_RATE * 2) / 1000;
+/** 30 s: what CEILING_USD.stt is the price of. */
+export const MAX_TURN_AUDIO_BYTES = 30_000 * PCM_BYTES_PER_MS;
+
+interface OpenTurn {
+  id: number;
+  turn: SttTurn;
+  held: Reservation;
+  /** Audio forwarded so far. */
+  bytes: number;
+  /** Its audio passed MAX_TURN_AUDIO_BYTES, and the player was told. */
+  cut: boolean;
+}
+
+/** Throws, saying which limit, for a request a hosted client may not make. Nothing is reserved or sent before this. */
+function checkLimits(m: ClientMessage, limits: RequestLimits): void {
+  const atMost = (what: string, text: string, max: number): void => {
+    if (text.length > max) throw new Error(`${m.type}: ${what} is ${text.length} characters, over ${max}`);
+  };
+  switch (m.type) {
+    case 'stt-start':
+      if (!limits.hintLists.has(JSON.stringify(m.hints))) throw new Error("stt-start: the hints aren't one of the game's lists");
+      return;
+    case 'interpret':
+      if (!limits.prompts.has(m.prompt)) throw new Error("interpret: the prompt isn't one of the game's");
+      if (m.schema !== null) throw new Error("interpret: a schema isn't allowed here");
+      atMost('context', m.context, limits.maxContextChars);
+      atMost('transcript', m.transcript, limits.maxTranscriptChars);
+      return;
+    case 'speak':
+      atMost('text', m.text, limits.maxSpeakChars);
+      return;
+    default:
+      return;
+  }
 }
 
 export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   const log = deps.log ?? ((line: string) => console.error(line));
-  /** The open speech-to-text turns, each with its held ceiling. */
-  const turns = new Map<number, { turn: SttTurn; held: Reservation }>();
-  /** A turn cancelled, or open when the socket closed: charged nothing. */
-  const drop = ({ turn, held }: { turn: SttTurn; held: Reservation }): void => {
-    turn.cancel();
-    deps.meter.settle(held, 0);
+  /** The open speech-to-text turn: one at a time, as a player has one push-to-talk key. */
+  let open: OpenTurn | null = null;
+  /**
+   * The last turn refused, or failed before its release. The player was told then, and the client
+   * stops sending for it, so audio and an stt-end already on their way are ignored.
+   */
+  let told: number | null = null;
+  /** What a turn with no result cost: the provider bills the audio it was sent. */
+  const soFar = (t: OpenTurn): number => novaUsd(t.bytes / PCM_BYTES_PER_MS);
+  /** Ends the open turn with no transcript: cancelled, failed, or open when the socket closed. */
+  const drop = (t: OpenTurn): void => {
+    t.turn.cancel();
+    deps.budget.settle(t.held, soFar(t));
+    open = null;
   };
   const sessionLog = deps.openLog();
   if (sessionLog.path !== null) log(`voice-server: a client connected; logging to ${sessionLog.path}`);
@@ -65,59 +131,82 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
     send({ type: 'error', id, where, message: describeError(err, deps.keys) });
   };
 
-  /** Runs a paid request and settles what was held for it: its cost, or nothing if it failed. */
-  const charged = async <T extends { usd: number }>(held: Reservation, run: () => Promise<T>): Promise<T> => {
-    let usd = 0;
+  /** The budget refused a request, with closeOnBudgetSpent: the socket is closing, and nothing more is acted on. */
+  let finished = false;
+  const reserve = (ceilingUsd: number, what: string): Reservation => {
+    try {
+      return deps.budget.reserve(ceilingUsd, what);
+    } catch (err) {
+      // Set here, not where the socket is closed: another request can follow in the same tick.
+      if (err instanceof SpendCapError && deps.closeOnBudgetSpent === true) finished = true;
+      throw err;
+    }
+  };
+
+  /** Runs a paid request and settles what was held for it: its cost, or `ifFailed`, since a failed one may still be billed. */
+  const charged = async <T extends { usd: number }>(held: Reservation, ifFailed: number, run: () => Promise<T>): Promise<T> => {
+    let usd = ifFailed;
     try {
       const r = await run();
       usd = r.usd;
       return r;
     } finally {
-      deps.meter.settle(held, usd);
+      deps.budget.settle(held, usd);
     }
   };
 
   const handle = async (m: ClientMessage): Promise<void> => {
+    // Until the turn opens. Set here, not where the error is sent: audio can follow in the same tick.
+    if (m.type === 'stt-start') told = m.id;
+    if (deps.limits !== undefined) checkLimits(m, deps.limits);
     switch (m.type) {
       case 'auth':
         // A local server has no password to check, and a public one has checked it before this connection is served.
         return;
       case 'stt-start': {
-        if (turns.has(m.id)) throw new Error(`turn ${m.id} is already open`);
-        const held = deps.meter.reserve(CEILING_USD.stt, 'transmission');
+        if (open !== null) throw new Error(`turn ${open.id} is still open: one at a time`);
+        const held = reserve(CEILING_USD.stt, 'transmission');
         let turn: SttTurn;
         try {
           turn = deps.services.stt.startTurn({ hints: m.hints });
         } catch (err) {
-          deps.meter.settle(held, 0);
+          deps.budget.settle(held, 0);
           throw err;
         }
-        turns.set(m.id, { turn, held });
+        told = null;
+        open = { id: m.id, turn, held, bytes: 0, cut: false };
         turn.ready.catch((err: unknown) => {
-          if (turns.get(m.id)?.turn === turn) error(m.id, 'stt', err);
+          if (open?.turn !== turn) return; // Released or cancelled: stt-end reports it.
+          // The client won't send an stt-end for a turn it's been told has failed, so this ends it.
+          told = m.id;
+          drop(open);
+          error(m.id, 'stt', err);
+          record({ kind: 'request', service: 'stt', id: m.id, error: describeError(err, deps.keys) });
         });
         return;
       }
       case 'stt-end': {
-        const open = turns.get(m.id);
-        if (!open) throw new Error(`no open turn ${m.id}`);
-        turns.delete(m.id);
-        const r = await charged(open.held, () => open.turn.finish());
+        if (open?.id !== m.id) {
+          if (m.id === told) return;
+          throw new Error(`no open turn ${m.id}`);
+        }
+        const ending = open;
+        open = null;
+        const r = await charged(ending.held, soFar(ending), () => ending.turn.finish());
         const timings = { connectMs: r.connectMs, readyBeforeRelease: r.readyBeforeRelease, finalMs: r.finalMs, audioMs: r.audioMs, usd: r.usd };
         record({ kind: 'request', service: 'stt', id: m.id, timings });
         send({ type: 'transcript', id: m.id, text: r.transcript, timings });
         return;
       }
       case 'stt-cancel': {
-        const open = turns.get(m.id);
-        if (!open) return;
-        turns.delete(m.id);
+        if (open?.id !== m.id) return;
         drop(open);
         return;
       }
       case 'interpret': {
-        const held = deps.meter.reserve(CEILING_USD.interpret, 'interpret');
-        const r = await charged(held, () => deps.services.interpreter.interpret({ prompt: m.prompt, context: m.context, transcript: m.transcript, schema: m.schema }));
+        const request = { prompt: m.prompt, context: m.context, transcript: m.transcript, schema: m.schema };
+        const held = reserve(interpretCeilingUsd(request), 'interpret');
+        const r = await charged(held, held.ceilingUsd, () => deps.services.interpreter.interpret(request));
         const timings = { ms: r.ms, serverMs: r.serverMs, newConnection: r.newConnection, usd: r.usd };
         record({ kind: 'request', service: 'interpret', id: m.id, timings });
         send({ type: 'answer', id: m.id, text: r.text, timings });
@@ -125,9 +214,9 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
       }
       case 'speak': {
         const voice = voiceNamed(m.voice);
-        const held = deps.meter.reserve(voiceUsd(voice.provider, m.text.length), 'speak');
+        const held = reserve(voiceUsd(voice.provider, m.text.length), 'speak');
         send({ type: 'speak-start', id: m.id });
-        const r = await charged(held, () =>
+        const r = await charged(held, held.ceilingUsd, () =>
           deps.services.voices[voice.provider].speak({ voice, text: m.text }, (pcm) => {
             if (ws.readyState === ws.OPEN) ws.send(encodeAudio({ kind: 'voice', id: m.id, pcm }));
           }),
@@ -144,6 +233,7 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   };
 
   ws.on('message', (data, isBinary) => {
+    if (finished) return;
     const bytes = data instanceof Buffer ? data : Buffer.concat(data as Buffer[]);
     if (isBinary) {
       let frame: ReturnType<typeof decodeAudio>;
@@ -157,12 +247,21 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
         error(frame.id, 'protocol', new Error(`a client sends mic audio, not ${frame.kind} audio`));
         return;
       }
-      const open = turns.get(frame.id);
-      if (!open) {
+      if (open?.id !== frame.id) {
+        if (frame.id === told) return;
         error(frame.id, 'stt', new Error(`audio for turn ${frame.id}, which isn't open`));
         return;
       }
-      open.turn.push(frame.pcm);
+      const pcm = frame.pcm.subarray(0, MAX_TURN_AUDIO_BYTES - open.bytes);
+      if (pcm.length > 0) {
+        open.bytes += pcm.length;
+        open.turn.push(pcm);
+      }
+      if (pcm.length < frame.pcm.length && !open.cut) {
+        open.cut = true;
+        // No id: under the turn's, the client would take the whole turn as failed, not as cut.
+        error(null, 'stt', new Error('a transmission is cut at 30 s; the rest was not sent'));
+      }
       return;
     }
     let message: ClientMessage;
@@ -176,18 +275,18 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
     const id = 'id' in message ? message.id : null;
     handle(message).catch((err: unknown) => {
       error(id, where, err);
-      // A paid request's last step failed: one row for it. (A refused stt-start fails again at its stt-end.)
-      if (message.type === 'stt-end' || message.type === 'interpret' || message.type === 'speak') {
-        record({ kind: 'request', service: message.type === 'stt-end' ? 'stt' : message.type, id: message.id, error: describeError(err, deps.keys) });
+      // A paid request refused or failed: one row for it.
+      if (message.type === 'stt-start' || message.type === 'stt-end' || message.type === 'interpret' || message.type === 'speak') {
+        record({ kind: 'request', service: message.type === 'interpret' || message.type === 'speak' ? message.type : 'stt', id: message.id, error: describeError(err, deps.keys) });
       }
+      if (finished) ws.close(CLOSE.budgetSpent, 'budget spent');
     });
   });
 
   ws.on('close', () => {
-    for (const open of turns.values()) drop(open);
-    turns.clear();
+    if (open !== null) drop(open);
   });
 
-  record({ kind: 'session', maxSpendUsd: deps.meter.capUsd });
+  record({ kind: 'session', maxSpendUsd: deps.budget.capUsd });
   send({ type: 'hello', voices: VOICES.map((v) => v.name), protocol: PROTOCOL_VERSION });
 }

@@ -5,6 +5,7 @@
 // hosted server's daily budget is budget.ts's.
 
 import { checkUsd, SpendCapError, type Budget, type Reservation } from './budget.ts';
+import type { InterpretRequest } from './services.ts';
 import type { VoiceProvider } from '../voice/voices.ts';
 
 /** Deepgram Nova-3: $0.0077/min list plus $0.0013/min for keyterms, billed on audio sent. */
@@ -18,7 +19,7 @@ const VOICE_USD_PER_CHAR: Readonly<Record<VoiceProvider, number>> = { cartesia: 
 export const CEILING_USD = {
   /** A 30 s transmission. */
   stt: novaUsd(30_000),
-  /** 6k uncached input tokens and the full 1024 output tokens. */
+  /** 6k uncached input tokens and the full 1024 output tokens: for the tools, which send only the game's own text. The server uses interpretCeilingUsd. */
   interpret: (6000 * OPENAI_PER_1M.input + 1024 * OPENAI_PER_1M.output) / 1e6,
 };
 
@@ -35,6 +36,21 @@ export function novaUsd(audioMs: number): number {
 
 export function openaiUsd(t: Tokens): number {
   return (t.uncached * OPENAI_PER_1M.input + t.cacheRead * OPENAI_PER_1M.cacheRead + t.cacheWrite * OPENAI_PER_1M.cacheWrite + t.output * OPENAI_PER_1M.output) / 1e6;
+}
+
+/** Tokens the request adds around its text: roles, separators, the schema's name. Generous. */
+const REQUEST_OVERHEAD_TOKENS = 200;
+/** The longest answer openai.ts asks for. Here so that the limit sent and the ceiling below can't drift apart. */
+export const MAX_OUTPUT_TOKENS = 1024;
+
+/**
+ * The most an interpreter request can cost, whatever text a client sends: no token is shorter than
+ * a byte, so its bytes bound its input tokens, here all at the dearest input rate, with a full answer.
+ */
+export function interpretCeilingUsd(r: InterpretRequest): number {
+  const text = `${r.prompt}${r.context}${r.transcript}${r.schema === null ? '' : JSON.stringify(r.schema)}`;
+  const inputTokens = Buffer.byteLength(text, 'utf8') + REQUEST_OVERHEAD_TOKENS;
+  return (inputTokens * Math.max(OPENAI_PER_1M.input, OPENAI_PER_1M.cacheWrite) + MAX_OUTPUT_TOKENS * OPENAI_PER_1M.output) / 1e6;
 }
 
 export function voiceUsd(provider: VoiceProvider, chars: number): number {

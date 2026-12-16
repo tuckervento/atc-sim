@@ -51,7 +51,7 @@ const warmer = new Warmer();
 warmer.start();
 
 const logDir = resolve(values['log-dir']);
-const server = await startServer({ services: cloud.services, meter, keys: cloud.keys, port, openLog: fileSessionLogs(logDir) });
+const server = await startServer({ services: cloud.services, budget: meter, keys: cloud.keys, port, openLog: fileSessionLogs(logDir) });
 console.log(`voice-server: listening on ws://${server.address}:${server.port}/ws (127.0.0.1 only). Spent so far $${meter.spent.toFixed(4)} of --max-spend $${meter.capUsd}. Session logs in ${logDir}. Ctrl+C stops it.`);
 
 let stopping = false;

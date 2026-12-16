@@ -7,14 +7,13 @@
 import { describeError, redact, USER_AGENT } from './env.ts';
 import { connectionCount } from './net.ts';
 import type { InterpretRequest, InterpretResult, Interpreter } from './services.ts';
-import { openaiUsd } from './spend.ts';
+import { MAX_OUTPUT_TOKENS, openaiUsd } from './spend.ts';
 import { onHost } from './warm.ts';
 
 export const MODEL = 'gpt-6-luna';
 export const HOST = 'api.openai.com';
 const URL = `https://${HOST}/v1/responses`;
 const TIMEOUT_MS = 15_000;
-const MAX_OUTPUT_TOKENS = 1024;
 
 export interface OpenAiOptions {
   key: string;
