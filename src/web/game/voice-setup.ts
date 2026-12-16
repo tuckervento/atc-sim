@@ -1,8 +1,9 @@
-// Voice in the dev build (Phase 2 PLAN, 2.5 and 2.6). main.ts imports this file only under
-// `import.meta.env.DEV`, Vite's build-time switch, so the production build (GitHub Pages) leaves
-// it out, with everything it imports: the built page never reaches for the voice server.
+// Voice (Phase 2 PLAN, 2.5 and 2.6; hosted-voice PLAN, Task 7). main.ts imports this file in the dev
+// build, and in a production build only when `VITE_VOICE_SERVER_URL` is set and the player gave
+// the voice password (game/voice-password.ts): a build without the URL never reaches for a server.
 //
-// In the dev build it connects to the voice server (`npm run voice-server`). With no server,
+// It connects to the voice server: in dev the local one (`npm run voice-server`, no password), in
+// production the hosted one, sending the password first. With no server, or one that refuses,
 // voice is off and the game is as it always was. With one:
 // - the radio (src/voice/radio.ts) plays through Web Audio (radio-audio.ts), fed by the server's
 //   voices (voice-client.ts), and the speaker (voice.ts) puts the session's lines on it (2.5)
@@ -19,18 +20,19 @@
 import type { Airport } from '../../airport/types.ts';
 import type { RadioLine } from '../../voice/lines.ts';
 import type { BrowserRow } from '../../voice/session-log.ts';
-import { MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
+import { CLOSE, closeReason, MIC_SAMPLE_RATE, VOICE_SAMPLE_RATE } from '../../voice/protocol.ts';
 import { Radio, type Clock } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
-import type { InterpMode, RadioFxMode } from './params.ts';
+import { searchWithoutSeed, type InterpMode, type RadioFxMode } from './params.ts';
 import { webAudioSink, type PcmSource } from './radio-audio.ts';
 import { createRadioFx, RADIO_FX_DEFAULT } from './radio-fx.ts';
 import { withRadioFx } from './radio-fx-sink.ts';
 import type { Session, SessionRadio } from './session.ts';
 import { Transmitter } from './transmit.ts';
 import { createSpeaker, type TraceEntry } from './voice.ts';
-import { connectVoice, type VoiceClient } from './voice-client.ts';
+import { connectVoice, ProtocolMismatchError, VoiceCloseError, type VoiceClient } from './voice-client.ts';
+import { clearPassword } from './voice-password.ts';
 
 /** The voice server's address: src/server/server.ts's HOST and DEFAULT_PORT (src/web/ never imports src/server/). */
 export const VOICE_SERVER_URL = 'ws://127.0.0.1:8742/ws';
@@ -74,24 +76,41 @@ export interface GameVoice {
   logRow(row: BrowserRow): void;
 }
 
+/** Where to connect: `password` null is the local dev server, which has none; a string is a hosted server's. */
+export interface VoiceServer {
+  url: string;
+  password: string | null;
+}
+
 export type VoiceStart = { on: true; voice: GameVoice } | { on: false; reason: string };
 
 /** `radioFx` (radio-fx PLAN, R.4): `on` plays the radio's lines through the radio chain (radio-fx.ts); `off` builds none of it. */
 /** `pauseCapMs`: pauses inside a line shortened to this (3D.2, `?pausecap=`); null: as the voices make them. */
-export async function startVoice(airport: Airport, seed: number, interp: InterpMode, radioFx: RadioFxMode, pauseCapMs: number | null): Promise<VoiceStart> {
+export async function startVoice(airport: Airport, seed: number, interp: InterpMode, radioFx: RadioFxMode, pauseCapMs: number | null, server: VoiceServer): Promise<VoiceStart> {
   let client: VoiceClient;
-  const socket = new WebSocket(VOICE_SERVER_URL);
+  const socket = new WebSocket(server.url);
   let timer: number | undefined;
   try {
     client = await Promise.race([
-      connectVoice(socket),
+      connectVoice(socket, server.password === null ? {} : { password: server.password }),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(() => reject(new Error(`no hello in ${CONNECT_TIMEOUT_MS} ms`)), CONNECT_TIMEOUT_MS);
       }),
     ]);
   } catch (e) {
     socket.close();
-    return { on: false, reason: `no voice server at ${VOICE_SERVER_URL} (${e instanceof Error ? e.message : String(e)}). Start one with npm run voice-server, then reload.` };
+    const why = e instanceof Error ? e.message : String(e);
+    if (server.password === null) return { on: false, reason: `no voice server at ${server.url} (${why}). Start one with npm run voice-server, then reload.` };
+    if (e instanceof VoiceCloseError && e.code === CLOSE.badPassword) {
+      // A URL with a seed skips the setup screen, so without both of these a reload would never ask again.
+      clearPassword();
+      window.history.replaceState(null, '', `${window.location.pathname}${searchWithoutSeed(window.location.search)}`);
+      return { on: false, reason: `${why}. Reload to try again.` };
+    }
+    // A code the server chose has its own words (closeReason), and a version mismatch says to reload;
+    // anything else is for a friend, not for the console.
+    if (e instanceof ProtocolMismatchError || (e instanceof VoiceCloseError && closeReason(e.code) !== null)) return { on: false, reason: why };
+    return { on: false, reason: "the voice server couldn't be reached, so you're playing typed." };
   } finally {
     window.clearTimeout(timer);
   }

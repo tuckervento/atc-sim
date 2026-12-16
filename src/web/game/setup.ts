@@ -46,11 +46,19 @@ function perHour(n: number): string {
 
 const ERROR_NOTES: Record<ErrorRate, string> = { off: 'none', low: 'now and then', medium: 'more often', high: 'often' };
 
+export interface SetupResult {
+  setup: Setup;
+  /** What was typed in the voice field, untrimmed; '' when the field isn't offered or is empty. */
+  voicePassword: string;
+}
+
 /**
  * Shows the setup card in `container` (replacing what's there), starting from `initial`, and
- * resolves with the player's choice when they press Start.
+ * resolves with the player's choice when they press Start. `voiceField`, when not null, adds the
+ * voice password field (the production build with a voice server, hosted-voice PLAN Task 7),
+ * starting from `initial`.
  */
-export function showSetup(container: HTMLElement, airport: Airport, initial: Setup): Promise<Setup> {
+export function showSetup(container: HTMLElement, airport: Airport, initial: Setup, voiceField: { initial: string } | null): Promise<SetupResult> {
   const choices = setupChoices(airport);
   let chosen: Setup = { ...initial };
 
@@ -117,7 +125,17 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
     }),
   );
 
-  card.append(configSection, levelSection, errorSection, hardSection, assistSection, seedSection, start);
+  const voiceSection = section('Voice');
+  const voicePassword = el('input', 'voice-password');
+  voicePassword.type = 'password';
+  voicePassword.autocomplete = 'off';
+  voicePassword.name = 'voice-password';
+  voicePassword.value = voiceField?.initial ?? '';
+  const voiceLabel = el('label', '');
+  voiceLabel.append(document.createTextNode('Voice password '), voicePassword);
+  voiceSection.append(voiceLabel, el('p', 'dim', 'Leave empty to play typed. Voice transcripts are kept to tune recognition.'));
+
+  card.append(configSection, levelSection, errorSection, hardSection, assistSection, seedSection, ...(voiceField === null ? [] : [voiceSection]), start);
   page.append(card);
   container.replaceChildren(page);
   start.focus();
@@ -131,7 +149,7 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
         seed.reportValidity();
         return;
       }
-      resolve({ ...chosen, seed: n });
+      resolve({ setup: { ...chosen, seed: n }, voicePassword: voiceField === null ? '' : voicePassword.value });
     });
     seed.addEventListener('input', () => seed.setCustomValidity(''));
   });

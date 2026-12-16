@@ -4,10 +4,13 @@
 // counts, the side panel the flight strips, the cards, the log and the dev console, and the radio
 // log (3A.7) the frequency's transcript, under the map when L shows it.
 //
-// Voice (Phase 2 PLAN, 2.5) is in the dev build only: `import.meta.env.DEV` is false in
-// `npm run build`, so the built page never loads game/voice-setup.ts or reaches for the voice
-// server. In dev, with no server running, the game plays as it does without voice. Without voice the
-// radio is silent (game/silent-radio.ts, 3A.7, Q): pilots still speak, as text in the radio log.
+// Voice (Phase 2 PLAN, 2.5) in dev: the local server, with the dev switches (?interp, ?radiofx,
+// ?pausecap), and with no server running the game plays as it does without voice. In the production
+// build (hosted-voice PLAN, Task 7) voice is offered only when `VITE_VOICE_SERVER_URL` was set at
+// build time: the setup screen then asks for the voice password, and a player who gives one gets
+// voice from the hosted server with the defaults. Without that URL, or without a password, the
+// built page never loads game/voice-setup.ts or reaches for a server. Without voice the radio is
+// silent (game/silent-radio.ts, 3A.7, Q): pilots still speak, as text in the radio log.
 
 import { configurationIdOf, withConfiguration } from '../airport/graph.ts';
 import { AirportLoadError } from '../airport/load.ts';
@@ -18,6 +21,7 @@ import { formatSimTime, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
+import { loadPassword, savePassword } from './game/voice-password.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
 import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, undo, type Draft } from './game/route-draw.ts';
 import { mapClick } from './game/map-click.ts';
@@ -69,10 +73,21 @@ async function start(): Promise<void> {
     return;
   }
   let setup: Setup = params.setup;
+  // The hosted voice server's address: production only, and only when the build was given one.
+  const hostedUrl = import.meta.env.DEV ? '' : (import.meta.env.VITE_VOICE_SERVER_URL ?? '');
+  /** The voice password: typed on the setup screen, or stored by an earlier visit when a reload skips it. '' plays typed. */
+  let voicePassword = '';
   if (!params.skip) {
-    setup = await showSetup(root, airport, setup);
+    const chosen = await showSetup(root, airport, setup, hostedUrl === '' ? null : { initial: loadPassword() ?? '' });
+    setup = chosen.setup;
+    if (hostedUrl !== '') {
+      voicePassword = chosen.voicePassword.trim();
+      savePassword(voicePassword);
+    }
     // The URL's other parameters (dev switches) stay, so a reload replays the same session.
     window.history.replaceState(null, '', setupSearch(airport.id, setup, window.location.search));
+  } else if (hostedUrl !== '') {
+    voicePassword = loadPassword() ?? '';
   }
   // Every reader of the airport's configuration (session, map, tower, voice) follows the choice.
   if (setup.config !== undefined) airport = withConfiguration(airport, setup.config);
@@ -104,7 +119,14 @@ async function start(): Promise<void> {
       showError(pauseCap.message, []);
       return;
     }
-    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, interp.interp, radioFx.radioFx, pauseCap.pauseCapMs);
+    const voiceSetup = await import('./game/voice-setup.ts');
+    voice = await voiceSetup.startVoice(airport, setup.seed, interp.interp, radioFx.radioFx, pauseCap.pauseCapMs, { url: voiceSetup.VOICE_SERVER_URL, password: null });
+  } else if (hostedUrl !== '' && voicePassword !== '') {
+    // The hosted build has no switches: the terse interpreter and the radio sound, with the pause cap's
+    // default, which is whatever ?pausecap= defaults to in dev (params.ts), so production follows Q's choice.
+    const pauseCap = parsePauseCapParam('');
+    if (!pauseCap.ok) throw new Error(pauseCap.message);
+    voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, 'terse', 'on', pauseCap.pauseCapMs, { url: hostedUrl, password: voicePassword });
   }
   try {
     play(airport, setup, voice, misses);

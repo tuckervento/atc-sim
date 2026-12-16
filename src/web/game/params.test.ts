@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, setupSearch } from './params.ts';
+import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -125,5 +125,18 @@ describe('setupSearch', () => {
     const q = setupSearch('TEST', setup, '?airport=TEST&radiofx=off&seed=3&interp=json');
     expect(q).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&radiofx=off&interp=json');
     expect(parseRadioFxParam(q)).toEqual({ ok: true, radioFx: 'off' });
+  });
+});
+
+describe('searchWithoutSeed', () => {
+  it("drops the seed and keeps every other parameter, so the URL shows the setup screen again (a wrong voice password)", () => {
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
+    const q = searchWithoutSeed(setupSearch('TEST', setup, '?radiofx=off'));
+    expect(q).toBe('?airport=TEST&level=light&config=east&errors=high&groundstops=off&handoffs=said&radiofx=off');
+    expect(parseSetupParams(q, loadAirport(testAirport))).toMatchObject({ ok: true, skip: false, setup: { seed: 1, level: 'light', config: 'east' } });
+  });
+
+  it('gives an empty string when the seed was the only parameter', () => {
+    expect(searchWithoutSeed('?seed=3')).toBe('');
   });
 });

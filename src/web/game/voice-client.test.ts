@@ -4,11 +4,12 @@ import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ServerMessage }
 import type { Clip } from '../../voice/radio.ts';
 import type { LineRow } from '../../voice/session-log.ts';
 import { VOICES, voiceNamed } from '../../voice/voices.ts';
-import { connectVoice, type SocketLike } from './voice-client.ts';
+import { connectVoice, VoiceCloseError, type SocketLike } from './voice-client.ts';
 
 class FakeSocket implements SocketLike {
   binaryType = 'blob';
   onmessage: SocketLike['onmessage'] = null;
+  onopen: SocketLike['onopen'] = null;
   onclose: SocketLike['onclose'] = null;
   onerror: SocketLike['onerror'] = null;
   readonly sent: unknown[] = [];
@@ -22,6 +23,9 @@ class FakeSocket implements SocketLike {
   }
   close(): void {
     this.closed = true;
+  }
+  open(): void {
+    this.onopen?.({} as Event);
   }
   server(m: ServerMessage): void {
     this.onmessage?.({ data: JSON.stringify(m) } as MessageEvent);
@@ -110,6 +114,43 @@ describe('the voice client', () => {
     const connecting = connectVoice(socket);
     socket.onclose?.({ code: CLOSE.badPassword } as CloseEvent);
     await expect(connecting).rejects.toThrow('wrong voice password');
+  });
+
+  it("rejects with a VoiceCloseError carrying the close code, so a caller needn't match text", async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.onclose?.({ code: CLOSE.badPassword } as CloseEvent);
+    const e = await connecting.then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(e).toBeInstanceOf(VoiceCloseError);
+    expect((e as VoiceCloseError).code).toBe(CLOSE.badPassword);
+    // A drop with no server code (1006) still carries its code; the message is the old one.
+    const dropped = new FakeSocket();
+    const droppedConnecting = connectVoice(dropped);
+    dropped.onclose?.({ code: 1006 } as CloseEvent);
+    await expect(droppedConnecting).rejects.toMatchObject({ code: 1006, message: 'the voice server closed the connection' });
+  });
+
+  it('sends auth first when given a password, and nothing on open when not', async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket, { password: 'correct horse' });
+    expect(socket.sent).toEqual([]);
+    socket.open();
+    expect(socket.sent).toEqual([{ type: 'auth', password: 'correct horse' }]);
+    socket.hello();
+    const client = await connecting;
+    client.speak(clip(1, 'One.'), () => {}, () => {});
+    expect(socket.sent[0]).toEqual({ type: 'auth', password: 'correct horse' });
+    expect(socket.sent).toHaveLength(2);
+
+    const bare = new FakeSocket();
+    const bareConnecting = connectVoice(bare);
+    bare.open();
+    expect(bare.sent).toEqual([]);
+    bare.hello();
+    await bareConnecting;
   });
 
   it('rejects a hello with another protocol version', async () => {

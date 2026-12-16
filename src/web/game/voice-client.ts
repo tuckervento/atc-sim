@@ -21,12 +21,26 @@ import type { PcmSource } from './radio-audio.ts';
 /** The parts of a browser WebSocket the client uses. */
 export interface SocketLike {
   binaryType: string;
+  onopen: ((ev: Event) => unknown) | null;
   onmessage: ((ev: MessageEvent) => unknown) | null;
   onclose: ((ev: CloseEvent) => unknown) | null;
   onerror: ((ev: Event) => unknown) | null;
   send(data: string | Uint8Array<ArrayBuffer>): void;
   close(): void;
 }
+
+/** The socket closed before hello, with this close code: voice-setup.ts tells a wrong password (CLOSE.badPassword) by `code`, not by the message. */
+export class VoiceCloseError extends Error {
+  readonly code: number;
+  constructor(message: string, code: number) {
+    super(message);
+    this.name = 'VoiceCloseError';
+    this.code = code;
+  }
+}
+
+/** The server's hello had another PROTOCOL_VERSION: a page or a server a deploy behind. Reloading the page can fix it. */
+export class ProtocolMismatchError extends Error {}
 
 export interface Transcript {
   text: string;
@@ -79,11 +93,17 @@ interface Handler {
 
 /**
  * Resolves once the server says hello with this page's protocol version and every voice in
- * src/voice/voices.ts; rejects if the socket closes or fails first (with closeReason's text for a
- * code the server chose), if the versions differ, or if the server lacks a voice the radio may ask for.
+ * src/voice/voices.ts; rejects if the socket closes or fails first (a VoiceCloseError, with
+ * closeReason's text for a code the server chose), if the versions differ, or if the server lacks a
+ * voice the radio may ask for. With a `password` the socket's first message is `auth`, sent on open;
+ * without one nothing is sent on open.
  */
-export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
+export function connectVoice(socket: SocketLike, options: { password?: string } = {}): Promise<VoiceClient> {
   socket.binaryType = 'arraybuffer';
+  const { password } = options;
+  socket.onopen = () => {
+    if (password !== undefined) socket.send(JSON.stringify({ type: 'auth', password }));
+  };
   const open = new Map<number, Handler>();
   const problems: Array<(message: string) => void> = [];
   const problem = (message: string) => {
@@ -192,9 +212,9 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
 
   return new Promise((resolve, reject) => {
     let ready = false;
-    const fail = (reason: string) => {
+    const fail = (reason: string, code?: number) => {
       if (!ready) {
-        reject(new Error(reason));
+        reject(code === undefined ? new Error(reason) : new VoiceCloseError(reason, code));
         return;
       }
       if (lost !== null) return;
@@ -204,7 +224,7 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
       for (const h of handlers) h.fail(reason);
       problem(reason);
     };
-    socket.onclose = (ev) => fail(closeReason(ev.code) ?? 'the voice server closed the connection');
+    socket.onclose = (ev) => fail(closeReason(ev.code) ?? 'the voice server closed the connection', ev.code);
     socket.onerror = () => fail('the voice server connection failed');
     socket.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) {
@@ -220,7 +240,7 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
         // Before the voices: another version may name them differently. A server from before versions sends none.
         if (m.protocol !== PROTOCOL_VERSION) {
           socket.close();
-          reject(new Error(`the voice server speaks protocol ${m.protocol ?? 'unversioned'} and this page speaks ${PROTOCOL_VERSION}. Reload the page.`));
+          reject(new ProtocolMismatchError(`the voice server speaks protocol ${m.protocol ?? 'unversioned'} and this page speaks ${PROTOCOL_VERSION}. Reload the page.`));
           return;
         }
         const missing = VOICES.filter((v) => !m.voices.includes(v.name)).map((v) => v.name);

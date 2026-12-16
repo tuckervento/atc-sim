@@ -138,3 +138,14 @@ export function setupSearch(airportId: string, setup: Setup, previous = ''): str
   for (const [key, value] of new URLSearchParams(previous)) if (!q.has(key)) q.append(key, value);
   return `?${q.toString()}`;
 }
+
+/**
+ * `search` without its seed, the rest kept in order: a URL with a seed skips the setup screen, so
+ * after a wrong voice password this is what lets a reload ask again. '' when nothing is left.
+ */
+export function searchWithoutSeed(search: string): string {
+  const q = new URLSearchParams(search);
+  q.delete('seed');
+  const rest = q.toString();
+  return rest === '' ? '' : `?${rest}`;
+}
