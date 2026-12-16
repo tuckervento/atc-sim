@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-15 (Tasks 6 and 7)_
+_Last updated: 2026-12-15 (Task 9)_
 
 ## Snapshot
 
-9 of 10 tasks done (Tasks 0–9): all but 9, going live, which starts with Q's one-time steps.
-All on branch `hosted-voice`, not pushed and not merged to `main`.
+All 10 tasks done (Tasks 0–9). Voice is live at https://tuckervento.github.io/atc-sim/, through the Fly app
+`atc-ground-voice`. `main` has everything but this file's last update.
 
 ## Completed
 
@@ -67,6 +67,23 @@ All on branch `hosted-voice`, not pushed and not merged to `main`.
     They were spoken by a synthesized voice (`atcTransmitSpeech`), not a person at a microphone.
   - Stopping that server mid-session: said once, typed commands applied, pilots answered in the radio log.
   - Paid: $0.0265 in all. **Nobody has listened to it yet:** how it sounds is Q's to judge.
+
+- [x] Task 9 — Go live — done 2026-12-15 — verified:
+  - **Published** by run 49711383661: build, voice-server and deploy all passed. `npm test` 1377 of 1377.
+  - **Fly:** one machine and a 1 GB disk in `iad`. From outside: another site 403, no password 4408, wrong 4401,
+    after five 4429. A restart kept the day's spend and cleared the lockout.
+  - **The live page, in Chrome:** a wrong password says so, typed play goes on, and a reload asks again.
+  - **Q's session, with the real password and a microphone:** 61 minutes, 42 transmissions, 381 pilot lines,
+    535 requests with 0 failed. 40 were understood; the other 2 were empty recordings. Q: "looks great".
+
+    | | Hosted | Local, Q's 2026-12-15 session | Target |
+    |---|---|---|---|
+    | Pipeline, median | 1.07 s | 1.02 s | 2.0 s |
+    | Pipeline, p95 | 1.52 s | 1.92 s | 3.0 s |
+    | Cost | $1.76/hr | | $5/hr soft cap |
+
+  - **Not tested:** a pause of minutes (the longest quiet stretch was 39 s; the 20 s pings should hold the
+    connection), any browser but Chrome, and two or more players at once.
 
 ## In Progress
 
@@ -137,10 +154,15 @@ All on branch `hosted-voice`, not pushed and not merged to `main`.
   - The image also copies `data/airlines.json`, which `callsigns.ts` imports. PLAN missed it.
   - `--ha=false` on the deploy. Fly adds spare machines by default, and each would have its own budget.
   - `fly.toml` names the machine size (design), and uses `[mounts]`, as Fly's docs do for one mount.
-- **Open for Q before Task 9:** the pause cap's default (Phase 3, 3D.2) is still off; production follows it.
+- **2026-12-15, Task 9:**
+  - **The server was deployed by hand before `main` was pushed,** not first by CI as PLAN has it, so a bad image
+    couldn't reach the website.
+  - **The pause cap defaults to 150 ms** (Q's pick), in dev too. `?pausecap=off` leaves the voices as they come.
+  - **The hosted page waits 10 s to connect, not 3.** Fly holds a refused connection open for 5 s, so Chrome gives
+    the code only after about 2 s (2.9 s on the live page). Past the limit, a wrong password read as an
+    unreachable server and was kept, so a reload never asked again. Seen failing, then fixed, in Chrome.
+  - The password and keys were set by Q with `fly secrets import`, not `secrets set`, to stay out of shell history.
 
 ## Next Up
 
-- Task 9 — Go live. It starts with Q's one-time steps (PLAN, Task 9; README, "Hosted voice"), and the branch
-  has to reach `main`, since CI deploys from there. Untested until then: the Docker image's build, `fly.toml`
-  against flyctl, and Fly's proxy.
+Nothing: the plan is complete. `cloudflare-later/` is parked, not scheduled.
