@@ -44,15 +44,19 @@ export function parseMissesParam(search: string): MissesParamResult {
 
 export type PauseCapParamResult = { ok: true; pauseCapMs: number | null } | { ok: false; message: string };
 
+/** Q's pick (hosted-voice, Task 9), for dev and the hosted build alike. */
+const DEFAULT_PAUSE_CAP_MS = 150;
+
 /**
  * `?pausecap=<ms>` (dev only, 3D.2): pauses inside a line shortened to this (src/voice/pause-cap.ts).
- * Absent or empty: none, the voices as they come, until Q has played both.
+ * Absent or empty: the default. `off`: null, the voices as they come.
  */
 export function parsePauseCapParam(search: string): PauseCapParamResult {
   const raw = new URLSearchParams(search).get('pausecap') ?? '';
-  if (raw === '') return { ok: true, pauseCapMs: null };
+  if (raw === '') return { ok: true, pauseCapMs: DEFAULT_PAUSE_CAP_MS };
+  if (raw === 'off') return { ok: true, pauseCapMs: null };
   const ms = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
-  if (!(ms >= 1 && ms <= 1000)) return { ok: false, message: `Bad pausecap "${raw}": use a whole number of ms from 1 to 1000, e.g. ?pausecap=150.` };
+  if (!(ms >= 1 && ms <= 1000)) return { ok: false, message: `Bad pausecap "${raw}": use a whole number of ms from 1 to 1000, or off, e.g. ?pausecap=150.` };
   return { ok: true, pauseCapMs: ms };
 }
 

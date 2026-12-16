@@ -113,7 +113,7 @@ async function start(): Promise<void> {
       showError(radioFx.message, []);
       return;
     }
-    // Dev only (3D.2): pauses inside a line shortened to ?pausecap=<ms>; none unless set, until Q has played both.
+    // Dev only (3D.2): pauses inside a line shortened to ?pausecap=<ms>, 150 unless set; ?pausecap=off leaves them.
     const pauseCap = parsePauseCapParam(window.location.search);
     if (!pauseCap.ok) {
       showError(pauseCap.message, []);
