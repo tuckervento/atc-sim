@@ -38,6 +38,12 @@ import { clearPassword } from './voice-password.ts';
 export const VOICE_SERVER_URL = 'ws://127.0.0.1:8742/ws';
 /** How long to wait for the server's hello before playing without voice. */
 const CONNECT_TIMEOUT_MS = 3000;
+/**
+ * The hosted server's. It refuses at once, but Fly's proxy then holds the connection open for 5 s, and a
+ * browser gives the code only when it counts the connection over: 2 s in Chrome. Too short, and a wrong
+ * password reads as an unreachable server and is kept.
+ */
+const HOSTED_CONNECT_TIMEOUT_MS = 10_000;
 /** Mic frames: 20 ms at 16 kHz (capture-worklet.js). */
 const FRAME_SAMPLES = 320;
 
@@ -98,11 +104,12 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
   let client: VoiceClient;
   const socket = new WebSocket(server.url);
   let timer: number | undefined;
+  const timeoutMs = server.password === null ? CONNECT_TIMEOUT_MS : HOSTED_CONNECT_TIMEOUT_MS;
   try {
     client = await Promise.race([
       connectVoice(socket, server.password === null ? {} : { password: server.password }),
       new Promise<never>((_, reject) => {
-        timer = window.setTimeout(() => reject(new Error(`no hello in ${CONNECT_TIMEOUT_MS} ms`)), CONNECT_TIMEOUT_MS);
+        timer = window.setTimeout(() => reject(new Error(`no hello in ${timeoutMs} ms`)), timeoutMs);
       }),
     ]);
   } catch (e) {
