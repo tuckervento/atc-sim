@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { indexAirport, otherEnd } from '../airport/graph.ts';
+import { indexAirport, otherEnd, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
@@ -191,12 +191,11 @@ describe("stopped short of a line's front, it's a taxi to the runway (3B.9, play
     expect(events.filter((e) => e.type === 'tower-accepted' || e.type === 'took-off').map((e) => e.type)).toEqual(['tower-accepted', 'took-off']);
   });
 
-  it('not from the far side: from the Zulu pad, a limit of 31L stops at the hold line before the runway, still a limit', () => {
+  it("from the Zulu pad too, since that hold line is a line's front (3A.24): a limit of 31L there is a taxi to 31L", () => {
     const sim = createSim(KJFK, { seed: 1 });
     addAircraft(sim, { callsign: 'D1', type: 'A320', at: { kind: 'node', node: 'x14-zT', arrivedVia: [...KJFK.edges.values()].find((e) => (e.from === 'x14-zT' || e.to === 'x14-zT') && e.id.includes('zT1'))?.id ?? null } });
     transmit(sim, 'D1 taxi via Z hs 31L');
-    expect(aircraft(sim, 'D1').clearance?.path.destination).toMatchObject({ kind: 'limit', stop: { holdShort: 'h8025529447' } });
-    expect(aircraft(sim, 'D1').clearance?.taxi.to).toEqual({ kind: 'limit', target: { kind: 'runway', name: '31L' } });
+    expect(aircraft(sim, 'D1').clearance?.path.destination).toMatchObject({ kind: 'runway', runwayEnd: '31L', departureLine: 'line31L-Z', holdShort: 'h8025529447' });
   });
 });
 
@@ -296,14 +295,39 @@ describe('back from the Zulu pad (3B.10)', () => {
   /** At Zulu's spot, nose toward Z. */
   const AT_ZULU = () => ({ kind: 'node', node: 'x14-zT', arrivedVia: [...KJFK.edges.values()].find((e) => (e.from === 'x14-zT' || e.to === 'x14-zT') && e.id.includes('zT1'))?.id ?? null }) as const;
 
-  it("not to 31L: it would reach the front of 31L's line facing away from the runway, and turn on the spot (playtest B); to 31R, yes", () => {
+  it("to 31L from the pad's own side of it (3A.24), and to 31R", () => {
+    for (const text of ['D1 taxi 31L via Z', 'D1 taxi 31R via Z Y R:YA']) {
+      const sim = createSim(KJFK, { seed: 1 });
+      addAircraft(sim, { callsign: 'D1', type: 'A320', at: AT_ZULU() });
+      transmit(sim, text);
+      expect(aircraft(sim, 'D1').clearance?.path.destination).toMatchObject(text.includes('31L') ? { kind: 'runway', departureLine: 'line31L-Z' } : { kind: 'runway', runwayEnd: '31R' });
+    }
+  });
+
+  it("not across 31L to the J side's line: it would reach that line's front facing away from the runway, and turn on the spot (playtest B)", () => {
+    // On Z just across 31L, northbound: since 3A.24, nothing from the pad comes this way to 31L.
     const sim = createSim(KJFK, { seed: 1 });
-    addAircraft(sim, { callsign: 'D1', type: 'A320', at: AT_ZULU() });
+    addAircraft(sim, { callsign: 'D1', type: 'A320', at: { kind: 'node', node: 'n5763789081', arrivedVia: 'w5938318-n5763789081-n8025529448' } });
     drainEvents(sim);
     const parsed = parseTerse('D1 taxi 31L via Z');
     if (!parsed.ok) throw new Error(parsed.error.message);
     applyCommand(sim, parsed.command);
     expect(drainEvents(sim)).toMatchObject([{ type: 'unable', reason: "taxiway Z doesn't lead to runway 31L's departure line in the direction of travel" }]);
-    transmit(sim, 'D1 taxi 31R via Z Y R:YA');
+  });
+});
+
+describe('31L from the Zulu pad (3A.24; Q, the 4s: "i can route an aircraft onto it, but it can\'t loop back to takeoff")', () => {
+  it('in the 4s, a plane on the pad taxis to 31L via Z, tower takes it, and it lines up from the pad\'s side and takes off', () => {
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s')), { seed: 1 });
+    addAircraft(sim, { callsign: 'D1', type: 'A320', at: { kind: 'node', node: 'x14-zT', arrivedVia: 'x14-z-x14-zT1-x14-zT' } });
+    transmit(sim, 'D1 taxi 31L via Z, monitor tower');
+    expect(aircraft(sim, 'D1').clearance?.path.destination).toMatchObject({ kind: 'runway', runwayEnd: '31L', departureLine: 'line31L-Z' });
+    const events = until(sim, (e) => e.type === 'took-off' && e.callsign === 'D1', 6000);
+    expect(events.filter((e) => e.callsign === 'D1' && (e.type === 'tower-accepted' || e.type === 'took-off')).map((e) => e.type)).toEqual(['tower-accepted', 'took-off']);
+    // Onto the runway from the pad's hold, not across it to the J side's.
+    const nodes = aircraft(sim, 'D1').track.nodes;
+    const i = nodes.indexOf('n8025529447');
+    expect(nodes.slice(i, i + 2)).toEqual(['n8025529447', 'n8025529448']);
+    expect(nodes).not.toContain('n8025529445');
   });
 });

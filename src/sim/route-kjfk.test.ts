@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import kjfkAirport from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
-import { edgeLength, edgesAt, indexAirport, junctionName, otherEnd } from '../airport/graph.ts';
+import { edgeLength, edgesAt, indexAirport, junctionName, otherEnd, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import type { Taxi } from './commands.ts';
 import { LOOK_AHEAD_M, resolveRoute, turnPicks, type RoutePath, type RouteResult } from './route.ts';
@@ -534,5 +534,23 @@ describe('staging 31L on JA and JB (3B.10; Q, playtest B: "i feel like i should 
 
   it('JA and JB are 31L departure lines, each to its own hold line; via J Z is still Z; plain via J stops at JB, the first J reaches', () => {
     expect([lineOf('taxi 31L via J JA'), lineOf('taxi 31L via J JB'), lineOf('taxi 31L via J Z'), lineOf('taxi 31L via J')]).toEqual(['line31L-JA', 'line31L-JB', 'line31L', 'line31L-JB']);
+  });
+});
+
+describe('31L from the Zulu pad (3A.24; Q, the 4s: "i can route an aircraft onto it, but it can\'t loop back to takeoff")', () => {
+  /** On the pad's spot, come in along its lane. */
+  const ON_PAD = { node: 'x14-zT', arrivedVia: 'x14-z-x14-zT1-x14-zT', terminal: null };
+  /** On Z southbound at J, short of 31L's J-side hold. */
+  const ON_Z = { node: 'n4068921630', arrivedVia: 'w162541291-n4068921630-n10709945044', terminal: null };
+  const base = loadAirport(kjfkAirport, kjfkOverrides);
+
+  it.each(['31s', '4s'])('in the %s, `taxi 31L via Z` from the pad is its own line on the pad\'s side; from J it is still the J side\'s', (config) => {
+    const index = indexAirport(withConfiguration(base, config));
+    const line = (start: typeof ON_PAD) => {
+      const r = resolveRoute(index, taxi('taxi 31L via Z'), start);
+      return r.type === 'path' && r.destination.kind === 'runway' ? [r.destination.departureLine, r.destination.holdShort] : [r.type, 'reason' in r ? r.reason : ''];
+    };
+    expect(line(ON_PAD)).toEqual(['line31L-Z', 'h8025529447']);
+    expect(line(ON_Z)).toEqual(['line31L', 'h8025529445']);
   });
 });
