@@ -434,6 +434,20 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Acceptance: the scene's 3 timings clear; the 4s soak 10 of 10 with no collision; the 31s soak 10
     of 10, takeoffs not down.
 
+- [ ] **3A.24 — 31L from the Zulu pad** (added 2026-12-15, Q, from the 4s playtest: "the zulu pad is
+  broken. i can route an aircraft onto it, but it can't loop back to takeoff")
+  - Why: 3B.10 refused the only way back to 31L (across 31L to the J line's front, a turn on the
+    spot). The pad's way out was 31R; the 4s don't depart 31R, and 4L is 11.3 km round (BACKLOG).
+  - Scope: a 31L departure line on Z's side, from the pad: hold short on Z, line up on 31L at its
+    end (Z meets 31L 16–53 m from its end node: full length). In tower's 31L sequence with J, JA and
+    JB, one plane. Wherever 31L departs (Q: "as long as 31L can be departure in this
+    configuration"): the 31s and the 4s. 3B.10's refusal of the turn on the spot stays.
+  - First: the turn from Z onto 31L, measured, against the router's limits.
+  - Depends on: 3B.10, 3A.14
+  - Acceptance: from the pad, `taxi 31L via Z` resolves to the new line in both configurations; a
+    session test takes a plane from the pad to takeoff on 31L in the 4s; the airport validates; the
+    31s soak 10 of 10 (takeoffs not down) and the 4s smoke 3 of 3. Q's verdict in play.
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting
@@ -637,6 +651,11 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Depends on: none
   - Acceptance: unit tests with a fake clock: a reply queued behind a 3 s line measures
     processing only; a 5 s pause is excluded; on a clear frequency the two measures are equal.
+  - Widened (Q, 2026-12-13): **the pauses inside a line** Q hears, "three (pause) one right". Find
+    where they come from (audio arriving late, or the voices' own pauses) with a paid probe, and
+    fix by what it shows. Q picked from the probe's findings: shorten the pauses as the audio streams
+    (a dev switch), and test writing runway names differently. Acceptance: the probe's numbers and
+    WAVs; the fix's tests; Q's ear in play.
 
 - [ ] **3D.3 — Interpreter accuracy to 90%**
   - Scope: prompt and route-name tuning against the Phase 0 set. The latest run's 4 misses are in

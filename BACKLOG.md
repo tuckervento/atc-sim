@@ -65,11 +65,52 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
   departures out against the metering limit (10 at the 31s).
 - **In PLAN 3B.9 (2026-12-11).** **Unauthorized crossings you notice** (Q, playtest B: 7 in the report, "didn't even notice them,
   they may have been me jumping the gun before the request was actually granted").
+- **The event log: pinned to the bottom, and less of it** (Q, 2026-12-15, after the 31s session:
+  "still seeing too much clutter on the main message log, there's only a few lines visible under the
+  plane info and it's always drifting up. i at least need to pin it to the bottom or something").
+  Notes:
+  - It follows new lines only while it's already at the bottom (`src/web/game/ui.ts` ~217,
+    `atBottom`, within 4 px). Unverified theory for the drift: the plane cards above it change height,
+    the log's box shrinks, it's no longer "at the bottom", and from then on new lines pile up below
+    the view.
+  - The clutter: 3A.15 moved help and the map key out; the log itself wasn't thinned. What's in it
+    that Q doesn't need is Q's call.
+- **Why a gate hold** (Q, 2026-12-15, on the end report: "it's hard for me to understand what's
+  causing the gate holds"). The report's ATC delay names causes (3B.6: a gate hold for the player's
+  congestion is theirs); what made ramp hold a departure at its gate isn't said.
+- **ATIS as an option** (Q, 2026-12-14: "i think the ATIS will need to be a toggleable option as
+  well"). ATIS is 3C.1: a seeded letter, check-ins carry it, `ATIS V ▸` in the status bar opens the
+  readout. Open for Q: where it's set (the setup screen, like Assists, or a dev switch), and what
+  "off" means (no letter on check-ins, no status-bar item, or both).
 - **Click-routing to the Zulu pad** (Q, playtest B: "the zulu rerouting is very finicky"). Failed
   clicks leave no trace in the session log.
+- **An 8× speed** (Q, 2026-12-11: "i've been thinking we need a faster speed option, maybe 8x"). Today
+  `SPEEDS = [1, 2, 4]` (`src/web/game/ui.ts`), keys 1, 2 and 4 (`src/web/game/hotkeys.ts`). Notes:
+  - 8× is 80 ticks a second at 10 Hz, about 1.3 a frame at 60 fps; `MAX_TICKS_PER_FRAME` 8
+    (`src/web/game/session.ts`) already allows it.
+  - Measure the game's own cost per tick at peak first. The soak averaged roughly 4–9 ms of wall time a tick
+    (2026-12-11), but that includes the bot, the harness and a scan's sampling, five runs sharing
+    8 cores: an upper bound, not the game's figure. At peak, a slow tick could drop frames.
+  - Which key: 8 is the obvious one.
+- **Speed that drops to 1× when a pilot needs you** (Q, 2026-12-11: "it jumps to 1x when a pilot is
+  waiting on an instruction, and back to the selected speed when all pilots are occupied (including
+  hold short)"). A mode, alongside the speeds: the player's chosen speed while nothing waits on them,
+  1× while something does. Notes:
+  - The sim already says what each stopped aircraft waits on: `waitingOf` (`src/sim/waiting.ts`,
+    `WaitReason`), and delay accounting's causes (`DelayCause` in `src/sim/world.ts`: `'answer'` is
+    "waiting for instructions"). Which reasons count as "waiting on an instruction" should be one
+    sim query, so the mode and the delay accounting can't disagree.
+  - **Q decided (2026-12-11): an aircraft stopped at a hold-short counts as occupied**, not waiting.
+    Still open: a crossing not yet requested, a handoff not yet given, an arrival at an entrance
+    with no gate.
+  - Whether to drop back to 1× or to the next speed down, and how the player sees why the speed
+    changed (the speed buttons, a cue), is Q's call. Q decides by playing: a dev switch first.
 
 ## Voice
 
+- **Taken up in 3D.2 (2026-12-13):** the pauses are the voices' own (a probe of 60 lines; not late
+  audio, not only commas); a pause cap behind `?pausecap=<ms>` for Q to play. See Phase 3 STATUS, 3D.2.
+  The note as it was:
 - **Pauses in the middle of a line** (Q, playtest A, 2026-12-09: "odd spacing in voices … in the
   middle of the callsign numbers, or in between taxiways in the readback"). Unverified theory for
   the taxiways: the readback text puts a comma after each one ("Charlie, Charlie one, Uniform one,
@@ -120,6 +161,19 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
   - Builds on: say-again's stored audio (2.12), and the splice note above.
 
 ## Sim
+
+- **31L departures from the Zulu pad** (Q, 2026-12-14: "31L needs to be able to takeoff from the
+  opposite side after a plane is sent to the zulu pad"). **Chesterton's fence:** 3B.10 removed this
+  on purpose. Z meets J too sharply for "via Z J JA", and the wrong-side route turned on the spot, so
+  it's refused now: "Zulu is for 31R or a terminal" (STATUS, Deviations "3B.10"). Open for Q: whether
+  "the opposite side" means entering 31L from the pad's own side (a new way onto the runway, in the
+  data) or turning back the way it came (the turn 3B.10 refused, done properly).
+  - **Broken on the 4s** (Q, 2026-12-15: "i can route an aircraft onto it, but it can't loop back to
+    takeoff"). Checked with the resolver, a plane put on the pad by `taxi pad ZULU via Z`: no route
+    to 31L on either configuration; 31R 2.7 km (`Z Y R:YA`), but the 4s don't depart 31R; 4L only
+    the long way round, 11.3 km (`Z L:G L:Y R:J B K K1`). On the 31s it worked through 31R.
+  - The pad is across 31L from the J line, and Z meets 31L 16–53 m from its end node: a line on
+    Z's side would be a full-length 31L departure. The turn from Z onto 31L isn't measured yet.
 
 - **Routing on the north side of 31R** (Q, playtest A, 2026-12-09: "issues with routing on the
   north side of 31R"). Example: `KLM9993 taxi ramp via W C6 R:C V B KG` → "unable (taxi):

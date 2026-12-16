@@ -1,10 +1,32 @@
 # STATUS
 
-_Last updated: 2026-12-13 (3A.20 done: a yielder waits clear of every way on through a junction; 3A.22 and 3A.23 added)_
+_Last updated: 2026-12-15 (3A.24 done: 31L from the Zulu pad; before it, 3D.2)_
 
 ## Snapshot
 
-35 of 44 tasks done: 3A.1–3A.20, 3B.1–3B.11, 3C.1, 3D.1, 3D.3 and 3D.4 (3A.22 and 3A.23 added).
+37 of 45 tasks done: 3A.1–3A.20, 3A.24, 3B.1–3B.11, 3C.1 and 3D.1–3D.4 (3A.22–3A.24 added).
+
+**3A.24:** 31L from the Zulu pad (Q, the 4s playtest: "i can route an aircraft onto it, but it can't
+loop back to takeoff"). On the 4s the pad had no way back: 31L refused since 3B.10, 31R not departing,
+4L 11.3 km round. **A fourth 31L line, `line31L-Z`, on the pad's side of Z** (data only): hold short at
+`h8025529447`, line up on 31L at its end, a 90° turn, full length. In the 31s and the 4s. Smoke and
+soak unchanged seed for seed (the bot doesn't use the pad). Q's check in play pending.
+
+**3D.2:** time the pipeline, and the pauses inside a line (Q widened it: "the cadence and pacing of some
+of the voices", "3 -pause- 1-R").
+- **The latency measure** (PLAN's 3D.2): each transmission's `pipelineMs`, release to the answer's first
+  sample less its wait for the frequency. `voice-report` puts PRD §6.3's targets on it, with release to
+  answer beside it. 3E.1 reads it.
+- **The pauses are the voices' own, not late audio.** A paid probe (`npm run voice-pacing-probe`, 10
+  real lines × 6 voices): no line ran out of audio before the next chunk came; silences of 250 ms or
+  more inside the lines: Daniel 20, Rob 13, Gary 7, Derrick 3, Russell 3, Sebastian 2, many around "three
+  one left/right". Hyphenating ("three-one left") didn't help (34 → 29 on one take; Daniel still pauses
+  there): not adopted.
+- **A pause cap, `?pausecap=<ms>`** (dev switch; off by default until Q plays it): pauses inside a line
+  cut to that as the audio streams, no delay. At 150 ms on the probe's lines: 1 of 48 long silences
+  left; Daniel's and Rob's lines 8% shorter.
+- **Gaps are logged in play:** each line row's `gaps`/`gapMs`, and `voice-report` by voice, in case a
+  browser stall makes some (the probe can't see those).
 
 **3A.20:** a wingspan from traffic on a nearby lane, as a junction rule (Q's scope; a general nearby-lane
 rule not built).
@@ -128,8 +150,52 @@ Next: Q orders.
 
 ## Completed
 
-- [x] 3A.20 — A wingspan from traffic on a nearby lane — done 2026-12-13 (me, inline on main; not
-  committed). Scope and decisions in Deviations "3A.20"; traces in `investigations/3a20-kjfk-collisions.md`.
+- [x] 3A.24 — 31L from the Zulu pad — done 2026-12-15 (me, inline on main; committed 9075a75). Decisions
+  in Deviations "3A.24". Verified:
+  - **Route test** (`route-kjfk.test.ts`, the 31s and the 4s): red first, from the pad "taxiway Z doesn't
+    lead to runway 31L's departure line in the direction of travel"; green with the line alone. From J,
+    `taxi 31L via Z` still `line31L` at `h8025529445`.
+  - **Session test** (`departure-line.test.ts`, the 4s): from the pad, `taxi 31L via Z, monitor tower`:
+    tower-accepted, took-off; onto 31L at `n8025529447 → n8025529448`, never by the J side's hold.
+  - **Re-baselined** (Q, "yes, go ahead"): 3B.10's "not to 31L" from the pad, now the pad's own line, its
+    turn-on-the-spot refusal still pinned from Z just across 31L northbound; 3B.9's limit from the pad,
+    now a taxi to 31L. My plan predicted only the second.
+  - `kjfk.test.ts`'s 31L lines gain `line31L-Z`; `npm run validate-airport -- KJFK`: 0 errors, 0 warnings.
+  - typecheck exit 0; `npm test` **1296 of 1296**; smoke **6 of 6**, takeoffs as at 3A.20 (4s 52, 50, 56;
+    31s 72, 52, 60); **soak 10 of 10**, collisions 0, gridlocks 0, jammed 0, takeoffs **954** seed for seed
+    as at 3A.20. Ramp-safety's T4 alley timed out beside the seeds (170 s against 120 s; known, Q
+    2026-12-12).
+  - **Not verified: Q's play.** On the 4s: a plane to the pad, then `taxi 31L via Z`.
+
+- [x] 3D.2 — Time the pipeline, and the pauses inside a line — done 2026-12-13 (me, inline on main;
+  committed c4f45f9). Q widened it 2026-12-13 (PLAN.md). Decisions in Deviations "3D.2". Verified:
+  - **Part A, the measure** (`transmit.test.ts`, fake clock, PLAN's acceptance): a reply behind a 3 s
+    line 2350 ms end to end, 1550 pipeline; a 5 s pause 6550 / 1550; a clear frequency equal, answered
+    before and after the mic gap. JBU11 behind DAL4's readback: 3220 / 720. `voice-report` on Q's
+    2026-12-12 log: "pipeline … no data: the log is from before 3D.2", release to answer 1.32 / 2.15 s.
+  - **B1, gaps in play:** `radio-audio.test.ts` (a late chunk counts its silence: 2 gaps, 295 ms; a
+    play after a cut starts from none); line rows refuse a row without `gaps`; `voice-report` test.
+  - **B2, the probe** (2026-12-13, ≈$0.24: $0.233 for the lines by the meter's rates, the printed
+    total cut off by my `tail`; over the $0.15 estimate, under the $0.30 cap): `pacing.test.ts` (the
+    sink's scheduling on a trace; silences); results `spikes/voice-loop/results/pacing/summary.txt` and
+    `traces.json`, WAVs `spikes/voice-loop/samples/pacing/` (gitignored): (a) 0 gaps in 60 lines,
+    (b) 48 silences ≥250 ms inside the audio, (c) a prebuffer only adds delay.
+  - **The cap:** `pause-cap.test.ts` (a 600 ms pause to 150 with the sound either side unchanged, split
+    across chunks, the lead-in, -45 dBFS), `params.test.ts` (`?pausecap=`), the sink test (no empty chunk
+    scheduled). On the probe's recordings (`--analyse`, free): silences left Sebastian 0, Derrick 0,
+    Gary 1, Daniel 0, Rob 0, Russell 0; `-capped.wav` per line to listen to.
+  - **The hyphen variant** (`--variant hyphen`, $0.1792, cap $0.25): 8 lines × 6 voices; silences
+    as-is → hyphen: Sebastian 1 → 0, Derrick 3 → 0, Gary 5 → 5, Daniel 16 → 13, Rob 9 → 7, Russell
+    3 → 4. Results `hyphen-summary.txt`, `hyphen-traces.json`.
+  - typecheck exit 0; `npm test` **1292 of 1292**. Not run: the soak (nothing in the sim changed).
+  - **Not verified: Q's ear.** Play with `?pausecap=150` and without; the session's `voice-report`
+    shows the pipeline times and any gaps.
+  - **In play (Q's 31s session, 2026-12-15, 39 min, `session-2026-12-15T02-46-24.640Z.jsonl`):** gaps
+    mid-line 0 of 267 airings (no browser stalls either); pipeline median 1.02 s, p95 1.92 s (ok on
+    both); release to answer p95 7.75 s with the waits.
+
+- [x] 3A.20 — A wingspan from traffic on a nearby lane — done 2026-12-13 (me, inline on main;
+  committed 3c7d1d2). Scope and decisions in Deviations "3A.20"; traces in `investigations/3a20-kjfk-collisions.md`.
   Verified:
   - **K/B/J test** (`traffic-converging.test.ts`, "a triangle", the 4s): red on main at tick 144 (the
     run's own 143), red again after the first fix (the occupied-node stop, probed), then green. A probe
@@ -1432,6 +1498,34 @@ Next: Q orders.
 
 ## Deviations & Decisions
 
+- **3A.24** (2026-12-15):
+  - **A line on the pad's side, not the way back across 31L** (Q: "as long as 31L can be departure in
+    this configuration"). 3B.10's refusal stays: the J side's front from the runway side is still a
+    turn on the spot.
+  - **One plane, its way out Z south.** It sits on the stretch of Z that planes cross to reach the pad,
+    the other way: one waiting there blocks that crossing, as any single lane. Not seen in the soak
+    (the bot doesn't use the pad); watch in play.
+  - **The pad's hold is now a line's front,** so 3B.9's rule makes a limit there a taxi to 31L.
+
+- **3D.2** (2026-12-13):
+  - **Q widened it** from the latency measure to "the cadence and pacing of some of the voices"; both
+    in one task (Q's choice over a new task or replacing it). PLAN.md says so.
+  - **The pipeline's time** ([Builder]): end to end less the time a ready answer waited for the radio
+    to start it, counted from the later of the answer and the mic's gap after release. The mic gap is
+    the pipeline's, so a clear frequency gives equal measures (PLAN's acceptance). Waiting for audio
+    after the start is the pipeline's too.
+  - **Required in new rows**, as `interp` is: `pipelineMs`, and a line's `gaps`/`gapMs`. Old logs on
+    disk still report ("no data", "not measured").
+  - **The plan's B3 (a prebuffer) dropped:** the probe found no underruns. Stopped and reported (the
+    plan's decision point); Q picked the pause cap and a text test.
+  - **The cap off by default** (`?pausecap=<ms>`), until Q has played both (Q decides by playing).
+    Quiet is under -45 dBFS, from the probe's levels. The lead-in and the tail are capped too.
+  - **Hyphenated runway names not adopted:** one take each, 34 → 29, and Daniel still pauses there.
+  - **The probe lives in `src/server/`** beside `smoke.ts`, not `tools/` as the plan said: its
+    analysis (`pacing.ts`) is tested, and only `src/` is.
+  - **An empty chunk is now skipped by the sink** (it would make a zero-length buffer, which browsers
+    refuse); before, none came, as no cap could empty one.
+
 - **3A.1** (2026-12-06):
   - **A new module, not shared with the bot** (in the approved plan): the bot's `judge`
     (`src/sim/test/routes.ts`) does the same job wound through its search steering. Q's rule is
@@ -2079,8 +2173,16 @@ Next: Q orders.
 - **Q orders the next task.** Eligible by PLAN:
   - 3A.22 (fuselage-only bodies, a dev switch), 3A.23 (the follower turning behind a leader moving off;
     maybe after 3A.22), 3A.21 (K3 for narrowbodies);
-  - 3C.2 (pilots make mistakes); 3D.2 (pipeline latency).
-- **Open from 3A.20, for Q:** the 31s soak's takeoffs 976 → 954 (acceptable?); commit (not done).
+  - 3C.2 (pilots make mistakes).
+- **Q's verdicts, 2026-12-15 (the 31s session, 39 min):** help screen (3A.15) "great"; end report
+  (3A.16) good, but gate holds' causes unclear (BACKLOG); T8's widebodies (3A.18) good; tug cancel
+  (3A.17) good; automatic handoffs (3B.9) "wonderful, makes the busy a lot more fun" (still off by
+  default: Q's call). The event log still cluttered and drifting up (BACKLOG). Next: the 4s (3A.14).
+- **Open from 3A.24, for Q:** play it on the 4s (a plane to the pad, then `taxi 31L via Z`).
+- **Open from 3D.2, for Q:** play with `?pausecap=150` and without, and pick the default (off until
+  then); a different cap if 150 feels clipped. The WAVs to compare: `spikes/voice-loop/samples/pacing/`
+  (`Daniel-08-generated.wav` and `Daniel-08-capped.wav`). Committed c4f45f9.
+- **Open from 3A.20, for Q:** the 31s soak's takeoffs 976 → 954 (acceptable?).
 - **Open from the batch, for Q:**
   - 3B.11: play `?misses=late` and `?misses=short` and pick the default (strict until then). `late` halves
     the misses after tower took the aircraft (16 → 7); `short` gives seed 2 its takeoffs back.
@@ -2092,9 +2194,9 @@ Next: Q orders.
   - T7 at peak is the tightest terminal for widebodies (10 arrival-minutes in 3 seeds): watch in play?
   - Not looked at: why the bot didn't park AFR1589 / DLH615 on seed 2 (re-timed 20–26 min out).
 - **Carry:**
-  - **Q's play checks:** 3B.9 (draw to the front of a line and hand off; automatic handoffs, both ways),
-    3B.10 (stage on JA/JB with release times); 3A.15 (help, the filtered log, OUT, the notice); 3A.16 (an
-    opened report); 3A.17 (T, T on a tug that's coming); 3A.18 (seed 12345 at busy: T8's widebodies find gates); 3B.11
-    (`?misses=`); 3C.1 (the ATIS readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes).
+  - **Q's play checks:** 3B.9 (draw to the front of a line and hand off), 3B.10 (stage on JA/JB with
+    release times); 3A.15 (the filtered log, OUT, the notice); 3B.11 (`?misses=`); 3C.1 (the ATIS
+    readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes); 3A.20 (K/B/J, B/Q); 3D.2
+    (`?pausecap=150`); 3A.24 (the Zulu pad on the 4s).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.
