@@ -1,18 +1,21 @@
 // The voice server over a real socket, with fake services. The fakes implement the three
 // interfaces in services.ts and use no provider type, so a local backend could stand in the same way.
 
+import { connect } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import type { LineRow } from '../voice/session-log.ts';
 import { VOICES } from '../voice/voices.ts';
 import type { ConnectionDeps, RequestLimits } from './connection.ts';
-import { startServer, type RunningServer } from './server.ts';
+import { Lockout } from './lockout.ts';
+import { flyClientIp, passwordMatches, startServer, type Gate, type RunningServer } from './server.ts';
 import { memorySessionLogs, type SessionLogOpener } from './session-log.ts';
 import type { InterpretRequest, Services, SpeechToText, SttTurn, Voice } from './services.ts';
 import { interpretCeilingUsd, novaUsd, SpendMeter, voiceUsd } from './spend.ts';
 
 const KEY = 'sk-test-0123456789abcdefWXYZ';
+const PASSWORD = 'correct-horse-battery';
 
 /** A browser's line row (src/voice/session-log.ts). */
 const LINE: LineRow = { kind: 'line', clip: 1, speaker: 'pilot', callsign: 'DAL4', voice: 'Rob', text: 'Ground, Delta four, at Kilo Echo.', start: 100, end: 2100, cut: null, replayed: false, gaps: 0, gapMs: 0 };
@@ -473,5 +476,257 @@ describe('the voice server', () => {
     expect((await c.next('error', 2)).message).toContain('spend cap');
     expect(await closed).toBe(CLOSE.budgetSpent);
     expect(f.spoke).toEqual([]);
+  });
+
+  it('closes a socket that sends a message over the limit, and carries on', async () => {
+    const logged: string[] = [];
+    server = await startServer({ services: fakes().services, budget: new SpendMeter(5), keys: [KEY], port: 0, openLog: memorySessionLogs().open, log: (l) => logged.push(l) });
+    const c = await client(server.port);
+    sockets.push(c.ws);
+    const closed = new Promise<number>((resolve) => c.ws.once('close', (code) => resolve(code)));
+    c.ws.send('x'.repeat((1 << 20) + 1));
+    expect(await closed).toBe(1009);
+    expect(logged).toEqual(['voice-server: closed a socket on an error: Max payload size exceeded']);
+    const next = await client(server.port);
+    sockets.push(next.ws);
+    await next.next('hello');
+  });
+
+  it("answers 403 to an address it can't read, and carries on", async () => {
+    server = await startServer({ services: fakes().services, budget: new SpendMeter(5), keys: [KEY], port: 0, openLog: memorySessionLogs().open });
+    const { port } = server;
+    const reply = await new Promise<string>((resolve, reject) => {
+      const raw = connect(port, '127.0.0.1');
+      raw.on('error', reject);
+      raw.on('data', (d) => resolve(d.toString()));
+      raw.write(`GET // HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+    });
+    expect(reply).toMatch(/^HTTP\/1\.1 403 /);
+    const c = await client(port);
+    sockets.push(c.ws);
+    await c.next('hello');
+  });
+});
+
+describe('public mode', () => {
+  const HEADERS = { Host: 'voice.example', Origin: 'https://game.example' };
+
+  async function startPublic(gate: Partial<Gate> = {}, deps: Partial<ConnectionDeps> = {}): Promise<number> {
+    server = await startServer({
+      services: fakes().services,
+      budget: new SpendMeter(5),
+      keys: [KEY],
+      port: 0,
+      openLog: memorySessionLogs().open,
+      log: () => undefined,
+      origins: ['https://game.example'],
+      gate: { password: PASSWORD, hostnames: ['voice.example'], maxSessions: 3, lockout: new Lockout(), clientIp: flyClientIp, ...gate },
+      ...deps,
+    });
+    return server.port;
+  }
+
+  /** The HTTP status of an upgrade with these headers: 101 when it opened. */
+  const status = (port: number, headers: Record<string, string>) =>
+    new Promise<number>((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
+      sockets.push(ws);
+      ws.once('open', () => resolve(101));
+      ws.once('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
+      ws.once('error', () => undefined);
+    });
+
+  /** A client at `ip`, with how its socket closes. */
+  async function knock(port: number, ip = '1.2.3.4') {
+    const c = await client(port, { ...HEADERS, 'fly-client-ip': ip });
+    sockets.push(c.ws);
+    const closed = new Promise<number>((resolve) => c.ws.once('close', (code) => resolve(code)));
+    return { ...c, closed, auth: (password: string) => c.send({ type: 'auth', password }) };
+  }
+
+  it('refuses a connection with no Origin', async () => {
+    const port = await startPublic({ hostnames: ['voice.example', '127.0.0.1'] });
+    expect(await status(port, { Host: 'voice.example' })).toBe(403);
+    expect(await status(port, { ...HEADERS, Origin: 'https://example.com' })).toBe(403);
+    expect(await status(port, { ...HEADERS, Origin: 'http://localhost:5173' })).toBe(403);
+    expect(await status(port, HEADERS)).toBe(101);
+  });
+
+  it('passwordMatches is false for a prefix of the password', () => {
+    expect(passwordMatches(PASSWORD, PASSWORD)).toBe(true);
+    for (const wrong of [PASSWORD.slice(0, -1), `${PASSWORD} `, PASSWORD.toUpperCase(), '']) expect(passwordMatches(wrong, PASSWORD)).toBe(false);
+  });
+
+  it('refuses a Host not in hostnames', async () => {
+    const port = await startPublic();
+    expect(await status(port, { ...HEADERS, Host: 'attacker.example' })).toBe(403);
+    // Local mode's own, which public mode doesn't take.
+    expect(await status(port, { ...HEADERS, Host: `127.0.0.1:${port}` })).toBe(403);
+    expect(await status(port, { ...HEADERS, Host: 'voice.example:8080' })).toBe(403);
+    expect(await status(port, HEADERS)).toBe(101);
+  });
+
+  it('closes 4401 on a wrong password and sends no hello', async () => {
+    const logs = memorySessionLogs();
+    const port = await startPublic({}, { openLog: logs.open });
+    const wrong = await knock(port);
+    wrong.auth('not the password');
+    expect(await wrong.closed).toBe(CLOSE.badPassword);
+    // Anything but the password, first, is a wrong password: a request, a frame that isn't JSON, audio.
+    const request = await knock(port, '2.2.2.2');
+    request.send({ type: 'speak', id: 1, voice: 'Gary', text: 'Wilco.' });
+    expect(await request.closed).toBe(CLOSE.badPassword);
+    const garbage = await knock(port, '3.3.3.3');
+    garbage.ws.send('{nope');
+    expect(await garbage.closed).toBe(CLOSE.badPassword);
+    const audio = await knock(port, '4.4.4.4');
+    audio.ws.send(encodeAudio({ kind: 'mic', id: 1, pcm: new Uint8Array(2) }));
+    expect(await audio.closed).toBe(CLOSE.badPassword);
+    for (const c of [wrong, request, garbage, audio]) expect(c.received).toEqual([]);
+    expect(logs.sessions).toEqual([]);
+  });
+
+  it('says hello after the right password', async () => {
+    const port = await startPublic();
+    const c = await knock(port);
+    // Nothing until the password: a greeting sent on opening would have come well within this.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(c.received).toEqual([]);
+    c.auth(PASSWORD);
+    expect((await c.next('hello')).protocol).toBe(PROTOCOL_VERSION);
+    c.send({ type: 'speak', id: 1, voice: 'Gary', text: 'Wilco.' });
+    await c.next('speak-end', 1);
+    expect(c.received.filter((m) => 'type' in m && m.type === 'error')).toEqual([]);
+  });
+
+  it('closes 4408 when no auth comes in time', async () => {
+    const port = await startPublic({ authTimeoutMs: 200 });
+    const silent = await knock(port);
+    expect(await silent.closed).toBe(CLOSE.authTimeout);
+    expect(silent.received).toEqual([]);
+    // One that gave it in time isn't closed when the time is up.
+    const c = await knock(port);
+    c.auth(PASSWORD);
+    await c.next('hello');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(c.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('closes 4429 after 5 wrong passwords from one fly-client-ip', async () => {
+    let at = 0;
+    const port = await startPublic({ now: () => at });
+    for (let i = 0; i < 5; i++) {
+      const c = await knock(port);
+      c.auth('not the password');
+      expect(await c.closed).toBe(CLOSE.badPassword);
+    }
+    const locked = await knock(port);
+    expect(await locked.closed).toBe(CLOSE.lockedOut);
+    expect(locked.received).toEqual([]);
+    // Another address isn't locked out, and this one isn't after 10 minutes.
+    const other = await knock(port, '5.6.7.8');
+    other.auth(PASSWORD);
+    await other.next('hello');
+    at = 600_000;
+    const later = await knock(port);
+    later.auth(PASSWORD);
+    await later.next('hello');
+  });
+
+  it("passwords sent at once on sockets already open can't get past the lockout", async () => {
+    const port = await startPublic();
+    // Opened before any has failed, from addresses in one /64, as one person could.
+    const open = await Promise.all(Array.from({ length: 21 }, (_, i) => knock(port, `2001:db8:1:2::${(i + 1).toString(16)}`)));
+    const guesses = open.slice(0, 20);
+    for (const c of guesses) c.auth('a guess');
+    const codes = await Promise.all(guesses.map((c) => c.closed));
+    expect(codes.filter((code) => code === CLOSE.badPassword)).toHaveLength(5);
+    expect(codes.filter((code) => code === CLOSE.lockedOut)).toHaveLength(15);
+    // The right one, from the locked address, gets the same answer as the rest.
+    open[20]?.auth(PASSWORD);
+    expect(await open[20]?.closed).toBe(CLOSE.lockedOut);
+    expect(open[20]?.received).toEqual([]);
+  });
+
+  it('closes 4503 when maxSessions are connected', async () => {
+    const port = await startPublic({ maxSessions: 2 });
+    // One that hasn't given the password takes no slot.
+    await knock(port);
+    for (let i = 0; i < 2; i++) {
+      const c = await knock(port);
+      c.auth(PASSWORD);
+      await c.next('hello');
+    }
+    const extra = await knock(port);
+    expect(await extra.closed).toBe(CLOSE.full);
+    expect(extra.received).toEqual([]);
+  });
+
+  it('frees a slot when a session closes', async () => {
+    const port = await startPublic({ maxSessions: 1 });
+    // One friend, two tabs: each is a session.
+    const first = await knock(port);
+    first.auth(PASSWORD);
+    await first.next('hello');
+    expect(await (await knock(port)).closed).toBe(CLOSE.full);
+    first.ws.close();
+    await first.closed;
+    const next = await knock(port);
+    next.auth(PASSWORD);
+    await next.next('hello');
+    // And its slot is one slot: the first's closing freed no more than its own.
+    expect(await (await knock(port)).closed).toBe(CLOSE.full);
+  });
+
+  it("players joining at once can't get past the limit", async () => {
+    const port = await startPublic({ maxSessions: 3 });
+    const all = await Promise.all(Array.from({ length: 5 }, () => knock(port)));
+    for (const c of all) c.auth(PASSWORD);
+    // Whichever three: five sockets, in no set order.
+    const outcomes = await Promise.all(all.map((c) => Promise.race([c.next('hello').then(() => 'in'), c.closed])));
+    expect(outcomes.filter((o) => o === 'in')).toHaveLength(3);
+    expect(outcomes.filter((o) => o === CLOSE.full)).toHaveLength(2);
+  });
+
+  it('closes a player who stops answering pings, and frees the slot', async () => {
+    const port = await startPublic({ maxSessions: 2, heartbeatMs: 100 });
+    const here = await knock(port);
+    here.auth(PASSWORD);
+    await here.next('hello');
+    const gone = await knock(port);
+    gone.auth(PASSWORD);
+    await gone.next('hello');
+    // A laptop asleep, as the server sees it: the connection is there, and nothing answers.
+    gone.ws.pong = () => undefined;
+    expect(await gone.closed).toBe(1006);
+    const next = await knock(port);
+    next.auth(PASSWORD);
+    await next.next('hello');
+    // The one that answers has been there for several pings.
+    expect(here.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('never repeats the password, in a log line or a reply, even from a malformed message', async () => {
+    const logged: string[] = [];
+    const logs = memorySessionLogs();
+    const port = await startPublic({}, { log: (l) => logged.push(l), openLog: logs.open });
+    const reasons: string[] = [];
+    const firsts = [PASSWORD, `{"type":"auth","password":"${PASSWORD}"`, JSON.stringify({ type: PASSWORD }), JSON.stringify({ type: 'auth', password: `${PASSWORD}!` })];
+    for (const [i, first] of firsts.entries()) {
+      const c = await knock(port, `9.9.9.${i}`);
+      c.ws.once('close', (_code, reason) => reasons.push(reason.toString()));
+      c.ws.send(first);
+      expect(await c.closed).toBe(CLOSE.badPassword);
+      expect(c.raw).toEqual([]);
+    }
+    const right = await knock(port);
+    right.auth(PASSWORD);
+    await right.next('hello');
+    right.auth(PASSWORD); // Again, once in: ignored.
+    right.send({ type: 'speak', id: 1, voice: 'Gary', text: 'Wilco.' });
+    await right.next('speak-end', 1);
+    expect(reasons).toEqual(Array(4).fill('wrong voice password'));
+    expect(logged).toEqual(Array(4).fill('voice-server: refused a connection: wrong voice password'));
+    expect(JSON.stringify([right.raw, logs.sessions])).not.toContain(PASSWORD);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Lockout } from './lockout.ts';
+import { lockKey, Lockout } from './lockout.ts';
 
 const MIN = 60_000;
 
@@ -45,5 +45,19 @@ describe('Lockout', () => {
     expect(lockout.size).toBe(101);
     lockout.fail('later', 10 * MIN);
     expect(lockout.size).toBe(1);
+  });
+});
+
+describe('lockKey', () => {
+  it('counts an IPv6 /64 as one address, however it is written, and each IPv4 address as its own', () => {
+    expect(lockKey('2001:db8:1:2::1')).toBe(lockKey('2001:0db8:0001:0002:ffff:ffff:ffff:ffff'));
+    expect(lockKey('2001:DB8:1:2:3:4:5:6')).toBe(lockKey('2001:db8:1:2::'));
+    expect(lockKey('2001:db8:1:2::1')).not.toBe(lockKey('2001:db8:1:3::1'));
+    expect(lockKey('2001:db8::1')).toBe(lockKey('2001:db8:0:0:9::'));
+    expect(lockKey('1.2.3.4')).toBe('1.2.3.4');
+    expect(lockKey('1.2.3.4')).not.toBe(lockKey('1.2.3.5'));
+    // An IPv4 address as a socket listening on both gives it: not all of IPv4 under one key.
+    expect(lockKey('::ffff:1.2.3.4')).toBe('1.2.3.4');
+    expect(lockKey('::ffff:1.2.3.5')).toBe('1.2.3.5');
   });
 });

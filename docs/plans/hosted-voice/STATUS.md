@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-15 (Task 3)_
+_Last updated: 2026-12-15 (Task 5)_
 
 ## Snapshot
 
-6 of 10 tasks done (Tasks 0–9): 0, 1, 2, 3, 4 and 8. Task 7 is built and waits for Task 6 for its last check.
-All on branch `hosted-voice`, not pushed. Left: 5 → 6, in that order, then 9.
+7 of 10 tasks done (Tasks 0–9): 0, 1, 2, 3, 4, 5 and 8. Task 7 is built and waits for Task 6 for its last check.
+All on branch `hosted-voice`, not pushed. Left: 6, then 9.
 
 ## Completed
 
@@ -41,11 +41,19 @@ All on branch `hosted-voice`, not pushed. Left: 5 → 6, in that order, then 9.
     they cover (open at close, two interprets at once, no limits in local mode). The fourth, `with limits,
     answers the game's own requests`, wasn't.
   - Fakes and real sockets only: no provider was called, and nothing was played.
+- [x] Task 5 — Server public mode: the gate — done 2026-12-15 — verified:
+  - `npm run typecheck` exit 0; `npm test` **1359 of 1359** (16 new); `server.test.ts` run five more times, all green.
+  - Seen red first, but for three that passed on arrival (Host, right password, no leak). Each was made to
+    fail by breaking what it covers.
+  - The real browser client (`connectVoice`), run in Node against a real gate with fake services: right
+    password connects and speaks, wrong gives 4401, full gives 4503.
+  - The two inputs that crashed the server before this task (below) no longer do.
+  - Not checked: Fly's proxy (its client address header, its idle timeout), and a real laptop going to sleep.
 
 ## In Progress
 
 - **Task 7 — Voice in the production build.** Plan approved 2026-12-15; steps 1–4 and 6 done (`2a8c9b3`).
-  **This doesn't block Task 5.** Remaining: step 5 against the real public-mode server, with audio, once
+  **This doesn't block Task 6.** Remaining: step 5 against the real public-mode server, with audio, once
   Task 6 has built it.
   - `npm test` 1330 of 1330 (12 new). The password field's code is only in a build with `VITE_VOICE_SERVER_URL`.
   - Checked in Chrome, production build, against a stub server: the field and its note show; empty plays
@@ -94,6 +102,15 @@ All on branch `hosted-voice`, not pushed. Left: 5 → 6, in that order, then 9.
   - A refused `stt-start` now gets its log row when it's refused. A cancelled turn is charged but still gets
     no row, so `voice-report` can read slightly under the budget's total.
   - `MAX_OUTPUT_TOKENS` moved to `spend.ts`, and `openai.ts` imports it, so the limit and the bound can't differ.
+- **2026-12-15, Task 5, four additions to PLAN that Q approved:**
+  - **Bad input can't crash the server, in either mode.** A message over 1 MB, or an upgrade request for `//`,
+    used to end the process, with no password needed.
+  - **The lockout and the player limit are checked again when the password arrives.** Checked only on
+    opening, 20 sockets opened together got 20 guesses, and 5 players joined where 3 fit.
+  - **Players are pinged every 20 s,** and one who doesn't answer is let go, so a sleeping laptop doesn't keep a
+    slot. It loses voice after 20–40 s and has to reload. Local mode doesn't ping.
+  - **The lockout counts an IPv6 /64 as one address** (`lockKey`).
+- **2026-12-15, Task 5:** refusals are logged with the reason only, never the address or what was sent.
 - **2026-12-15, Task 4:** `fail()` prunes every expired entry, so addresses that never return are forgotten.
 - **2026-12-15, Task 7:**
   - On a 4401 the seed also leaves the URL. With it there, a reload skips setup and never asks again.
@@ -102,10 +119,11 @@ All on branch `hosted-voice`, not pushed. Left: 5 → 6, in that order, then 9.
   - The image also copies `data/airlines.json`, which `callsigns.ts` imports. PLAN missed it.
   - `--ha=false` on the deploy. Fly adds spare machines by default, and each would have its own budget.
   - `fly.toml` names the machine size (design), and uses `[mounts]`, as Fly's docs do for one mount.
-- **For Task 5:** count an IPv6 address by its /64 for the lockout (from the Cloudflare draft): one person
-  usually has the whole /64, so locking single addresses wouldn't stop them.
-- **For Task 6:** `log` rows have no limit on size or number, so a client with the password could fill the
-  volume. Spend stays capped while the server runs, but `spend.json` couldn't be written. Worth a cap.
+- **For Task 6, needed before go-live: a full disk crashes the server.** Checked 2026-12-15 with a log writer
+  that fails: the process ends, whether it's the session's first row or a later one, and it would again on
+  every restart once someone connects. `log` rows have no limit on size or number, so a client with the
+  password could fill the 1 GB volume. It needs a cap on them, and a failed write mustn't end the process.
+  (This corrects Task 3's note here, which said only that `spend.json` couldn't be written.)
 - **For Task 6:** PLAN's `maxContextChars` was worked out to keep `CEILING_USD.interpret` true. The reservation
   no longer depends on it, so it's only a limit on misuse now.
 - **For Task 6:** README already describes `--public` as finished. Check it against what's built.
@@ -117,4 +135,4 @@ All on branch `hosted-voice`, not pushed. Left: 5 → 6, in that order, then 9.
 
 ## Next Up
 
-- Task 5 — Server public mode: the gate.
+- Task 6 — Public config, server-side airports, and `--public` in main. Then Task 7's last check.
