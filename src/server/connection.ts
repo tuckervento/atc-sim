@@ -9,7 +9,7 @@
 // withheld, as a frame would be.
 
 import type { WebSocket } from 'ws';
-import { decodeAudio, encodeAudio, parseClientMessage, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
+import { decodeAudio, encodeAudio, parseClientMessage, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import { VOICES, voiceNamed } from '../voice/voices.ts';
 import { describeError } from './env.ts';
 import { containsKey, WITHHELD_MESSAGE } from './guard.ts';
@@ -60,6 +60,9 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
 
   const handle = async (m: ClientMessage): Promise<void> => {
     switch (m.type) {
+      case 'auth':
+        // A local server has no password to check, and a public one has checked it before this connection is served.
+        return;
       case 'stt-start': {
         if (turns.has(m.id)) throw new Error(`turn ${m.id} is already open`);
         deps.meter.check(CEILING_USD.stt, 'transmission');
@@ -160,5 +163,5 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   });
 
   record({ kind: 'session', maxSpendUsd: deps.meter.capUsd });
-  send({ type: 'hello', voices: VOICES.map((v) => v.name) });
+  send({ type: 'hello', voices: VOICES.map((v) => v.name), protocol: PROTOCOL_VERSION });
 }

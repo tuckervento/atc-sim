@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeAudio, encodeAudio, parseClientMessage, type ClientMessage } from './protocol.ts';
+import { CLOSE, closeReason, decodeAudio, encodeAudio, parseClientMessage, type ClientMessage } from './protocol.ts';
 
 describe('audio frames', () => {
   it('round-trip kind, id and samples', () => {
@@ -44,5 +44,30 @@ describe('parseClientMessage', () => {
     expect(() => parseClientMessage('{"type":"stt-start","id":1,"hints":"Alpha"}')).toThrow('stt-start: hints must be a list of strings');
     expect(() => parseClientMessage('{"type":"speak","id":1,"voice":"Derrick"}')).toThrow('speak: text must be a string');
     expect(() => parseClientMessage('{"type":"interpret","id":1,"prompt":"P","context":"C","transcript":"T","schema":[]}')).toThrow('interpret: schema must be an object or null');
+  });
+
+  it('parses an auth message', () => {
+    const m: ClientMessage = { type: 'auth', password: 'correct horse battery' };
+    expect(parseClientMessage(JSON.stringify(m))).toEqual(m);
+  });
+
+  it("refuses an auth message whose password isn't a string, or is too long, without repeating it", () => {
+    expect(() => parseClientMessage('{"type":"auth","password":12345}')).toThrow(/^auth: password must be a string$/);
+    expect(() => parseClientMessage('{"type":"auth"}')).toThrow(/^auth: password must be a string$/);
+    expect(parseClientMessage(JSON.stringify({ type: 'auth', password: 'x'.repeat(200) }))).toEqual({ type: 'auth', password: 'x'.repeat(200) });
+    expect(() => parseClientMessage(JSON.stringify({ type: 'auth', password: 'x'.repeat(201) }))).toThrow(/^auth: password is over 200 characters$/);
+  });
+});
+
+describe('close codes', () => {
+  it('closeReason names each CLOSE code and returns null for 1006', () => {
+    expect(Object.fromEntries(Object.values(CLOSE).map((code) => [code, closeReason(code)]))).toEqual({
+      4401: 'wrong voice password',
+      4402: 'voice is done for today (the daily budget is spent); playing typed',
+      4408: "the voice server didn't get a password in time",
+      4429: 'too many wrong passwords; try again in 10 minutes',
+      4503: 'voice is full right now; playing typed',
+    });
+    expect(closeReason(1006)).toBeNull();
   });
 });

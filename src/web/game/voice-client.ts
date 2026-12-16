@@ -13,7 +13,7 @@
 // for an id fails that request; a lost server fails every open request and every later one,
 // each with the reason.
 
-import { decodeAudio, encodeAudio, type InterpretTimings, type JsonSchema, type ServerMessage, type SttTimings } from '../../voice/protocol.ts';
+import { closeReason, decodeAudio, encodeAudio, PROTOCOL_VERSION, type InterpretTimings, type JsonSchema, type ServerMessage, type SttTimings } from '../../voice/protocol.ts';
 import type { BrowserRow } from '../../voice/session-log.ts';
 import { VOICES } from '../../voice/voices.ts';
 import type { PcmSource } from './radio-audio.ts';
@@ -78,8 +78,9 @@ interface Handler {
 }
 
 /**
- * Resolves once the server says hello with every voice in src/voice/voices.ts; rejects if the
- * socket closes or fails first, or if the server lacks a voice the radio may ask for.
+ * Resolves once the server says hello with this page's protocol version and every voice in
+ * src/voice/voices.ts; rejects if the socket closes or fails first (with closeReason's text for a
+ * code the server chose), if the versions differ, or if the server lacks a voice the radio may ask for.
  */
 export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
   socket.binaryType = 'arraybuffer';
@@ -203,7 +204,7 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
       for (const h of handlers) h.fail(reason);
       problem(reason);
     };
-    socket.onclose = () => fail('the voice server closed the connection');
+    socket.onclose = (ev) => fail(closeReason(ev.code) ?? 'the voice server closed the connection');
     socket.onerror = () => fail('the voice server connection failed');
     socket.onmessage = (ev) => {
       if (ev.data instanceof ArrayBuffer) {
@@ -216,6 +217,12 @@ export function connectVoice(socket: SocketLike): Promise<VoiceClient> {
       if (typeof ev.data !== 'string') throw new Error(`voice server: a message of type ${typeof ev.data}`);
       const m = JSON.parse(ev.data) as ServerMessage;
       if (m.type === 'hello') {
+        // Before the voices: another version may name them differently. A server from before versions sends none.
+        if (m.protocol !== PROTOCOL_VERSION) {
+          socket.close();
+          reject(new Error(`the voice server speaks protocol ${m.protocol ?? 'unversioned'} and this page speaks ${PROTOCOL_VERSION}. Reload the page.`));
+          return;
+        }
         const missing = VOICES.filter((v) => !m.voices.includes(v.name)).map((v) => v.name);
         if (missing.length > 0) {
           socket.close();

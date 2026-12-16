@@ -11,6 +11,12 @@
 
 import { parseLogRow, type BrowserRow } from './session-log.ts';
 
+/**
+ * Sent in `hello`; the client refuses any other. Raise it when a change here would break a page or
+ * a server that's a deploy behind (the hosted page and server deploy separately).
+ */
+export const PROTOCOL_VERSION = 1;
+
 /** Microphone audio, client to server: PCM16LE mono at this rate (Deepgram's linear16). */
 export const MIC_SAMPLE_RATE = 16_000;
 /** Voice audio, server to client: PCM16LE mono at this rate (both voice providers). */
@@ -58,10 +64,15 @@ export function decodeAudio(bytes: Uint8Array): AudioFrame {
 
 // ---- text: requests and answers ----------------------------------------------------------
 
+/** Longer than any password the server would be given. */
+const MAX_PASSWORD_CHARS = 200;
+
 /** A JSON Schema, passed through to the language model untouched. */
 export type JsonSchema = Record<string, unknown>;
 
 export type ClientMessage =
+  /** The shared password, before anything else, to a server in public mode. A local server ignores it. */
+  | { type: 'auth'; password: string }
   /** Push-to-talk down: open a speech-to-text turn. `hints`: words to listen for (taxiways, airlines). */
   | { type: 'stt-start'; id: number; hints: string[] }
   /** Push-to-talk up: finish the turn; a `transcript` follows. */
@@ -100,6 +111,11 @@ export function parseClientMessage(text: string): ClientMessage {
     return v;
   };
   switch (type) {
+    case 'auth': {
+      const password = str('password');
+      if (password.length > MAX_PASSWORD_CHARS) throw new Error(`auth: password is over ${MAX_PASSWORD_CHARS} characters`);
+      return { type, password };
+    }
     case 'stt-start': {
       const i = id();
       const hints = m.hints;
@@ -156,8 +172,8 @@ export interface SpeakTimings {
 }
 
 export type ServerMessage =
-  /** On connect: the voices this server can speak in. */
-  | { type: 'hello'; voices: string[] }
+  /** On connect (in public mode, after the password): the voices this server can speak in, and its PROTOCOL_VERSION. */
+  | { type: 'hello'; voices: string[]; protocol: number }
   | { type: 'transcript'; id: number; text: string; timings: SttTimings }
   | { type: 'answer'; id: number; text: string; timings: InterpretTimings }
   /** Audio frames with this id follow, then `speak-end`. */
@@ -165,3 +181,21 @@ export type ServerMessage =
   | { type: 'speak-end'; id: number; timings: SpeakTimings }
   /** A request failed, or a message couldn't be read (id null). `where`: which part failed. */
   | { type: 'error'; id: number | null; where: string; message: string };
+
+// ---- close codes -------------------------------------------------------------------------
+
+/** Why a server in public mode closed the socket (4000–4999 are the application's to use). */
+export const CLOSE = { badPassword: 4401, budgetSpent: 4402, authTimeout: 4408, lockedOut: 4429, full: 4503 } as const;
+
+const CLOSE_REASONS: ReadonlyMap<number, string> = new Map([
+  [CLOSE.badPassword, 'wrong voice password'],
+  [CLOSE.budgetSpent, 'voice is done for today (the daily budget is spent); playing typed'],
+  [CLOSE.authTimeout, "the voice server didn't get a password in time"],
+  [CLOSE.lockedOut, 'too many wrong passwords; try again in 10 minutes'],
+  [CLOSE.full, 'voice is full right now; playing typed'],
+]);
+
+/** What to tell the player about a close code; null for one that isn't in CLOSE (1006: the connection dropped). */
+export function closeReason(code: number): string | null {
+  return CLOSE_REASONS.get(code) ?? null;
+}

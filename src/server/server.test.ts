@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { decodeAudio, encodeAudio, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
+import { decodeAudio, encodeAudio, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
 import type { LineRow } from '../voice/session-log.ts';
 import { VOICES } from '../voice/voices.ts';
 import { startServer, type RunningServer } from './server.ts';
@@ -111,7 +111,9 @@ describe('the voice server', () => {
   it('names its voices, then turns a push-to-talk turn into a transcript', async () => {
     const f = fakes();
     const c = await start(f.services);
-    expect((await c.next('hello')).voices).toEqual(VOICES.map((v) => v.name));
+    const hello = await c.next('hello');
+    expect(hello.voices).toEqual(VOICES.map((v) => v.name));
+    expect(hello.protocol).toBe(PROTOCOL_VERSION);
 
     c.send({ type: 'stt-start', id: 7, hints: ['Kilo Echo'] });
     c.ws.send(encodeAudio({ kind: 'mic', id: 7, pcm: new Uint8Array([1, 2, 3, 4]) }));
@@ -121,6 +123,14 @@ describe('the voice server', () => {
     expect(t.text).toBe('heard 6 bytes');
     expect(t.timings).toEqual({ connectMs: 1, readyBeforeRelease: true, finalMs: 2, audioMs: 6 / 32, usd: 0.0001 });
     expect(f.hintsSeen).toEqual([['Kilo Echo']]);
+  });
+
+  it('ignores an auth message without a gate', async () => {
+    const c = await start(fakes().services);
+    c.send({ type: 'auth', password: 'correct horse battery' });
+    c.send({ type: 'speak', id: 1, voice: 'Gary', text: 'Wilco.' });
+    await c.next('speak-end', 1);
+    expect(c.received.filter((m) => 'type' in m && m.type === 'error')).toEqual([]);
   });
 
   it("speaks in the named voice's provider, streaming audio tagged with the request's id between start and end", async () => {

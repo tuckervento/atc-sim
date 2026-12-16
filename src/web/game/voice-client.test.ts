@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RadioLine } from '../../voice/lines.ts';
-import { decodeAudio, encodeAudio, type ServerMessage } from '../../voice/protocol.ts';
+import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ServerMessage } from '../../voice/protocol.ts';
 import type { Clip } from '../../voice/radio.ts';
 import type { LineRow } from '../../voice/session-log.ts';
 import { VOICES, voiceNamed } from '../../voice/voices.ts';
@@ -30,8 +30,8 @@ class FakeSocket implements SocketLike {
     const frame = encodeAudio({ kind: 'voice', id, pcm: new Uint8Array(bytes) });
     this.onmessage?.({ data: frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength) } as MessageEvent);
   }
-  hello(voices = VOICES.map((v) => v.name)): void {
-    this.server({ type: 'hello', voices });
+  hello(voices = VOICES.map((v) => v.name), protocol = PROTOCOL_VERSION): void {
+    this.server({ type: 'hello', voices, protocol });
   }
 }
 
@@ -103,6 +103,26 @@ describe('the voice client', () => {
     short.hello(VOICES.filter((v) => v.name !== 'Daniel').map((v) => v.name));
     await expect(lacking).rejects.toThrow("the voice server can't speak as Daniel");
     expect(short.closed).toBe(true);
+  });
+
+  it("rejects with closeReason's text when the socket closes 4401 before hello", async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.onclose?.({ code: CLOSE.badPassword } as CloseEvent);
+    await expect(connecting).rejects.toThrow('wrong voice password');
+  });
+
+  it('rejects a hello with another protocol version', async () => {
+    const newer = new FakeSocket();
+    const connecting = connectVoice(newer);
+    newer.hello(undefined, PROTOCOL_VERSION + 1);
+    await expect(connecting).rejects.toThrow(`the voice server speaks protocol ${PROTOCOL_VERSION + 1} and this page speaks ${PROTOCOL_VERSION}. Reload the page.`);
+    expect(newer.closed).toBe(true);
+    // A server from before versions says hello without one.
+    const old = new FakeSocket();
+    const connectingOld = connectVoice(old);
+    old.onmessage?.({ data: JSON.stringify({ type: 'hello', voices: VOICES.map((v) => v.name) }) } as MessageEvent);
+    await expect(connectingOld).rejects.toThrow(`the voice server speaks protocol unversioned and this page speaks ${PROTOCOL_VERSION}. Reload the page.`);
   });
 
   it('a speech-to-text turn: stt-start with the hints, mic frames under its id, stt-end at release, then the transcript; interpret gives the answer', async () => {
