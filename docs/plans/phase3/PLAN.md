@@ -448,6 +448,21 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     session test takes a plane from the pad to takeoff on 31L in the 4s; the airport validates; the
     31s soak 10 of 10 (takeoffs not down) and the 4s smoke 3 of 3. Q's verdict in play.
 
+- [ ] **3A.25 — The event log: pinned, with room, and less in it** (added 2026-12-16, Q, from BACKLOG:
+  "still seeing too much clutter on the main message log, there's only a few lines visible under the
+  plane info and it's always drifting up. i at least need to pin it to the bottom or something")
+  - Why: measured at 1280×720: the log follows only if it's at the bottom when a line comes, and any
+    shrink (cards, strips) breaks that for good; two aircraft selected leave it 12 px. Most of what it
+    says is also in the radio log: the player's commands (~150 an hour) and pilots' calls (~130).
+  - Scope: it stays at the bottom whatever resizes, until the player scrolls up; a "↓ N new lines"
+    button goes back; a floor of 8 lines, strips and cards shrinking for it. **A dev switch
+    `?log=full|quiet`** (full until Q has played both): quiet leaves out what's in the radio log and
+    the routine events (took off, at gate, turned around, towed to a hangar, a new ATIS letter).
+  - Not in scope: the radio log's own scrolling; the end report's gate-hold causes (BACKLOG).
+  - Depends on: 3A.15
+  - Acceptance: tests of the following rule and the filter; in the browser at 1280×720 with two
+    selected, no gap at the bottom and 8 lines shown. Q plays both and picks.
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting

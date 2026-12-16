@@ -52,6 +52,27 @@ export interface LogContext {
   gridlockLine?: (gridlock: Gridlock) => string;
 }
 
+/**
+ * How much the log says (3A.25, the dev switch `?log=`): `full`, everything; `quiet`, only what's
+ * nowhere else. Q picks the default by playing both.
+ */
+export const LOG_DETAILS = ['full', 'quiet'] as const;
+export type LogDetail = (typeof LOG_DETAILS)[number];
+
+/**
+ * The pilots' calls: on the frequency, so in the radio log (radio-log.ts). Except a flight's arrival
+ * call when it's already handed off (P.14): not spoken, and nothing for the player to do.
+ */
+const PILOT_CALLS: ReadonlySet<SimEvent['type']> = new Set(['check-in', 'clear-of-runway', 'arrived', 'holding-short', 'still-holding-short']);
+
+/** What happens in the ordinary run of things, with nothing for the player to do: the map, the counts and the status bar show it. */
+const ROUTINE: ReadonlySet<SimEvent['type']> = new Set(['took-off', 'arrived-at-gate', 'turnaround', 'towed-to-hangar', 'atis-changed']);
+
+/** Whether a log with this `detail` says an event (logEvents; most say nothing in any). */
+export function logShows(detail: LogDetail, event: Pick<SimEvent, 'type'>): boolean {
+  return detail === 'full' || !(PILOT_CALLS.has(event.type) || ROUTINE.has(event.type));
+}
+
 export function initialLog(): LogState {
   return { held: [] };
 }

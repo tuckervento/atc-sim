@@ -17,9 +17,9 @@ import { AirportLoadError } from '../airport/load.ts';
 import type { Airport } from '../airport/types.ts';
 import { withCallsign } from './game/console.ts';
 import { scoreCounters } from './game/counters.ts';
-import { formatSimTime, type LogLine } from './game/event-log.ts';
+import { formatSimTime, type LogDetail, type LogLine } from './game/event-log.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
+import { parseInterpParam, parseLogParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
 import { loadPassword, savePassword } from './game/voice-password.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
@@ -93,6 +93,7 @@ async function start(): Promise<void> {
   if (setup.config !== undefined) airport = withConfiguration(airport, setup.config);
   let voice: VoiceStart | null = null;
   let misses: MissedWindows = 'strict';
+  let logDetail: LogDetail = 'full';
   if (import.meta.env.DEV) {
     // Dev only (3B.11): what a missed release window costs; strict unless ?misses=late or short.
     const missesParam = parseMissesParam(window.location.search);
@@ -101,6 +102,13 @@ async function start(): Promise<void> {
       return;
     }
     misses = missesParam.misses;
+    // Dev only (3A.25): how much the event log says; everything unless ?log=quiet.
+    const logParam = parseLogParam(window.location.search);
+    if (!logParam.ok) {
+      showError(logParam.message, []);
+      return;
+    }
+    logDetail = logParam.log;
     // Dev only (2.10): which interpreter reads spoken transmissions; terse unless ?interp=json.
     const interp = parseInterpParam(window.location.search);
     if (!interp.ok) {
@@ -129,7 +137,7 @@ async function start(): Promise<void> {
     voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, 'terse', 'on', pauseCap.pauseCapMs, { url: hostedUrl, password: voicePassword });
   }
   try {
-    play(airport, setup, voice, misses);
+    play(airport, setup, voice, misses, logDetail);
   } catch (e) {
     // A session that can't start says why, instead of leaving the page blank (3A.4).
     showError(`${airport.id} could not start: ${e instanceof Error ? e.message : String(e)}`, []);
@@ -137,7 +145,7 @@ async function start(): Promise<void> {
   }
 }
 
-function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows): void {
+function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows, logDetail: LogDetail): void {
   const seed = setup.seed;
   /** Voice, when on: its radio, and what only voice has (the mic, the session log, its problems). */
   const radio = voice?.on ? voice.voice : null;
@@ -151,6 +159,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     groundStops: setup.groundStops,
     autoHandoffs: setup.autoHandoffs,
     missedWindows: misses,
+    logDetail,
     startAtFirstCall: true,
     counters: scoreCounters(),
     radio: air.speaker,

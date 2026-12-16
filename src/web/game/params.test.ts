@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { parseInterpParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
+import { parseInterpParam, parseLogParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -54,6 +54,21 @@ describe('parseMissesParam (3B.11: what a missed release window costs)', () => {
   it('survives Start: setupSearch keeps it among the other parameters', () => {
     const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
     expect(setupSearch('TEST', setup, '?airport=TEST&misses=late&seed=3')).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&misses=late');
+  });
+});
+
+describe('parseLogParam (3A.25: how much the event log says)', () => {
+  it('gives full, the default until Q has played both, when absent or empty, and the one named', () => {
+    expect(parseLogParam('')).toEqual({ ok: true, log: 'full' });
+    expect(parseLogParam('?seed=5&log=')).toEqual({ ok: true, log: 'full' });
+    expect(parseLogParam('?log=full')).toEqual({ ok: true, log: 'full' });
+    expect(parseLogParam('?seed=5&log=quiet')).toEqual({ ok: true, log: 'quiet' });
+  });
+
+  it('refuses anything else, saying what to use', () => {
+    for (const bad of ['QUIET', 'off', 'x']) {
+      expect(parseLogParam(`?log=${bad}`)).toEqual({ ok: false, message: `Bad log "${bad}": use full or quiet, e.g. ?log=quiet.` });
+    }
   });
 });
 

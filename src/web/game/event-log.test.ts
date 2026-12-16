@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Taxi } from '../../sim/commands.ts';
 import type { SimEvent } from '../../sim/sim.ts';
-import { formatSimTime, initialLog, logEvents, type LogContext, type LogLine } from './event-log.ts';
+import { formatSimTime, initialLog, logEvents, logShows, type LogContext, type LogLine } from './event-log.ts';
 
 const CONTEXT: LogContext = {
   tickHz: 10,
@@ -273,6 +273,33 @@ describe("logEvents: tower's crossing replies", () => {
     }
   });
 });
+describe('logShows (3A.25: ?log=full|quiet)', () => {
+  const event = (type: SimEvent['type']) => ({ type });
+
+  it('quiet leaves out the pilots\' calls, which are in the radio log', () => {
+    for (const type of ['check-in', 'clear-of-runway', 'arrived', 'holding-short', 'still-holding-short'] as const) expect(logShows('quiet', event(type)), type).toBe(false);
+  });
+
+  it('quiet leaves out the routine events', () => {
+    for (const type of ['took-off', 'arrived-at-gate', 'turnaround', 'towed-to-hangar', 'atis-changed'] as const) expect(logShows('quiet', event(type)), type).toBe(false);
+  });
+
+  it('quiet keeps answers, refusals, warnings and the traffic manager', () => {
+    const kept = [
+      ...(['crossing-approved', 'crossing-held', 'crossing-unable', 'crossing-cancelled', 'ramp-waiting', 'ramp-entrance-closed'] as const),
+      ...(['unable', 'ambiguous', 'not-on-frequency', 'unknown-callsign', 'tow-refused', 'exit-priorities', 'exit-priorities-unable'] as const),
+      ...(['unauthorized-crossing', 'gridlock', 'go-around', 'metering', 'warm-start-short', 'session-ended'] as const),
+      ...(['ground-stop-issued', 'ground-stop-lifted', 'release-changed', 'release-missed'] as const),
+      ...(['tow-called', 'tow-cancelled', 'tow-started', 'tow-finished'] as const),
+    ];
+    for (const type of kept) expect(logShows('quiet', event(type)), type).toBe(true);
+  });
+
+  it('full says everything', () => {
+    for (const type of ['check-in', 'arrived', 'took-off', 'atis-changed', 'unable'] as const) expect(logShows('full', event(type)), type).toBe(true);
+  });
+});
+
 describe('formatSimTime', () => {
   it('stamps sim time since the start as m:ss, and h:mm:ss from the first hour', () => {
     expect(formatSimTime(0)).toBe('0:00');

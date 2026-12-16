@@ -350,7 +350,7 @@
       }
       /* Flight strips (3A.6): Departures, then Arrivals; a click selects. */
       .side .strips {
-        flex: none;
+        flex: 0 1 auto;
         max-height: 40%;
         overflow-y: auto;
         padding: 4px 10px 6px;
@@ -396,7 +396,7 @@
         font: 12px/1.4 ui-monospace, Menlo, monospace;
       }
       .side .cards {
-        flex: none;
+        flex: 0 1 auto;
         max-height: 40%;
         overflow-y: auto;
         padding: 6px 10px;
@@ -423,8 +423,22 @@
         background: #3a1212;
         color: var(--error);
       }
+      /* The event log keeps 8 lines (3A.25): short of room, the strips and cards shrink for it, and scroll. */
+      .side .log-box {
+        position: relative;
+        flex: 1 1 0;
+        min-height: 152px;
+      }
+      .side .log-box .unseen {
+        position: absolute;
+        bottom: 6px;
+        right: 20px;
+        border-color: var(--accent);
+        color: var(--accent);
+      }
       .side .log {
-        flex: 1;
+        box-sizing: border-box;
+        height: 100%;
         overflow-y: auto;
         margin: 0;
         padding: 6px 10px;

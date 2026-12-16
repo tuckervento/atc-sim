@@ -65,7 +65,7 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
   departures out against the metering limit (10 at the 31s).
 - **In PLAN 3B.9 (2026-12-11).** **Unauthorized crossings you notice** (Q, playtest B: 7 in the report, "didn't even notice them,
   they may have been me jumping the gun before the request was actually granted").
-- **The event log: pinned to the bottom, and less of it** (Q, 2026-12-15, after the 31s session:
+- **In PLAN as 3A.25 (2026-12-16).** **The event log: pinned to the bottom, and less of it** (Q, 2026-12-15, after the 31s session:
   "still seeing too much clutter on the main message log, there's only a few lines visible under the
   plane info and it's always drifting up. i at least need to pin it to the bottom or something").
   Notes:

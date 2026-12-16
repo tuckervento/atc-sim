@@ -14,7 +14,7 @@ import { fromAircraftView, type MapAircraft } from '../map/aircraft.ts';
 import { advanceClock, initialClock, type ClockControls, type ClockState } from './clock.ts';
 import { NO_COUNTERS, type Counters } from './counters.ts';
 import { destinationOf } from './destination.ts';
-import { formatSimTime, initialLog, logEvents, type LogContext, type LogLine, type LogState } from './event-log.ts';
+import { formatSimTime, initialLog, logEvents, logShows, type LogDetail, type LogContext, type LogLine, type LogState } from './event-log.ts';
 import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
@@ -50,6 +50,8 @@ export interface SessionOptions {
   autoHandoffs?: boolean;
   /** What a missed release window costs (release.ts, 3B.11): the sim's `missedWindows`, a dev switch. Default strict. */
   missedWindows?: MissedWindows;
+  /** How much the event log says (event-log.ts, 3A.25), a dev switch. Default full. */
+  logDetail?: LogDetail;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -96,6 +98,8 @@ export interface Session {
   controls: ClockControls;
   clock: ClockState;
   log: LogState;
+  /** How much of it the event log says (3A.25). */
+  readonly logDetail: LogDetail;
   readonly logContext: LogContext;
   /** How the session's end is said (session-end.ts): the banner's and the log's. */
   readonly endContext: EndContext;
@@ -209,6 +213,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     controls: { speed: 1, paused: false },
     clock: initialClock(),
     log: initialLog(),
+    logDetail: options.logDetail ?? 'full',
     logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), clock: (tick) => timeOfDay(SESSION_START_MIN, tick), endLine: (ended) => sessionEnd(ended, endContext).log, gridlockLine: (g) => gridlockLine(g, endContext) },
     endContext,
     previous: [],
@@ -306,7 +311,15 @@ export function submit(session: Session, input: string): SubmitResult {
   const { events, lines } = drain(session);
   noteUnderstood(session, parsed.command, events);
   if (events.length > 0) session.radio?.transmission(events, session.sim);
-  return { ok: true, lines: [echo, ...lines], command: parsed.command, events };
+  return { ok: true, lines: [...(echoed(session, parsed.command) ? [echo] : []), ...lines], command: parsed.command, events };
+}
+
+/**
+ * Whether the event log echoes the player's command: on quiet (3A.25), only one that isn't to a
+ * pilot (a crossing request, a tug, exit priorities), as the radio log doesn't have those.
+ */
+function echoed(session: Session, command: Command): boolean {
+  return session.logDetail === 'full' || command.type !== 'transmission';
 }
 
 /**
@@ -323,16 +336,18 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
   const tick = session.sim.world.tick;
   const said = `${heard === null ? '(nothing heard)' : `“${heard}”`} → ${interpretation.ok ? interpretation.terse : 'not understood'}`;
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: interpretation.ok ? interpretation.command.callsign : interpretation.callsign, text: said };
+  // Always on the frequency, so always in the radio log (logSpoken): quiet leaves it to that.
+  const shown = session.logDetail === 'full' ? [echo] : [];
   logSpoken(session.radioLog, tick, heard, interpretation);
   if (!interpretation.ok) {
     radio.notUnderstood(interpretation.callsign, session.sim, reply);
-    return { lines: [echo], events: [] };
+    return { lines: shown, events: [] };
   }
   applyCommand(session.sim, interpretation.command);
   const { events, lines } = drain(session);
   noteUnderstood(session, interpretation.command, events);
   radio.transmission(events, session.sim, reply);
-  return { lines: [echo, ...lines], events };
+  return { lines: [...shown, ...lines], events };
 }
 
 /**
@@ -412,7 +427,7 @@ function drain(session: Session): { events: SimEvent[]; lines: LogLine[] } {
   if (events.length === 0) return { events, lines: [] };
   session.counters.observe(events, session.sim);
   noteFrequency(session, events);
-  const { state, lines } = logEvents(session.log, events, session.logContext);
+  const { state, lines } = logEvents(session.log, events.filter((e) => logShows(session.logDetail, e)), session.logContext);
   session.log = state;
   return { events, lines };
 }

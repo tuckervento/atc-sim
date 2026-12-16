@@ -6,10 +6,10 @@ import { parseTerse } from '../../sim/terse.ts';
 import { Radio, type Clock } from '../../voice/radio.ts';
 import { silentSink } from '../../voice/silent-sink.ts';
 import { voiceNamed } from '../../voice/voices.ts';
-import { formatSimTime } from './event-log.ts';
+import { formatSimTime, type LogDetail } from './event-log.ts';
 import { filterLog, filterLabel, NOT_UNDERSTOOD, NOTHING_HEARD, typedRow, type RadioLogEntry } from './radio-log.ts';
 import { extendTo, sendText, startDraft } from './route-draw.ts';
-import { applyHeard, createSession, requestCrossing, submit, type Session } from './session.ts';
+import { advance, applyHeard, createSession, requestCrossing, submit, type Session } from './session.ts';
 import { createSpeaker, type Speaker } from './voice.ts';
 
 const TEST = loadAirport(testAirport);
@@ -46,11 +46,11 @@ class FakeClock implements Clock {
  * A TEST session on the silent radio (each line 2 s on a fake clock), with DAL4, a T1 departure,
  * at ramp 7's edge (rb7), on ground's frequency.
  */
-function silent(): { session: Session; speaker: Speaker; clock: FakeClock; radio: Radio } {
+function silent(logDetail: LogDetail = 'full'): { session: Session; speaker: Speaker; clock: FakeClock; radio: Radio } {
   const clock = new FakeClock();
   const radio = new Radio(silentSink(clock, () => 2000), clock);
   const speaker = createSpeaker({ airport: TEST, seed: 1, radio, replayed: () => false });
-  const session = createSession(TEST, { seed: 1, radio: speaker });
+  const session = createSession(TEST, { seed: 1, radio: speaker, logDetail });
   addAircraft(session.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
   return { session, speaker, clock, radio };
 }
@@ -200,5 +200,56 @@ describe('the log follows the selection (3A.15; Q)', () => {
     expect(filterLabel([])).toBeNull();
     expect(filterLabel(['DAL4'])).toBe('DAL4 only');
     expect(filterLabel(['DAL4', 'JBU12'])).toBe('DAL4, JBU12 only');
+  });
+});
+
+describe('the event log on ?log=quiet (3A.25): what it leaves out is in the radio log', () => {
+  const texts = (session: Session, text: string) => {
+    const result = submit(session, text);
+    if (!result.ok) throw new Error(result.error.message);
+    return result.lines.map((l) => l.text);
+  };
+
+  it("a command to a pilot isn't echoed, and is in the radio log", () => {
+    const text = 'DAL4 taxi 27 via #7 A A9';
+    expect(texts(silent('full').session, text)).toEqual([text]);
+    const quiet = silent('quiet').session;
+    expect(texts(quiet, text)).toEqual([]);
+    expect(quiet.radioLog.map(brief)).toContain(`YOU: ${text}`);
+  });
+
+  it("a command that isn't to a pilot is still echoed: the radio log doesn't have it", () => {
+    const { session } = silent('quiet');
+    send(session, 'DAL4 taxi 27 via #7 A A9');
+    for (const text of ['DAL4 request-crossing', 'DAL4 tow', 'tower exits 27']) expect(texts(session, text)[0]).toBe(text);
+  });
+
+  it("a spoken command isn't echoed, understood or not, and is in the radio log", () => {
+    const v = silent('quiet');
+    v.radio.keyDown();
+    v.radio.keyUp();
+    const { lines } = applyHeard(v.session, 'delta four mumble', { ok: false, callsign: 'DAL4', reason: 'no instruction' }, v.radio.expectReply());
+    expect(lines).toEqual([]);
+    expect(v.session.radioLog.map(brief)).toContain(`YOU: ${NOT_UNDERSTOOD}`);
+  });
+
+  it("a pilot's call, played through, is in the radio log and not in quiet's lines", () => {
+    const play = (detail: LogDetail) => {
+      const v = silent(detail);
+      send(v.session, 'DAL4 taxi 27 via #7 A A9');
+      // Its route crosses 36, and nothing asks tower for the crossing: it stops there and says so.
+      const lines: string[] = [];
+      for (let i = 0; i < 2400 && v.session.sim.world.aircraft.some((a) => a.callsign === 'DAL4'); i++) {
+        lines.push(...advance(v.session, 0.1).map((l) => l.text));
+        v.clock.advanceTo(v.clock.t + 100);
+      }
+      return { lines: lines.filter((l) => l.includes('DAL4 holding short of 36')), aired: v.session.radioLog.map(brief).filter((b) => /^DAL4: Ground, .*holding short/.test(b)) };
+    };
+    const full = play('full');
+    const quiet = play('quiet');
+    expect(full.lines.length).toBeGreaterThan(0);
+    expect(quiet.lines).toEqual([]);
+    expect(quiet.aired.length).toBe(full.lines.length);
+    expect(quiet.aired).toEqual(full.aired);
   });
 });

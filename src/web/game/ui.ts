@@ -10,6 +10,7 @@ import type { AtisReadout } from './atis.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
 import type { PanelCard } from './card.ts';
 import type { LogLine } from './event-log.ts';
+import { follows } from './log-follow.ts';
 import { filterLabel, filterLog, NOTHING_HEARD, type RadioLogEntry } from './radio-log.ts';
 import type { StatusBar } from './status-bar.ts';
 import type { Strip, StripBay } from './strips.ts';
@@ -116,7 +117,38 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
   cards.hidden = true;
 
   // Log.
-  const log =el('ol', 'log');
+  const log = el('ol', 'log');
+  // It stays at the bottom until the player scrolls up (3A.25, log-follow.ts); then a button over
+  // its bottom edge counts the lines they haven't seen, and goes back.
+  const unseenButton = el('button', 'unseen');
+  unseenButton.type = 'button';
+  unseenButton.hidden = true;
+  const logBox = el('div', 'log-box');
+  logBox.append(log, unseenButton);
+  let following = true;
+  let lastTop = 0;
+  let unseen = 0;
+  const showUnseen = () => {
+    if (following) unseen = 0;
+    unseenButton.hidden = unseen === 0;
+    unseenButton.textContent = `↓ ${unseen} new line${unseen === 1 ? '' : 's'}`;
+  };
+  /** Notes where the log is. Only notes: pinning it here would fight a slow scroll up, a pixel or two at a time. */
+  const lookAtLog = () => {
+    following = follows(following, lastTop, log);
+    lastTop = log.scrollTop;
+    showUnseen();
+  };
+  const logToBottom = () => {
+    log.scrollTop = log.scrollHeight;
+    lookAtLog();
+  };
+  log.addEventListener('scroll', lookAtLog);
+  unseenButton.addEventListener('click', logToBottom);
+  // The strips, the cards, the window: whatever changes its box, before the next paint.
+  new ResizeObserver(() => {
+    if (following) logToBottom();
+  }).observe(log);
   const fatal = el('p', 'fatal');
   fatal.hidden = true;
 
@@ -173,7 +205,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     input.setSelectionRange(start, end);
   }
 
-  side.append(bar, strips, exits, cards, fatal, log, form);
+  side.append(bar, strips, exits, cards, fatal, logBox, form);
 
   let lastStrips = '';
   let lastCards = '';
@@ -214,14 +246,16 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     },
     appendLines(lines) {
       if (lines.length === 0) return;
-      const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+      lookAtLog();
       for (const line of lines) {
         const item = el('li', line.kind);
         item.append(el('time', '', line.time), document.createTextNode(` ${line.kind === 'player' ? '› ' : ''}${line.text}`));
         log.append(item);
       }
       while (log.childElementCount > LOG_LIMIT) log.firstElementChild?.remove();
-      if (atBottom) log.scrollTop = log.scrollHeight;
+      unseen += lines.length;
+      if (following) logToBottom();
+      else showUnseen();
     },
     getInput: () => input.value,
     focusInput() {

@@ -1,10 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-15 (3A.24 done: 31L from the Zulu pad; before it, 3D.2)_
+_Last updated: 2026-12-16 (3A.25 done: the event log, pinned and roomier, and `?log=quiet`; before it, 3A.24)_
 
 ## Snapshot
 
-37 of 45 tasks done: 3A.1–3A.20, 3A.24, 3B.1–3B.11, 3C.1 and 3D.1–3D.4 (3A.22–3A.24 added).
+38 of 46 tasks done: 3A.1–3A.20, 3A.24, 3A.25, 3B.1–3B.11, 3C.1 and 3D.1–3D.4 (3A.22–3A.25 added).
+
+**3A.25:** the event log, pinned, with room, and less in it (Q: "only a few lines visible … always drifting
+up"). Web only, no sim code.
+- **It stays at the bottom whatever resizes,** until the player scrolls up; then "↓ N new lines" goes back.
+- **It keeps 8 lines (152 px).** Short of room, the strips and cards shrink and scroll instead.
+- **`?log=full|quiet`,** a dev switch, full until Q has played both. Quiet leaves out what's in the radio
+  log (pilots' calls, the player's instructions to them) and routine events.
 
 **3A.24:** 31L from the Zulu pad (Q, the 4s playtest: "i can route an aircraft onto it, but it can't
 loop back to takeoff"). On the 4s the pad had no way back: 31L refused since 3B.10, 31R not departing,
@@ -149,6 +156,21 @@ with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18
 Next: Q orders.
 
 ## Completed
+
+- [x] 3A.25 — The event log: pinned, with room, and less in it — done 2026-12-16 (me, inline on main).
+  Decisions in Deviations "3A.25". Verified:
+  - **The cause, reproduced** (KJFK seed 12345, 1280×720): the gap to the bottom 34 px with nothing selected,
+    160 with one aircraft, 225 with two, 260 after a line; the log 203, 77, 12 px high.
+  - **After, the same steps:** gap 0 at each; the log 203, 152, 152 px. Scrolled up (also 1 px at a time)
+    it stays there, the button counts, and a click goes back to the bottom.
+  - **Tests, red first:** `log-follow.test.ts` (5: a shrink, a scroll up, a growth, back at the bottom, stays
+    stopped); `event-log.test.ts` `logShows` (4); `radio-log.test.ts` (4: what quiet leaves out is in the
+    radio log; R, T and exits still echoed); `params.test.ts` `?log=` (2).
+  - **Quiet in the browser:** 5 lines in the log, 9 in the radio log, pilots' calls and a typed taxi only there;
+    a refused taxi and `tower exits` in the event log.
+  - typecheck exit 0; `npm test` **1392 of 1392** (1377 before); build exit 0.
+  - **Not run:** smoke and soak: they drive the sim directly, and no sim code changed.
+  - **Not verified: Q's play,** and quiet with voice on.
 
 - [x] 3A.24 — 31L from the Zulu pad — done 2026-12-15 (me, inline on main; committed 9075a75). Decisions
   in Deviations "3A.24". Verified:
@@ -1498,6 +1520,19 @@ Next: Q orders.
 
 ## Deviations & Decisions
 
+- **3A.25** (2026-12-16):
+  - **Quiet cuts the repeats, not just the routine** ([Builder], in the approved plan). Measured: routine
+    lines are about an eighth of the log; the player's echoes (156 in Q's 63-minute session of 12-15) and
+    pilots' calls (about 130 an hour, bot runs) are most of it, and both are in the radio log. Quiet should
+    leave about 10% (an estimate, not measured in play).
+  - **Departs from the plan:** it said quiet keeps a pilot's call the radio log doesn't have. One already
+    handed off isn't spoken when it arrives (P.14), so that call is in neither. Left out as routine: it's
+    tower's or ramp's by then. For Q to confirm.
+  - A call dropped from the frequency because the player called that flight first (P.16) is in neither too.
+  - **The cards pay for the room:** at 1280×720 with two selected, one card shows and the other is a scroll away.
+    The panel used to overflow there and cut off the console's bottom; it fits now.
+  - The radio log keeps its own 4 px rule (a fixed-height band; not reported as drifting).
+
 - **3A.24** (2026-12-15):
   - **A line on the pad's side, not the way back across 31L** (Q: "as long as 31L can be departure in
     this configuration"). 3B.10's refusal stays: the J side's front from the runway side is still a
@@ -2170,6 +2205,10 @@ Next: Q orders.
 
 ## Next Up
 
+- **Open from 3A.25, for Q:**
+  - Play with `?log=quiet` and without, and pick the default (full until then).
+  - Does the log stay put, and are 8 lines enough? Is one card in view with two selected acceptable?
+  - Handed-off flights' "holding short" and "at the ramp entrance" lines: left out of quiet. Right?
 - **Q orders the next task.** Eligible by PLAN:
   - 3A.22 (fuselage-only bodies, a dev switch), 3A.23 (the follower turning behind a leader moving off;
     maybe after 3A.22), 3A.21 (K3 for narrowbodies);
@@ -2177,11 +2216,11 @@ Next: Q orders.
 - **Q's verdicts, 2026-12-15 (the 31s session, 39 min):** help screen (3A.15) "great"; end report
   (3A.16) good, but gate holds' causes unclear (BACKLOG); T8's widebodies (3A.18) good; tug cancel
   (3A.17) good; automatic handoffs (3B.9) "wonderful, makes the busy a lot more fun" (still off by
-  default: Q's call). The event log still cluttered and drifting up (BACKLOG). Next: the 4s (3A.14).
+  default: Q's call). The event log still cluttered and drifting up: 3A.25.
+- **Q's verdict on the 4s (3A.14), 2026-12-15:** "has gone well, i'm getting a feel for the flow", but the
+  Zulu pad was broken there: 3A.24. Its separate checks (4R across 4L, K's lanes, K/B/J) weren't named.
 - **Open from 3A.24, for Q:** play it on the 4s (a plane to the pad, then `taxi 31L via Z`).
-- **Open from 3D.2, for Q:** play with `?pausecap=150` and without, and pick the default (off until
-  then); a different cap if 150 feels clipped. The WAVs to compare: `spikes/voice-loop/samples/pacing/`
-  (`Daniel-08-generated.wav` and `Daniel-08-capped.wav`). Committed c4f45f9.
+- **3D.2's pause cap, settled:** 150 ms by default, Q's pick (hosted-voice, Task 9); `?pausecap=off` leaves the pauses.
 - **Open from 3A.20, for Q:** the 31s soak's takeoffs 976 → 954 (acceptable?).
 - **Open from the batch, for Q:**
   - 3B.11: play `?misses=late` and `?misses=short` and pick the default (strict until then). `late` halves
@@ -2196,7 +2235,7 @@ Next: Q orders.
 - **Carry:**
   - **Q's play checks:** 3B.9 (draw to the front of a line and hand off), 3B.10 (stage on JA/JB with
     release times); 3A.15 (the filtered log, OUT, the notice); 3B.11 (`?misses=`); 3C.1 (the ATIS
-    readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes); 3A.20 (K/B/J, B/Q); 3D.2
-    (`?pausecap=150`); 3A.24 (the Zulu pad on the 4s).
+    readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes); 3A.20 (K/B/J, B/Q); 3A.24
+    (the Zulu pad on the 4s); 3A.25 (`?log=quiet`).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

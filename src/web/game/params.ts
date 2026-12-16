@@ -3,6 +3,7 @@
 import { configurationIdOf } from '../../airport/graph.ts';
 import type { Airport } from '../../airport/types.ts';
 import { MISSED_WINDOWS, type MissedWindows } from '../../sim/release.ts';
+import { LOG_DETAILS, type LogDetail } from './event-log.ts';
 import { DEFAULT_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from './traffic.ts';
 
 export type SeedParamResult = { ok: true; seed: number } | { ok: false; message: string };
@@ -40,6 +41,16 @@ export function parseMissesParam(search: string): MissesParamResult {
   if (raw === '') return { ok: true, misses: 'strict' };
   if ((MISSED_WINDOWS as readonly string[]).includes(raw)) return { ok: true, misses: raw as MissedWindows };
   return { ok: false, message: `Bad misses "${raw}": use strict, late or short, e.g. ?misses=late.` };
+}
+
+export type LogParamResult = { ok: true; log: LogDetail } | { ok: false; message: string };
+
+/** `?log=full|quiet` (dev only, 3A.25): how much the event log says (event-log.ts). Absent or empty: full, until Q has played both. */
+export function parseLogParam(search: string): LogParamResult {
+  const raw = new URLSearchParams(search).get('log') ?? '';
+  if (raw === '') return { ok: true, log: 'full' };
+  if ((LOG_DETAILS as readonly string[]).includes(raw)) return { ok: true, log: raw as LogDetail };
+  return { ok: false, message: `Bad log "${raw}": use full or quiet, e.g. ?log=quiet.` };
 }
 
 export type PauseCapParamResult = { ok: true; pauseCapMs: number | null } | { ok: false; message: string };
