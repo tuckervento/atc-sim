@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-15 (Task 5)_
+_Last updated: 2026-12-15 (Tasks 6 and 7)_
 
 ## Snapshot
 
-7 of 10 tasks done (Tasks 0–9): 0, 1, 2, 3, 4, 5 and 8. Task 7 is built and waits for Task 6 for its last check.
-All on branch `hosted-voice`, not pushed. Left: 6, then 9.
+9 of 10 tasks done (Tasks 0–9): all but 9, going live, which starts with Q's one-time steps.
+All on branch `hosted-voice`, not pushed and not merged to `main`.
 
 ## Completed
 
@@ -50,17 +50,25 @@ All on branch `hosted-voice`, not pushed. Left: 6, then 9.
   - The two inputs that crashed the server before this task (below) no longer do.
   - Not checked: Fly's proxy (its client address header, its idle timeout), and a real laptop going to sleep.
 
-## In Progress
+- [x] Task 6 — Public config, server-side airports, and `--public` in main — done 2026-12-15 — verified:
+  - `npm run typecheck` exit 0; `npm test` **1376 of 1376** (17 new). Seen red first, but for three that
+    passed on arrival; each was made to fail by breaking what it covers.
+  - **The real server ran in public mode** from a folder with only the files the Dockerfile copies, real keys,
+    and a $0.25 budget: wrong password 4401, none 4408, another site 403, right one `hello`. A restart kept the
+    day's total. The password was in neither run's console output. 107 MB of memory at most, of Fly's 256.
+  - Failed log writes, oversized messages and unreadable addresses no longer end the process.
+- [x] Task 7 — Voice in the production build — done 2026-12-15 — verified:
+  - `npm test` 1330 of 1330 at its commit (12 new). The password field's code is only in a build with
+    `VITE_VOICE_SERVER_URL`.
+  - In Chrome against a stub server: the field and its note; empty plays typed and loads no voice code; a
+    wrong password says so and a reload asks again; the right one is trimmed, sent first, stored and reused.
+  - **In Chrome against the real public server, with real services:** four pilot lines played with no gaps, and
+    two spoken instructions were heard, understood and read back (pipeline 0.82 s and 1.21 s; $1.78/hr).
+    They were spoken by a synthesized voice (`atcTransmitSpeech`), not a person at a microphone.
+  - Stopping that server mid-session: said once, typed commands applied, pilots answered in the radio log.
+  - Paid: $0.0265 in all. **Nobody has listened to it yet:** how it sounds is Q's to judge.
 
-- **Task 7 — Voice in the production build.** Plan approved 2026-12-15; steps 1–4 and 6 done (`2a8c9b3`).
-  **This doesn't block Task 6.** Remaining: step 5 against the real public-mode server, with audio, once
-  Task 6 has built it.
-  - `npm test` 1330 of 1330 (12 new). The password field's code is only in a build with `VITE_VOICE_SERVER_URL`.
-  - Checked in Chrome, production build, against a stub server: the field and its note show; empty plays
-    typed, loads no voice code and contacts nothing; a wrong password logs its reason and a reload asks
-    again; the right one is trimmed, sent first as `auth`, stored, and used by a reload.
-  - After the server drops mid-session: the log says so once, typed commands apply, pilots answer in the
-    radio log, the clock runs.
+## In Progress
 
 ## Blocked
 
@@ -111,6 +119,16 @@ All on branch `hosted-voice`, not pushed. Left: 6, then 9.
     slot. It loses voice after 20–40 s and has to reload. Local mode doesn't ping.
   - **The lockout counts an IPv6 /64 as one address** (`lockKey`).
 - **2026-12-15, Task 5:** refusals are logged with the reason only, never the address or what was sent.
+- **2026-12-15, Task 6, additions to PLAN that Q approved:**
+  - **A log that can't be written** costs that session its log, said once on the console. It used to end the
+    server. Both modes.
+  - **While `spend.json` can't be saved, no paid request is taken,** so a restart can't spend the same money twice.
+  - **Hosted log limits:** 5 MB a session, 800 MB in all. Past that, sessions play without a log. Nothing is deleted.
+  - **Settings that would turn everyone away stop the server:** a password with spaces at an end or over 200
+    characters, and origins or hostnames a browser would never send. `fly.toml`'s `CHANGE-ME` is one.
+  - `--port` is refused with `--public` too. README runs it with `node --env-file=.env.local`.
+- **2026-12-15, Task 6:** PLAN's limits were checked against the real game. Longest spoken line 153 of 300, longest
+  transcript 175 of 1000, context at simulated peak 3,673 of 13,956 characters.
 - **2026-12-15, Task 4:** `fail()` prunes every expired entry, so addresses that never return are forgotten.
 - **2026-12-15, Task 7:**
   - On a 4401 the seed also leaves the URL. With it there, a reload skips setup and never asks again.
@@ -119,20 +137,10 @@ All on branch `hosted-voice`, not pushed. Left: 6, then 9.
   - The image also copies `data/airlines.json`, which `callsigns.ts` imports. PLAN missed it.
   - `--ha=false` on the deploy. Fly adds spare machines by default, and each would have its own budget.
   - `fly.toml` names the machine size (design), and uses `[mounts]`, as Fly's docs do for one mount.
-- **For Task 6, needed before go-live: a full disk crashes the server.** Checked 2026-12-15 with a log writer
-  that fails: the process ends, whether it's the session's first row or a later one, and it would again on
-  every restart once someone connects. `log` rows have no limit on size or number, so a client with the
-  password could fill the 1 GB volume. It needs a cap on them, and a failed write mustn't end the process.
-  (This corrects Task 3's note here, which said only that `spend.json` couldn't be written.)
-- **For Task 6:** PLAN's `maxContextChars` was worked out to keep `CEILING_USD.interpret` true. The reservation
-  no longer depends on it, so it's only a limit on misuse now.
-- **For Task 6:** README already describes `--public` as finished. Check it against what's built.
-- **2026-12-15, a quiet log once voice is lost (Q: "yes quiet the log"):** beyond PLAN. The loss is logged
-  once; after it, a pilot line that can't be voiced adds no "Voice: … failed" row. The words stay in the
-  radio log, and pressing Space still says the transmission failed. `npm test` 1332 of 1332 (2 new, each
-  seen red first); checked in Chrome by dropping the stub server mid-session.
 - **Open for Q before Task 9:** the pause cap's default (Phase 3, 3D.2) is still off; production follows it.
 
 ## Next Up
 
-- Task 6 — Public config, server-side airports, and `--public` in main. Then Task 7's last check.
+- Task 9 — Go live. It starts with Q's one-time steps (PLAN, Task 9; README, "Hosted voice"), and the branch
+  has to reach `main`, since CI deploys from there. Untested until then: the Docker image's build, `fly.toml`
+  against flyctl, and Fly's proxy.
