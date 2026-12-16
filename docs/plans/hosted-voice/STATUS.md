@@ -1,10 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-15 (Task 1)_
+_Last updated: 2026-12-15 (Tasks 2, 4, 7 and 8)_
 
 ## Snapshot
 
-2 of 10 tasks done (Tasks 0–9): 0 and 1, on branch `hosted-voice`, not pushed. Nothing in flight.
+5 of 10 tasks done (Tasks 0–9): 0, 1, 2, 4 and 8. Task 7 is built and waits for Task 6 for its last check.
+All on branch `hosted-voice`, not pushed. Left: 3 → 5 → 6, in that order, then 9.
 
 ## Completed
 
@@ -21,7 +22,31 @@ _Last updated: 2026-12-15 (Task 1)_
     with `case 'auth'` made to throw.
   - Not checked in a browser: the client ran against the fake socket only. Task 7 has the manual check.
 
+- [x] Task 2 — A spend budget that reserves, settles and persists — done 2026-12-15 — verified:
+  - `npm run typecheck` exit 0; `npm test` **1313 of 1313** (11 new), each new test seen red first.
+  - The malformed-file test first went red for a wrong reason (a missing import); it was rechecked
+    against a plain `JSON.parse` and failed for the right one.
+- [x] Task 4 — Lockout — done 2026-12-15 — verified: `npm test` **1318 of 1318** (5 new). Four were seen red
+  first; `one IP's failures don't lock another` passed on arrival, since entries are keyed by address.
+- [x] Task 8 — Fly deploy, CI, docs — done 2026-12-15 — verified:
+  - typecheck exit 0; `npm test` 1330 of 1330; `vite build` exit 0.
+  - The workflow's `needs` and `if` read back as PLAN has them. `action-validator` wouldn't run.
+  - The image's files, copied to an empty folder with `npm ci --omit=dev`, import `server.ts`, `cloud.ts`
+    and `prompt.ts`.
+  - **Not verified:** the image has never been built and `fly.toml` has never met flyctl. Fly's docs don't
+    list the size name `shared-cpu-1x`, so that's unconfirmed. All three are Task 9's.
+
 ## In Progress
+
+- **Task 7 — Voice in the production build.** Plan approved 2026-12-15; steps 1–4 and 6 done (`2a8c9b3`).
+  **This doesn't block Task 3.** Remaining: step 5 against the real public-mode server, with audio, once
+  Task 6 has built it.
+  - `npm test` 1330 of 1330 (12 new). The password field's code is only in a build with `VITE_VOICE_SERVER_URL`.
+  - Checked in Chrome, production build, against a stub server: the field and its note show; empty plays
+    typed, loads no voice code and contacts nothing; a wrong password logs its reason and a reload asks
+    again; the right one is trimmed, sent first as `auth`, stored, and used by a reload.
+  - After the server drops mid-session: the log says so once, typed commands apply, pilots answer in the
+    radio log, the clock runs. See the open question below.
 
 ## Blocked
 
@@ -39,6 +64,33 @@ _Last updated: 2026-12-15 (Task 1)_
 - **For Task 7:** `startVoice` wraps every failure as "no voice server at … Start one with npm run
   voice-server", and gives up after 3 s. Production needs `closeReason`'s text alone.
 
+- **2026-12-15, which plan:** `cloudflare-later/` holds a Cloudflare rewrite of this plan. Q approved this
+  cycle on the stated reading that Fly is current and Cloudflare is parked.
+- **2026-12-15, four tasks in one cycle,** at Q's request. 7 and 8 were built by helpers in worktrees, and
+  reviewed and merged here.
+- **2026-12-15, correction to Task 0:** its caller list was wrong. It searched `src/` only, and
+  `tools/interp-check.ts` and `tools/voice-regression/run.ts` use `SpendMeter` too. Both are updated.
+- **2026-12-15, Task 2:**
+  - A failed, cancelled or dropped request settles at $0, as it was charged before. **Task 3 must replace
+    those zeros with real costs** (`charged` and `drop` in `connection.ts`).
+  - A cap, ceiling or cost that isn't a real amount throws. NaN would otherwise pass any cap.
+  - `SpendMeter`'s refusal adds `+ $X in flight` when something is.
+  - `ConnectionDeps.meter` is typed `Budget` but keeps its name; Task 3 renames it.
+- **2026-12-15, Task 4:** `fail()` prunes every expired entry, so addresses that never return are forgotten.
+- **2026-12-15, Task 7:**
+  - On a 4401 the seed also leaves the URL. With it there, a reload skips setup and never asks again.
+  - PLAN's two DOM tests of the setup screen became browser checks: the repo has no DOM test library.
+- **2026-12-15, Task 8:**
+  - The image also copies `data/airlines.json`, which `callsigns.ts` imports. PLAN missed it.
+  - `--ha=false` on the deploy. Fly adds spare machines by default, and each would have its own budget.
+  - `fly.toml` names the machine size (design), and uses `[mounts]`, as Fly's docs do for one mount.
+- **For Task 5:** count an IPv6 address by its /64 for the lockout (from the Cloudflare draft): one person
+  usually has the whole /64, so locking single addresses wouldn't stop them.
+- **For Task 6:** README already describes `--public` as finished. Check it against what's built.
+- **Open question for Q:** after a drop, or once the day's budget is spent, every pilot line adds a "Voice:
+  … failed" row to the event log for the rest of the session. Typed play works, but the log is noisy.
+- **Open for Q before Task 9:** the pause cap's default (Phase 3, 3D.2) is still off; production follows it.
+
 ## Next Up
 
-- Task 2 — A spend budget that reserves, settles and persists.
+- Task 3 — Connection: reserve/settle, turn limits, request limits.
