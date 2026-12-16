@@ -14,6 +14,7 @@ import { junctionName } from '../airport/graph.ts';
 import type { EdgeId, NodeId, RunwayId } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { correctedEnd, handoffStands, type Command, type Continue, type Correction, type Cross, type HoldShort, type HoldShortTarget, type Instruction, type Taxi } from './commands.ts';
+import { mishear } from './mistakes.ts';
 import { resolveRoute, type RouteAmbiguous, type RoutePath, type RouteStart, type RouteUnable } from './route.ts';
 import { copyCrossings, holdPointStop, nextStop, nodeAt, stopsAhead } from './stops.ts';
 import { callTow, towOf } from './tow.ts';
@@ -154,12 +155,25 @@ function applyTaxi(sim: Sim, ac: Aircraft, taxi: Taxi): void {
   for (const target of taxi.holdShort) {
     if (target.kind === 'runway') crossings = withdrawCrossing(sim, crossings, target.name);
   }
-  if (settle(sim, ac, taxi, rerouteFromHere(sim, ac, taxi, crossings))) {
+  const reroute = rerouteFromHere(sim, ac, taxi, crossings);
+  const heard = misheardTaxi(sim, ac, taxi, reroute, crossings);
+  if (heard ? settle(sim, ac, heard, rerouteFromHere(sim, ac, heard, crossings)) : settle(sim, ac, taxi, reroute)) {
     ac.holdPosition = false;
     ac.refusedTaxi = null;
+    ac.misheard = heard && copyTaxi(taxi);
   } else {
     ac.refusedTaxi = copyTaxi(taxi);
   }
+}
+
+/** `taxi` as the pilot mishears it (mistakes.ts, 3C.2), if they do. null if not, if they couldn't follow it as said, or if they got the last one wrong. */
+function misheardTaxi(sim: Sim, ac: Aircraft, taxi: Taxi, reroute: Reroute, crossings: CrossingClearance[]): Taxi | null {
+  // They got the last one wrong: they listen to this one.
+  if (ac.misheard !== null) return null;
+  const pathOf = (r: Reroute) => (r.kind === 'ok' && stopProblem(sim, r.updated) === null ? (r.updated.clearance?.path ?? null) : null);
+  const path = pathOf(reroute);
+  if (path === null) return null;
+  return mishear(sim, taxi, { start: routeStartOf(ac).start, path, route: (heard) => pathOf(rerouteFromHere(sim, ac, heard, crossings)) });
 }
 
 /**
@@ -276,12 +290,15 @@ function applyCorrection(sim: Sim, ac: Aircraft, correction: Correction): void {
     if (target.kind === 'runway') crossings = withdrawCrossing(sim, crossings, target.name);
   }
   if (refused) {
-    ac.refusedTaxi = settle(sim, ac, correction, rerouteFromHere(sim, ac, taxi, crossings)) ? null : taxi;
+    const taken = settle(sim, ac, correction, rerouteFromHere(sim, ac, taxi, crossings));
+    ac.refusedTaxi = taken ? null : taxi;
+    if (taken) ac.misheard = null;
     return;
   }
   if (!clearance) throw new Error(`${ac.callsign}: a correction base with no clearance and no refused taxi`);
   const fromStart = rerouteFromStart(sim, ac, clearance, taxi, crossings);
-  settle(sim, ac, correction, fromStart.kind !== 'ok' && correction.via !== null ? rerouteFromHere(sim, ac, taxi, crossings) : fromStart);
+  // Taken, it's the pilot's word on the route now: a mistake in the taxi (3C.2) is answered.
+  if (settle(sim, ac, correction, fromStart.kind !== 'ok' && correction.via !== null ? rerouteFromHere(sim, ac, taxi, crossings) : fromStart)) ac.misheard = null;
 }
 
 // ---------------------------------------------------------------------------------------------

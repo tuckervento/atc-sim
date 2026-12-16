@@ -7,6 +7,7 @@ import { Radio, type Clock } from '../../voice/radio.ts';
 import { silentSink } from '../../voice/silent-sink.ts';
 import { voiceNamed } from '../../voice/voices.ts';
 import { formatSimTime, type LogDetail } from './event-log.ts';
+import type { ErrorRate } from './params.ts';
 import { filterLog, filterLabel, NOT_UNDERSTOOD, NOTHING_HEARD, typedRow, type RadioLogEntry } from './radio-log.ts';
 import { extendTo, sendText, startDraft } from './route-draw.ts';
 import { advance, applyHeard, createSession, requestCrossing, submit, type Session } from './session.ts';
@@ -46,11 +47,11 @@ class FakeClock implements Clock {
  * A TEST session on the silent radio (each line 2 s on a fake clock), with DAL4, a T1 departure,
  * at ramp 7's edge (rb7), on ground's frequency.
  */
-function silent(logDetail: LogDetail = 'full'): { session: Session; speaker: Speaker; clock: FakeClock; radio: Radio } {
+function silent(logDetail: LogDetail = 'full', errors: ErrorRate = 'off'): { session: Session; speaker: Speaker; clock: FakeClock; radio: Radio } {
   const clock = new FakeClock();
   const radio = new Radio(silentSink(clock, () => 2000), clock);
   const speaker = createSpeaker({ airport: TEST, seed: 1, radio, replayed: () => false });
-  const session = createSession(TEST, { seed: 1, radio: speaker, logDetail });
+  const session = createSession(TEST, { seed: 1, radio: speaker, logDetail, errors });
   addAircraft(session.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
   return { session, speaker, clock, radio };
 }
@@ -251,5 +252,26 @@ describe('the event log on ?log=quiet (3A.25): what it leaves out is in the radi
     expect(quiet.lines).toEqual([]);
     expect(quiet.aired.length).toBe(full.lines.length);
     expect(quiet.aired).toEqual(full.aired);
+  });
+});
+
+describe("a pilot's mistake (3C.2), to the player", () => {
+  it('is in the readback on the air; the record the strips show keeps what the player said, and so does a correction', () => {
+    const v = silent('full', 'high');
+    Object.assign(v.session.sim, { mistakes: 1 }); // every chance taken; only the hold-short can go wrong here
+    const held = { holdShort: [{ kind: 'taxiway', name: 'C' }] };
+    const aired = () => {
+      v.clock.advanceTo(v.clock.t + 5000);
+      return v.speaker.trace.at(-1)?.text;
+    };
+    const flown = () => v.session.sim.world.aircraft.find((a) => a.callsign === 'DAL4')?.clearance?.taxi;
+    send(v.session, 'DAL4 taxi ramp T2 via #7 A hs C');
+    expect(aired()).not.toMatch(/hold|short|Charlie/i);
+    expect(v.session.understood.get('DAL4')?.taxi).toMatchObject(held);
+    expect(flown()?.holdShort).toEqual([]);
+    send(v.session, 'DAL4 neg hs C');
+    expect(aired()).toMatch(/short (of )?Charlie/i);
+    expect(v.session.understood.get('DAL4')?.taxi).toMatchObject(held);
+    expect(flown()).toMatchObject(held);
   });
 });

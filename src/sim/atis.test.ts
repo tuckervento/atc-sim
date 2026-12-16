@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { ATIS_INTERVAL_S, nextLetter } from './atis.ts';
+import { ATIS_INTERVAL_S, atisOf, nextLetter } from './atis.ts';
 import { addAircraft, createSim, drainEvents, stateHash, step, type SimEvent } from './sim.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -26,7 +26,7 @@ describe('the ATIS letter (3C.1)', () => {
     expect(a.events.length).toBeGreaterThanOrEqual(6);
     expect(a.events.length).toBeLessThanOrEqual(12);
     expect(ATIS_INTERVAL_S).toEqual([40 * 60, 70 * 60]);
-    const start = createSim(TEST, { seed: 7 }).world.atis;
+    const start = atisOf(createSim(TEST, { seed: 7 }));
     expect(start).toMatchObject({ letter: expect.stringMatching(/^[A-Z]$/), sinceTick: 0 });
     let prev = start.letter;
     let prevTick = 0;
@@ -40,11 +40,11 @@ describe('the ATIS letter (3C.1)', () => {
     }
     expect(a.sim.world.atis).toMatchObject({ letter: prev, sinceTick: prevTick });
     // Other seeds start elsewhere, and the letter is in the state hash.
-    const starts = new Set([1, 2, 3, 4, 5, 6].map((s) => createSim(TEST, { seed: s }).world.atis.letter));
+    const starts = new Set([1, 2, 3, 4, 5, 6].map((s) => atisOf(createSim(TEST, { seed: s })).letter));
     expect(starts.size).toBeGreaterThan(2);
     const sim = createSim(TEST, { seed: 7 });
     const h = stateHash(sim);
-    sim.world.atis.letter = sim.world.atis.letter === 'A' ? 'B' : 'A';
+    atisOf(sim).letter = atisOf(sim).letter === 'A' ? 'B' : 'A';
     expect(stateHash(sim)).not.toBe(h);
   });
 
@@ -60,24 +60,33 @@ describe('the ATIS letter (3C.1)', () => {
   it("a departure checks in with the current letter, the one the ATIS changed to after the session's first change", () => {
     found = undefined;
     const sim = createSim(TEST, { seed: 7 });
-    const first = sim.world.atis.letter;
+    const first = atisOf(sim).letter;
     const { run } = checkIn(sim);
     expect(run()).toMatchObject({ type: 'check-in', callsign: 'DAL4', atis: first });
     // After a change: the new letter.
     found = undefined;
     const later = createSim(TEST, { seed: 7 });
-    step(later, later.world.atis.nextTick);
-    expect(later.world.atis.letter).not.toBe(first);
+    step(later, atisOf(later).nextTick);
+    expect(atisOf(later).letter).not.toBe(first);
     const second = checkIn(later);
-    expect(second.run()).toMatchObject({ type: 'check-in', atis: later.world.atis.letter });
+    expect(second.run()).toMatchObject({ type: 'check-in', atis: atisOf(later).letter });
   });
 
   it('C9 still overrides it: a letter the player gave the aircraft is the one it reports', () => {
     found = undefined;
     const sim = createSim(TEST, { seed: 7 });
     const { dal4, run } = checkIn(sim);
-    const other = nextLetter(nextLetter(sim.world.atis.letter));
+    const other = nextLetter(nextLetter(atisOf(sim).letter));
     dal4.advisories.atis = { letter: other, altimeter: null };
     expect(run()).toMatchObject({ type: 'check-in', atis: other });
+  });
+
+  it('off (3C.2): no letter, none announced, and a check-in without one', () => {
+    found = undefined;
+    const sim = createSim(TEST, { seed: 7, atis: false });
+    expect(sim.world.atis).toBeNull();
+    expect(checkIn(sim).run()).toMatchObject({ type: 'check-in', callsign: 'DAL4', atis: null });
+    step(sim, 80 * MINUTE);
+    expect(drainEvents(sim).filter((e) => e.type === 'atis-changed')).toEqual([]);
   });
 });

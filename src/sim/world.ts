@@ -33,6 +33,8 @@ export interface Sim {
   readonly autoHandoffs: boolean;
   /** The options: what a missed release window costs (release.ts `MissedWindows`, 3B.11). */
   readonly missedWindows: MissedWindows;
+  /** The options: the chance a pilot gets a taxi, or the ATIS letter, wrong (mistakes.ts, 3C.2). 0: never. */
+  readonly mistakes: number;
 }
 
 /**
@@ -83,8 +85,15 @@ export interface World {
   tows: Tow[];
   /** The traffic manager (traffic-manager.ts, 3B.5). null: none. */
   trafficManager: TrafficManagerState | null;
-  /** The current ATIS information letter (atis.ts, 3C.1). */
-  atis: AtisState;
+  /** The current ATIS information letter (atis.ts, 3C.1). null: the session has no ATIS (3C.2). */
+  atis: AtisState | null;
+  /** Pilots' mistakes (mistakes.ts, 3C.2). null: none are made. */
+  mistakes: MistakesState | null;
+}
+
+/** Pilots' mistakes (mistakes.ts): their own generator, so their draws move nothing else. */
+export interface MistakesState {
+  rng: Rng;
 }
 
 /** The ATIS letter and when it changed, so a pilot reading back an old one can be told from the current (3C.2). */
@@ -646,6 +655,11 @@ export interface Aircraft {
    * in that time corrects this taxi, so its destination stands (P.20). null: none.
    */
   refusedTaxi: Taxi | null;
+  /**
+   * The taxi as the player said it, while the pilot flies it as they misheard it (mistakes.ts, 3C.2):
+   * `clearance` has the pilot's. Until the next taxi or route correction it takes. null: it heard right.
+   */
+  misheard: Taxi | null;
   status: AircraftStatus;
   /**
    * The aircraft whose body sets its nearest stop point (see-and-avoid, traffic.ts), whether

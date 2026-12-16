@@ -17,7 +17,7 @@ import { destinationOf } from './destination.ts';
 import { formatSimTime, initialLog, logEvents, logShows, type LogDetail, type LogContext, type LogLine, type LogState } from './event-log.ts';
 import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
-import { DEFAULT_ERROR_RATE, type ErrorRate } from './params.ts';
+import { MISTAKE_CHANCE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, levelTurnaround, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, trafficManagerFor, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
 import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
@@ -42,7 +42,7 @@ export interface SessionOptions {
   startAtFirstCall?: boolean;
   /** The traffic level, a fraction of the configuration's peak in the data (3A.3). Default DEFAULT_LEVEL (moderate, Q). */
   level?: TrafficLevel;
-  /** How often pilots make mistakes, chosen at setup (3A.4). Kept on the session; no effect until 3C.2. Default low. */
+  /** How often pilots make mistakes, chosen at setup (3A.4; MISTAKE_CHANCE). ATIS comes with them (Q, 3C.2). Default off: neither. */
   errors?: ErrorRate;
   /** Ground stops, chosen at setup (3B.5; Q: "hard mode"). Default false. */
   groundStops?: boolean;
@@ -84,7 +84,7 @@ export interface Session {
   readonly seed: number;
   /** The time of day the session opened, minutes after midnight (time-of-day.ts): the status bar's clock and release times are in it (3B.1). */
   readonly startOfDayMin: number;
-  /** Pilot mistakes, as chosen at setup (3A.4); read from 3C.2. */
+  /** Pilot mistakes, as chosen at setup (3A.4). */
   readonly errors: ErrorRate;
   /** The tick the session opened: its first call (P.8), or 0. The averages run from it (3A.5). */
   openedTick: number;
@@ -171,6 +171,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     terminals.set(f.callsign, f.terminal ?? null);
     return f;
   };
+  const errors = options.errors ?? 'off';
   const trafficManager = trafficManagerFor(options.level ?? DEFAULT_LEVEL, options.groundStops ?? false);
   const sim = createSim(index, {
     seed: options.seed,
@@ -194,6 +195,9 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     ...(trafficManager ? { trafficManager } : {}),
     autoHandoffs: options.autoHandoffs ?? false,
     missedWindows: options.missedWindows ?? 'strict',
+    mistakes: MISTAKE_CHANCE[errors],
+    // Q (3C.2): "ATIS only being enabled if pilot mistakes are not disabled": an old letter is one of them.
+    atis: errors !== 'off',
   });
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
@@ -204,7 +208,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     sim,
     seed: options.seed,
     startOfDayMin: SESSION_START_MIN,
-    errors: options.errors ?? DEFAULT_ERROR_RATE,
+    errors,
     openedTick: 0,
     endedByPlayer: null,
     traffic: { live: peak !== null, skipped: traffic.skipped },

@@ -8,6 +8,7 @@ import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { AIRCRAFT_TYPES } from './aircraft-types.ts';
+import { atisOf } from './atis.ts';
 import { departurePlanFor, departurePlansFor } from './ramp.ts';
 import { reserveParked } from './reservations.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, entrancesFor, footprintsOverlap, gatesFor, getAircraft, getGate, getGateHolds, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
@@ -835,7 +836,7 @@ describe('departures', () => {
     const cruise = sim.world.aircraft[0]?.cruiseMps;
     const events = runUntil(sim, (e) => e.type === 'check-in', 10 * 60 * 10);
     expect(events.map((e) => e.type)).toEqual(['pushback', 'check-in']);
-    expect(events.at(-1)).toEqual({ type: 'check-in', tick: sim.world.tick, callsign: 'JBU1', rampHandoff: 'rh7', taxilane: '7', atis: sim.world.atis.letter, release: null });
+    expect(events.at(-1)).toEqual({ type: 'check-in', tick: sim.world.tick, callsign: 'JBU1', rampHandoff: 'rh7', taxilane: '7', atis: atisOf(sim).letter, release: null });
     const jbu = getAircraft(sim, 'JBU1');
     // Ground's now, stopped with its nose on the ramp edge, having come down lane 7, at its own speed again.
     expect(jbu).toMatchObject({ controller: 'ground', status: 'idle', speedMps: 0, clearance: null });
@@ -856,7 +857,7 @@ describe('departures', () => {
     expect(getAircraft(sim, 'DAL4')).toMatchObject({ controller: 'ramp', status: 'parked' });
     const events = runUntil(sim, (e) => e.type === 'check-in', 10 * 60 * 10);
     expect(events.map((e) => e.type)).toEqual(['pushback', 'check-in']);
-    expect(events.at(-1)).toEqual({ type: 'check-in', tick: sim.world.tick, callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: sim.world.atis.letter, release: null });
+    expect(events.at(-1)).toEqual({ type: 'check-in', tick: sim.world.tick, callsign: 'DAL4', rampHandoff: 'rhKF', taxilane: 'KF', atis: atisOf(sim).letter, release: null });
     const dal4 = getAircraft(sim, 'DAL4');
     expect(dal4).toMatchObject({ controller: 'ground', status: 'idle', speedMps: 0 });
     expect(dal4.location).toMatchObject({ kind: 'node', node: KJFK.airport.rampHandoffs.find((h) => h.id === 'rhKF')?.node });

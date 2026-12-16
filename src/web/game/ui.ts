@@ -387,6 +387,7 @@ export function buildStatusBar(onAtis: () => void): StatusBarView {
   return {
     element,
     set(bar, paused) {
+      atis.hidden = bar.atis === null;
       atis.textContent = bar.atis;
       clock.textContent = paused ? `${bar.clock} · PAUSED` : bar.clock;
       clock.classList.toggle('paused', paused);
@@ -430,6 +431,15 @@ const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = 
   {
     title: 'Drawing a route',
     lines: ['Click along taxiways', 'Option-click marks a hold-short or a crossing', 'Enter or right-click sends it', 'Backspace undoes the last leg', 'Esc drops it'],
+  },
+  {
+    title: 'A wrong readback',
+    lines: [
+      'Pilots do what they read back: correct them before they get there',
+      'Say “negative, …”, or type neg: neg via A F Z · neg turn L:B · neg hs B',
+      'Or give the whole taxi again',
+      'An old ATIS letter at check-in: “information Victor is current”, or atis V',
+    ],
   },
   {
     title: 'Keys (for the selected aircraft)',

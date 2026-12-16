@@ -84,11 +84,18 @@ export function parseRadioFxParam(search: string): RadioFxParamResult {
   return { ok: false, message: `Bad radiofx "${raw}": use on or off, e.g. ?radiofx=on.` };
 }
 
-/** How often pilots make mistakes (PRD §4.1, §4.6): chosen at setup (3A.4), used from 3C.2. */
+/** How often pilots make mistakes (PRD §4.1, §4.6): chosen at setup (3A.4), made by the sim (mistakes.ts, 3C.2). */
 export const ERROR_RATES = ['off', 'low', 'medium', 'high'] as const;
 export type ErrorRate = (typeof ERROR_RATES)[number];
 /** PRD §4.1: "low by default". */
 export const DEFAULT_ERROR_RATE: ErrorRate = 'low';
+
+/**
+ * The chance that a pilot gets a taxi, or the ATIS letter at check-in, wrong. Q (2026-12-16) picked
+ * about 1–2, 4 and 8 mistakes an hour at their pace: some 95 taxis an hour, 4 in 5 of which can go
+ * wrong (mistakes.ts MAX_TRIES), and 26 check-ins.
+ */
+export const MISTAKE_CHANCE: Readonly<Record<ErrorRate, number>> = { off: 0, low: 0.015, medium: 0.039, high: 0.078 };
 
 /** What the setup screen chooses (3A.4). */
 export interface Setup {

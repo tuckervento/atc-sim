@@ -156,6 +156,7 @@ import { admit, dropMovement, finishMovement, holdsEnd, parkedBlocksWay, parkedC
 import { drawRelease, expectedTaxiOutS, type ReleaseOptions } from './release.ts';
 import { createRng, nextFloat, nextInRange, type Rng } from './rng.ts';
 import { meterDepartures } from './metering.ts';
+import { reportedLetter } from './mistakes.ts';
 import { nodeAt } from './stops.ts';
 import { groundStopOf } from './traffic-manager.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
@@ -1742,8 +1743,9 @@ function checkIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   finishMovement(sim, ac.callsign);
   Object.assign(ac, { controller: 'ground', status: 'idle', cruiseMps: r.pilotCruiseMps ?? ac.cruiseMps, blockedBy: null });
   sim.world.ramp.aircraft = sim.world.ramp.aircraft.filter((x) => x !== r);
-  // What the player told it (C9) over the current letter (atis.ts).
-  const atis = ac.advisories.atis?.letter ?? sim.world.atis.letter;
+  // What the player told it (C9) over the current letter (atis.ts), which a pilot may have missed (mistakes.ts). None without ATIS.
+  const current = sim.world.atis?.letter ?? null;
+  const atis = ac.advisories.atis?.letter ?? (current === null ? null : reportedLetter(sim, current));
   const releases = sim.ramp.releases;
   if (releases !== null && ac.role === 'departure') {
     const tick = drawRelease(sim.world.ramp.releaseRng, releases.share, sim.world.tick, expectedTaxiOutS(sim, handoff.node), releases.lateS);

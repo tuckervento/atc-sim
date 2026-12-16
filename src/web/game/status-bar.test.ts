@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
+import { atisOf } from '../../sim/atis.ts';
 import { departureDemand, meterCapacity } from '../../sim/metering.ts';
 import { addAircraft, step } from '../../sim/sim.ts';
 import { createSession, submit } from './session.ts';
@@ -8,9 +9,9 @@ import { countsText, statusBar } from './status-bar.ts';
 
 describe('the status bar (3A.6): clock, configuration, pending tower requests, counts', () => {
   it("a fresh TEST session: 14:00 (the time of day, 3B.1) and 0:00 elapsed, west's runways and roles, no requests, placeholder counts", () => {
-    const s = createSession(loadAirport(testAirport), { seed: 1 });
+    const s = createSession(loadAirport(testAirport), { seed: 1, errors: 'low' });
     expect(statusBar(s)).toEqual({
-      atis: `ATIS ${s.sim.world.atis.letter} ▸`,
+      atis: `ATIS ${atisOf(s.sim).letter} ▸`,
       clock: '14:00',
       elapsed: '0:00',
       config: '27 DEP/ARR · 36 ARR',
@@ -19,6 +20,10 @@ describe('the status bar (3A.6): clock, configuration, pending tower requests, c
       out: { text: `OUT 0/${meterCapacity(s.sim)}`, holding: false },
       counts: 'DEP — ARR — · — · —/h · peak —/h · unauth —',
     });
+  });
+
+  it("no ATIS with pilots' mistakes off (3C.2)", () => {
+    expect(statusBar(createSession(loadAirport(testAirport), { seed: 1, errors: 'off' })).atis).toBeNull();
   });
 
   it("a crossing asked of tower shows until it's approved", () => {

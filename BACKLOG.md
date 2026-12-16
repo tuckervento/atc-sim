@@ -78,7 +78,7 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
 - **Why a gate hold** (Q, 2026-12-15, on the end report: "it's hard for me to understand what's
   causing the gate holds"). The report's ATC delay names causes (3B.6: a gate hold for the player's
   congestion is theirs); what made ramp hold a departure at its gate isn't said.
-- **ATIS as an option** (Q, 2026-12-14: "i think the ATIS will need to be a toggleable option as
+- **Done in 3C.2 (2026-12-16): ATIS is on only with pilot mistakes (Q).** **ATIS as an option** (Q, 2026-12-14: "i think the ATIS will need to be a toggleable option as
   well"). ATIS is 3C.1: a seeded letter, check-ins carry it, `ATIS V ▸` in the status bar opens the
   readout. Open for Q: where it's set (the setup screen, like Assists, or a dev switch), and what
   "off" means (no letter on check-ins, no status-bar item, or both).

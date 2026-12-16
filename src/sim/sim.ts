@@ -40,6 +40,7 @@ import { AIRCRAFT_TYPES, isAircraftType } from './aircraft-types.ts';
 import type { Taxi } from './commands.ts';
 import { bodyAxisOf } from './footprint.ts';
 import { atisAdvance, initialAtis } from './atis.ts';
+import { initialMistakes } from './mistakes.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, recallable, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
@@ -85,6 +86,10 @@ export interface SimOptions extends TowerOptions, RampOptions {
   autoHandoffs?: boolean;
   /** What a missed release window costs (release.ts, 3B.11): a dev switch. Default strict. */
   missedWindows?: MissedWindows;
+  /** The chance, 0 to 1, that a pilot gets a taxi or the ATIS letter wrong (mistakes.ts, 3C.2). Default 0: never. */
+  mistakes?: number;
+  /** The ATIS letter (atis.ts, 3C.1). Default on; off: none, and check-ins carry none. The game has it only with pilots' mistakes (Q, 3C.2). */
+  atis?: boolean;
 }
 
 /**
@@ -108,9 +113,10 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     reservations: initialReservations(),
     tows: [],
     trafficManager: initialTrafficManager(options.trafficManager ?? null, options.seed),
-    atis: initialAtis(options.seed),
+    atis: options.atis === false ? null : initialAtis(options.seed),
+    mistakes: initialMistakes(options.mistakes ?? 0, options.seed),
   };
-  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false, missedWindows: options.missedWindows ?? 'strict' };
+  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false, missedWindows: options.missedWindows ?? 'strict', mistakes: options.mistakes ?? 0 };
   if (options.warmStart) warmStart(sim, options.warmStart);
   return sim;
 }
@@ -249,6 +255,7 @@ export function addAircraft(sim: Sim, spec: AircraftSpec): void {
     crossings: [],
     holdPosition: false,
     refusedTaxi: null,
+    misheard: null,
     status: onFinal ? 'on-final' : atGate ? 'parked' : 'idle',
     blockedBy: null,
     runways: [],

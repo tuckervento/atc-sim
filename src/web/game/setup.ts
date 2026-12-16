@@ -44,7 +44,7 @@ function perHour(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
 }
 
-const ERROR_NOTES: Record<ErrorRate, string> = { off: 'none', low: 'now and then', medium: 'more often', high: 'often' };
+const ERROR_NOTES: Record<ErrorRate, string> = { off: 'none, and no ATIS', low: 'one or two an hour', medium: 'about four an hour', high: 'about eight an hour' };
 
 export interface SetupResult {
   setup: Setup;
@@ -69,7 +69,7 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
   const configSection = section('Runway configuration');
   const levelSection = section('Traffic');
   const errorSection = section('Pilot mistakes');
-  errorSection.append(el('p', 'dim', 'Takes effect in Phase 3C; chosen now so sessions keep it.'));
+  errorSection.append(el('p', 'dim', 'A pilot hears a taxi wrong, reads it back wrong, and does it unless you correct them. With mistakes, departures report the ATIS letter, sometimes an old one.'));
 
   for (const c of choices.configurations) {
     configSection.append(radio('config', c.id, `${c.name}${c.levels === null ? ' — no traffic in its data' : ''}`, c.id === chosen.config, () => {

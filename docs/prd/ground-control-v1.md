@@ -157,10 +157,11 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
   - **Not built this way yet.** Today a crosser stops short for tower's traffic, under the junction rule (§4.8). Phase 3 makes crossers obey, behind a dev switch so Q can play both before the default changes. **[Q]** (2026-12-05)
 
 ### 4.6 Pilot mistakes and corrections
-- Now and then a pilot reads back wrong (wrong runway, wrong taxiway, wrong turn direction, missed hold-short, out-of-date ATIS letter). The player is expected to catch it and correct it ("negative, hold short Bravo"). **[Q]** (The list of mistake types is **[Proposal]**.)
+- Now and then a pilot reads back wrong (wrong taxiway, wrong turn direction, missed hold-short, out-of-date ATIS letter; not a wrong runway: "too high context" **[Q]**, 2026-12-16). The player is expected to catch it and correct it ("negative, hold short Bravo"). **[Q]** (The list of mistake types is **[Proposal]**.)
 - If the player doesn't catch it, the pilot does what they read back, not what the player said. That's what makes catching it matter. **[Proposal]**
 - An **uncaught pilot mistake** is counted in the stats. **[Q]**
 - **When is a mistake "caught"?** The player issues a correction before the aircraft acts on the wrong part, e.g. before passing the hold-short line it left out. **[Proposal]** The exact rule per mistake type is **[Builder]**.
+- **ATIS comes with pilot mistakes:** with mistakes off, the session has no ATIS (no letter at check-in or in the status bar). **[Q]** (2026-12-16)
 - **ATIS:** the game keeps a current information letter, which changes occasionally during a session. A pilot reporting an old letter is one of the mistakes ("verify you have information Papa"). **[Proposal]**
 - **Correcting a refused taxi:** after "unable", a correction that gives only the route ("negative, via Alpha Foxtrot Zulu") keeps the refused taxi's destination and hold-shorts, until the next transmission. **[Q]** (2026-11-23)
 
@@ -258,7 +259,7 @@ Q picked layout **C** (map, flight strips, status bar and radio log), with the r
 **Status bar:** ATIS letter, game clock, active runway configuration, pending tower requests, traffic-flow notices (e.g. "GROUND STOP ATL"), and the live departure and arrival counts. **[Proposal]**
 
 **ATIS readout:** **[Q]** for showing the letter and the readout; the contents are **[Proposal]**.
-- The status bar always shows the current information letter.
+- The status bar always shows the current information letter, unless pilot mistakes are off (§4.6).
 - Clicking it opens the full current ATIS text, generated to match the session:
   - time, wind, visibility, sky, temperature and altimeter
   - runways in use

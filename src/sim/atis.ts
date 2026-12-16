@@ -21,17 +21,28 @@ export function nextLetter(letter: string): string {
   return String.fromCharCode(((letter.charCodeAt(0) - 64) % 26) + 65);
 }
 
+/** The letter before `letter`, A wrapping to Z: the one a pilot with old information has (3C.2). */
+export function previousLetter(letter: string): string {
+  return String.fromCharCode(((letter.charCodeAt(0) - 65 + 25) % 26) + 65);
+}
+
 export function initialAtis(seed: number): AtisState {
   const rng = createRng((seed ^ ATIS_SEED_MIX) | 0);
   const letter = String.fromCharCode(65 + Math.floor(nextFloat(rng) * 26));
   return { letter, sinceTick: 0, nextTick: ticksIn(nextInRange(rng, ...ATIS_INTERVAL_S)), rng };
 }
 
+/** The session's ATIS. Throws if it has none: ask `world.atis` first where it may not. */
+export function atisOf(sim: Sim): AtisState {
+  if (sim.world.atis === null) throw new Error('this session has no ATIS');
+  return sim.world.atis;
+}
+
 /** The tick's change of letter, if it's due (sim.ts `advance`). */
 export function atisAdvance(sim: Sim): void {
   const atis = sim.world.atis;
   const tick = sim.world.tick;
-  if (tick < atis.nextTick) return;
+  if (atis === null || tick < atis.nextTick) return;
   const previous = atis.letter;
   atis.letter = nextLetter(previous);
   atis.sinceTick = tick;

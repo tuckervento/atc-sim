@@ -11,8 +11,8 @@ import type { Session } from './session.ts';
 import { timeOfDay } from './time-of-day.ts';
 
 export interface StatusBar {
-  /** The current ATIS letter, which opens its readout: "ATIS O ▸". */
-  atis: string;
+  /** The current ATIS letter, which opens its readout: "ATIS O ▸". null: the session has no ATIS (pilots' mistakes off, 3C.2). */
+  atis: string | null;
   /** The session's time of day (time-of-day.ts): "14:12". */
   clock: string;
   /** The time since the sim's start, as the log writes it: "12:34". */
@@ -37,7 +37,7 @@ const NAMED_HELD = 3;
 
 export function statusBar(session: Session): StatusBar {
   return {
-    atis: `ATIS ${session.sim.world.atis.letter} ▸`,
+    atis: session.sim.world.atis && `ATIS ${session.sim.world.atis.letter} ▸`,
     clock: timeOfDay(session.startOfDayMin, session.sim.world.tick),
     elapsed: formatSimTime(session.sim.world.tick / TICK_HZ),
     config: configText(session),

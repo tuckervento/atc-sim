@@ -4,6 +4,7 @@
 
 import type { Airport } from '../../airport/types.ts';
 import { configurationIdOf } from '../../airport/graph.ts';
+import { atisOf } from '../../sim/atis.ts';
 import { createRng, nextFloat, nextInRange, type Rng } from '../../sim/rng.ts';
 import type { Session } from './session.ts';
 import { timeOfDay } from './time-of-day.ts';
@@ -64,8 +65,9 @@ function windRunway(airport: Airport): string {
   return use.end;
 }
 
+/** The current ATIS in full. Throws if the session has none (the status bar then has no button for it). */
 export function atisReadout(session: Session): AtisReadout {
-  const { letter, sinceTick } = session.sim.world.atis;
+  const { letter, sinceTick } = atisOf(session.sim);
   const rng = createRng((session.seed ^ WEATHER_SEED_MIX ^ Math.imul(letter.charCodeAt(0), 0x9e3779b1)) | 0);
   // From 20° left to 30° right of the runway's heading: for 31 (310°), 290–340°.
   const degrees = Math.round((runwayHeading(windRunway(session.airport)) + nextInRange(rng, -20, 30)) / 10) * 10;

@@ -34,8 +34,8 @@ tower may hold you (see "If tower holds the crossing").
 ## Before you start
 
 1. In the repo: `npm run dev`. It prints a local URL, `http://localhost:5173/`.
-2. Open this in Chrome: **`http://localhost:5173/?airport=KJFK&seed=5`**. The seed must be 5: it
-   picks the traffic.
+2. Open this in Chrome: **`http://localhost:5173/?airport=KJFK&seed=5&errors=off`**. The seed must be 5: it
+   picks the traffic. `errors=off`: no pilot mistakes, which would change the steps, and so no ATIS.
 3. The session opens at the first call to ground, not at 0:00 (since P.8). At seed 5 that is
    `JBU6330 taxiing on D`, a departure checking in, at **3:38** on the clock, and it's the last
    line in the log. The status bar shows the clock at `3:38` and the counts at 0.
@@ -65,8 +65,8 @@ apart, either way round (7 first in the scripted run). Do each as its line comes
 
 | # | ~Time | You see in the log | You do | Then you see |
 |---|---|---|---|---|
-| 1 | 4:19 | `JBU6330 taxiing on DA, information E` (the session's opening call; ignore it). On the map: WJA3571 appeared at T4 gate A12 at 0:34, pushed back from 1:56 and is taxiing out along the ramp lanes. JBU7953 appeared on final for 31R at 2:36 and lands at 4:53. | Type `tower exits 31R W`, then click **4×**, and wait. Tower would otherwise send JBU7953 off on the terminal side (its default since 3A.13), and this test wants its crossing. | `Tower exits 31R: W` |
-| 2 | 4:25 | `WJA3571 taxiing on G, information E` | Type `WJA3571 taxi 31L via G` | Your line echoed (`› WJA3571 taxi …`). WJA3571 taxis out along G. |
+| 1 | 4:19 | `JBU6330 taxiing on DA` (the session's opening call; ignore it). On the map: WJA3571 appeared at T4 gate A12 at 0:34, pushed back from 1:56 and is taxiing out along the ramp lanes. JBU7953 appeared on final for 31R at 2:36 and lands at 4:53. | Type `tower exits 31R W`, then click **4×**, and wait. Tower would otherwise send JBU7953 off on the terminal side (its default since 3A.13), and this test wants its crossing. | `Tower exits 31R: W` |
+| 2 | 4:25 | `WJA3571 taxiing on G` | Type `WJA3571 taxi 31L via G` | Your line echoed (`› WJA3571 taxi …`). WJA3571 taxis out along G. |
 | 3 | 5:02 | `WJA3571 holding short of 4L at G` | Click WJA3571 on the map (Esc first if the cursor is in the console), press **R** | `› WJA3571 request-crossing`, then about 3 s later `TWR: WJA3571 cross 4L at G approved` |
 | 4 | 5:05 | `TWR: WJA3571 cross 4L at G approved` | **Press P to pause**, type `WJA3571 cross 4L`, Enter, then **Esc, P** to resume. Do it within a minute of sim time (15 s of real time at 4×), or tower withdraws the approval. | WJA3571 crosses 4L and taxis on toward 31L. |
 | 5 | 5:53 | `JBU7953 clear of 31R at W` | Type `JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F` | JBU7953 turns back by C6. |
@@ -112,7 +112,8 @@ surprised you.
   the two interleaved; the scripted twin matches them so). The opening call is `JBU6330 taxiing on
   DA` at 4:19. JBU7953 is at the T5 entrance at 11:07 and at gate 512 at 11:48. No unauthorized
   crossings; the session still running. With 3C.1 (ATIS), check-ins carry the current letter
-  (information E at the start); the times are unchanged.
+  (information E at the start); the times are unchanged. Since 3C.2 (2026-12-16) the test runs with
+  pilots' mistakes off, so with no ATIS: no letter in the check-ins, the times unchanged.
 - Seed 5, scripted run (re-derived 2026-12-09 for Phase 3's 3A.13: tower's default exit order
   sends 31R arrivals off on the terminal side): step 1 now lists W for tower (`tower exits 31R W`).
   JBU7953 used to leave 31R at the unnamed exit onto W (U1787), so its line had no exit; it now

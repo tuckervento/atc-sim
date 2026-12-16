@@ -7,6 +7,7 @@ import testAirport from '../../../data/airports/TEST.json' with { type: 'json' }
 import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
+import type { ErrorRate } from './params.ts';
 import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
 import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
@@ -63,7 +64,7 @@ describe('a session', () => {
     expect(session.sim.tower.configuration?.id).toBe('east');
     expect(() => addAircraft(session.sim, { callsign: 'FIN2', type: 'A320', role: 'arrival', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } })).toThrow(/doesn't take arrivals/);
     expect(session.errors).toBe('high');
-    expect(createSession(TEST, { seed: 1 }).errors).toBe('low');
+    expect(createSession(TEST, { seed: 1 }).errors).toBe('off');
   });
 
   it("opens at 0:00 where no call can come (no live traffic): at the first call is only for sessions with traffic (3A.4; it threw since P.8)", () => {
@@ -245,6 +246,23 @@ describe('missed windows (3B.11)', () => {
   it('reach the sim when chosen; strict by default', () => {
     const sim = (missedWindows?: 'strict' | 'late' | 'short') => createSession(loadAirport(testAirport), { seed: 1, ...(missedWindows === undefined ? {} : { missedWindows }) }).sim;
     expect([sim().missedWindows, sim('strict').missedWindows, sim('late').missedWindows, sim('short').missedWindows]).toEqual(['strict', 'strict', 'late', 'short']);
+  });
+});
+
+describe("pilots' mistakes (3C.2), and ATIS with them (Q)", () => {
+  it('the rate chosen at setup is the sim\'s chance, rising with it; off, or not given: none, and no ATIS', () => {
+    const at = (errors?: ErrorRate) => createSession(TEST, { seed: 1, ...(errors ? { errors } : {}) }).sim;
+    for (const sim of [at(), at('off')]) {
+      expect(sim.mistakes).toBe(0);
+      expect(sim.world.atis).toBeNull();
+    }
+    const chances = [at('low'), at('medium'), at('high')].map((sim) => {
+      expect(sim.world.atis).not.toBeNull();
+      return sim.mistakes;
+    });
+    expect(chances[0]).toBeGreaterThan(0);
+    expect([...chances].sort((a, b) => a - b)).toEqual(chances);
+    expect(new Set(chances).size).toBe(3);
   });
 });
 

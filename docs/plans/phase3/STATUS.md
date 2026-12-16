@@ -1,10 +1,18 @@
 # STATUS
 
-_Last updated: 2026-12-16 (3A.25 done: the event log, pinned and roomier, and `?log=quiet`; before it, 3A.24)_
+_Last updated: 2026-12-16 (3C.2 done: pilots make mistakes, and ATIS only with them; before it, 3A.25)_
 
 ## Snapshot
 
-38 of 46 tasks done: 3A.1–3A.20, 3A.24, 3A.25, 3B.1–3B.11, 3C.1 and 3D.1–3D.4 (3A.22–3A.25 added).
+39 of 46 tasks done: 3A.1–3A.20, 3A.24, 3A.25, 3B.1–3B.11, 3C.1, 3C.2 and 3D.1–3D.4 (3A.22–3A.25 added).
+
+**3C.2:** now and then a pilot hears a taxi wrong, reads it back wrong, and does it until corrected.
+- **Four kinds:** a wrong taxiway (most of them), a wrong turn, a missed taxiway hold-short, the old ATIS
+  letter at check-in. Never a runway (Q: "too high context").
+- **Always one it can fly:** the same destination, at most 1.5× as long; else the pilot gets it right.
+- **The fix always works:** a correction is never misheard, nor the taxi after a mistake.
+- **About 1.5 / 4 / 8 an hour** at Q's pace for low / medium / high (Q's pick). **Low is the default at setup.**
+- **ATIS only with mistakes on** (Q): off, there's no letter at check-in, in the status bar or in the log.
 
 **3A.25:** the event log, pinned, with room, and less in it (Q: "only a few lines visible … always drifting
 up"). Web only, no sim code.
@@ -156,6 +164,23 @@ with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18
 Next: Q orders.
 
 ## Completed
+
+- [x] 3C.2 — Pilots make mistakes — done 2026-12-16 (me, inline on main). Decisions in Deviations "3C.2".
+  Verified:
+  - **Each kind** (`src/sim/mistakes.test.ts`, 14, red first): read back wrong and taxied (B C A for B D A; L:B
+    for R:B; past C with its hold-short missed); each fixed by a correction in time; the old letter at check-in.
+    Never on a correction, the taxi after a mistake, a taxi already unable, or a runway hold-short. The same
+    seed and commands give the same mistakes. At 0, nothing is drawn.
+  - **To the player** (`radio-log.test.ts`): the wrong readback airs, the strip's record keeps what was said.
+  - **ATIS off** (`atis.test.ts`, `session.test.ts`, `status-bar.test.ts`): no letter, none announced, none at check-in.
+  - **How often,** on the bot's 197 taxis in both configurations, each forced to go wrong: 80% found one, 1 ms at
+    the median, 53 ms at the slowest. The chances (1.5 / 3.9 / 7.8%) allow for it.
+  - **In the browser** (KJFK seed 12345): `errors=off`, no ATIS button, "VIR5072 taxiing on KF". `errors=high`,
+    the 34th `taxi 31L via KF B J Z` taken as `KF B H Z` (card and map route; the strip kept J); "Bravo, Hotel,
+    Zulu" aired; after `neg via KF B J Z`, "My mistake, … Juliet, Zulu" and the card right again.
+  - typecheck exit 0; `npm test` **1410 of 1410**; build exit 0; smoke **6 of 6**; **soak 10 of 10** at no
+    mistakes, collisions 0, gridlocks 0, jammed 0, takeoffs **954**, seed for seed as at 3A.24.
+  - **Not verified: Q's play,** by voice above all. A missed turn or hold-short wasn't seen in the browser.
 
 - [x] 3A.25 — The event log: pinned, with room, and less in it — done 2026-12-16 (me, inline on main).
   Decisions in Deviations "3A.25". Verified:
@@ -1520,6 +1545,23 @@ Next: Q orders.
 
 ## Deviations & Decisions
 
+- **3C.2** (2026-12-16):
+  - **No wrong runway** (Q, against PLAN and the PRD, both updated): "i feel like runways are too high context,
+    it's mostly taxiways that will be messed up". Measured first: the runway alone swapped in a taxi resolved
+    in 0 of 58.
+  - **ATIS comes with mistakes** (Q). `SimOptions.atis` is its own option, on by default, so the sim's tests and
+    the soak keep it; the session ties it to the setup's choice.
+  - **`createSession` with no `errors` is off now, not low** ([Builder]): only tests call it so. The setup
+    screen's default is still low.
+  - **Middle of the route first, 12 tries** ([Builder]): the plan's random order found one for 71%, and wrong
+    ends (Z as JA) before believable middles (A as B). 24 tries find 87%, but took up to 97 ms. Under the
+    plan's 90%, so the chances were raised to keep Q's rates.
+  - **The turn said is kept if there's one that way,** else left out of the readback.
+  - **Not misheard** ([Builder]): crossings, a hold-short on its own, handoffs, an open taxi's limit.
+  - **The screen gives a mistake away** until 3C.4: the selected aircraft's card and its route on the map. The
+    map's route added to 3C.4's scope.
+  - The sim keeps the taxi as said (`Aircraft.misheard`) for 3C.3 to count from. An old ATIS letter isn't kept.
+
 - **3A.25** (2026-12-16):
   - **Quiet cuts the repeats, not just the routine** ([Builder], in the approved plan). Measured: routine
     lines are about an eighth of the log; the player's echoes (156 in Q's 63-minute session of 12-15) and
@@ -2205,6 +2247,10 @@ Next: Q orders.
 
 ## Next Up
 
+- **Open from 3C.2, for Q:** play by voice on low. Is it noticeable but not annoying? Are the mistakes believable by
+  ear? (`?errors=high` to hear more of them.)
+- **Not from this task:** 3A.26 (8× and auto speed) and 3B.12 (why a gate hold) were added to PLAN on 2026-12-16 by
+  another session, uncommitted as of this one. Counted once they're committed.
 - **Open from 3A.25, for Q:**
   - Play with `?log=quiet` and without, and pick the default (full until then).
   - Does the log stay put, and are 8 lines enough? Is one card in view with two selected acceptable?
@@ -2212,7 +2258,8 @@ Next: Q orders.
 - **Q orders the next task.** Eligible by PLAN:
   - 3A.22 (fuselage-only bodies, a dev switch), 3A.23 (the follower turning behind a leader moving off;
     maybe after 3A.22), 3A.21 (K3 for narrowbodies);
-  - 3C.2 (pilots make mistakes).
+  - 3C.3 (uncaught mistakes are counted), 3C.4 (the card's instructions, and the map's route): both open now
+    with 3C.2 done. After them, playtest C (3C.5).
 - **Q's verdicts, 2026-12-15 (the 31s session, 39 min):** help screen (3A.15) "great"; end report
   (3A.16) good, but gate holds' causes unclear (BACKLOG); T8's widebodies (3A.18) good; tug cancel
   (3A.17) good; automatic handoffs (3B.9) "wonderful, makes the busy a lot more fun" (still off by
@@ -2236,6 +2283,7 @@ Next: Q orders.
   - **Q's play checks:** 3B.9 (draw to the front of a line and hand off), 3B.10 (stage on JA/JB with
     release times); 3A.15 (the filtered log, OUT, the notice); 3B.11 (`?misses=`); 3C.1 (the ATIS
     readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes); 3A.20 (K/B/J, B/Q); 3A.24
-    (the Zulu pad on the 4s); 3A.25 (`?log=quiet`).
+    (the Zulu pad on the 4s); 3A.25 (`?log=quiet`);
+    3C.2 (mistakes by ear).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

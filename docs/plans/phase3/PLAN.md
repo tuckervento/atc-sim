@@ -614,8 +614,9 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     the configuration's runways. Manual: the click opens the readout.
 
 - [ ] **3C.2 — Pilots make mistakes**
-  - Scope: at the session's error rate (3A.4), a readback can be wrong: wrong runway, wrong
-    taxiway, wrong turn direction, a missed hold-short, an old ATIS letter (PRD §4.6). The mistake
+  - Scope: at the session's error rate (3A.4), a readback can be wrong: wrong
+    taxiway, wrong turn direction, a missed hold-short, an old ATIS letter (PRD §4.6). Not a wrong
+    runway (Q, 2026-12-16). With mistakes off, the session has no ATIS (Q, 2026-12-16). The mistake
     is in what the sim applies, so the readback (built from `command-applied`) says it and the
     aircraft flies it. A C8 correction fixes it. Rate 0 means none.
   - Depends on: 3A.4, 3C.1
@@ -633,6 +634,7 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Scope: `?card=pilot|player`. `pilot` is today's card (the pilot's understanding: mistakes
     show on screen). `player` shows 3A.6's as-understood record (mistakes caught by ear). The
     default stays `pilot` until Q picks.
+  - Also the selected aircraft's route on the map, which shows the mistake too (found in 3C.2).
   - Depends on: 3A.6, 3C.2
   - Acceptance: a test: with a seeded mistake, the two modes' card text differs as described;
     without one, it's the same.

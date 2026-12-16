@@ -14,7 +14,7 @@ import type { LogLine } from './event-log.ts';
 import { sessionReport } from './report.ts';
 import { advance, createSession, endByPlayer, requestCrossing, submit, type Session } from './session.ts';
 
-/** The doc's URL: `?airport=KJFK&seed=5`. */
+/** The doc's URL: `?airport=KJFK&seed=5&errors=off` (pilots' mistakes off, so no ATIS either, 3C.2). */
 const SEED = 5;
 const DEP = 'WJA3571';
 const ARR = 'JBU7953';
@@ -28,7 +28,7 @@ const DOC_TIMES = ['4:25', '5:02', '5:05', '5:53', '7:55', '7:51', '7:55', '9:16
  * either way round, a few seconds apart).
  */
 const STEPS: { who: typeof DEP | typeof ARR; cue: RegExp; action: string }[] = [
-  { who: DEP, cue: /^WJA3571 taxiing on G, information [A-Z]$/, action: 'WJA3571 taxi 31L via G' },
+  { who: DEP, cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
   { who: DEP, cue: /^WJA3571 holding short of 4L at G$/, action: 'R' },
   { who: DEP, cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
   { who: ARR, cue: /^JBU7953 clear of 31R at W$/, action: 'JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F' },
@@ -90,7 +90,7 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
     const text = (c: Cue) => c.line.replace(/^\S+ /, '');
     const byStep = [...cues].sort((a, b) => a.step - b.step);
     expect(byStep.map(text)).toEqual([
-      expect.stringMatching(/^WJA3571 taxiing on G, information [A-Z]$/),
+      expect.stringMatching(/^WJA3571 taxiing on G$/),
       'WJA3571 holding short of 4L at G',
       'TWR: WJA3571 cross 4L at G approved',
       'JBU7953 clear of 31R at W',
