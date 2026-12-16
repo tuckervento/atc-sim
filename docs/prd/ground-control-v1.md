@@ -74,7 +74,7 @@ These follow from Q's stated goals. **[Proposal]**
 Before a session the player picks: **[Proposal]** unless marked
 - **Runway configuration.** Fixed for the whole session and defined in data. v1 ships one: **land 31L and 31R, depart 31L and 31R**, with 31R's arrivals never held for its departures (§8.4). **[Q]** (31L arrivals added 2026-11-14; 31R departures 2026-11-17, to reach the FAA's peak rate.) This is JFK's most-used configuration (verified in task 1.3, `docs/research/airport-data.md` §4.1). A second configuration, the 4s, is a stretch goal (§3).
 - **Traffic level: light, moderate, busy or peak.** It sets how fast arrivals and departures appear. **[Q]** for "peak" as the top level.
-- **Pilot error rate**, low by default.
+- **Pilot error rate**, off by default. **[Q]** (2026-12-16; low before)
 
 During a session the player can pause, which stops the simulation and all audio. **[Q]**
 
@@ -160,8 +160,11 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
 - Now and then a pilot reads back wrong (wrong taxiway, wrong turn direction, missed hold-short, out-of-date ATIS letter; not a wrong runway: "too high context" **[Q]**, 2026-12-16). The player is expected to catch it and correct it ("negative, hold short Bravo"). **[Q]** (The list of mistake types is **[Proposal]**.)
 - If the player doesn't catch it, the pilot does what they read back, not what the player said. That's what makes catching it matter. **[Proposal]**
 - An **uncaught pilot mistake** is counted in the stats. **[Q]**
-- **When is a mistake "caught"?** The player issues a correction before the aircraft acts on the wrong part, e.g. before passing the hold-short line it left out. **[Proposal]** The exact rule per mistake type is **[Builder]**.
-- **ATIS comes with pilot mistakes:** with mistakes off, the session has no ATIS (no letter at check-in or in the status bar). **[Q]** (2026-12-16)
+- **When is a mistake "caught"?** (Built in Phase 3's 3C.3.)
+  - **In a taxi:** the player gives a new taxi, or corrects the part misheard, before the aircraft acts on it: before it enters the first stretch off the route said, or passes the hold-short it missed. Or within 20 seconds of game time after the taxi, if that's later, as some wrong turns come too soon to catch. **[Q]** (2026-12-16)
+  - **An old ATIS letter:** the player gives the current one by the pilot's first taxi, at the latest in the same transmission. **[Q]** (2026-12-16)
+  - An instruction the pilot refuses, or a correction to something else, catches nothing. A mistake the pilot never acts on isn't counted. **[Builder]**
+- **ATIS comes with pilot mistakes:** with mistakes off, the session has no ATIS (no letter at check-in or in the status bar, and nothing about it in the help). **[Q]** (2026-12-16)
 - **ATIS:** the game keeps a current information letter, which changes occasionally during a session. A pilot reporting an old letter is one of the mistakes ("verify you have information Papa"). **[Proposal]**
 - **Correcting a refused taxi:** after "unable", a correction that gives only the route ("negative, via Alpha Foxtrot Zulu") keeps the refused taxi's destination and hold-shorts, until the next transmission. **[Q]** (2026-11-23)
 
@@ -206,7 +209,7 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
 SESSION OVER — 47:12
 Departures     38      Arrivals to gate   41
 Avg rate   100/hr      Peak rate (15 min) 132/hr
-Unauthorized crossings  1   Uncaught pilot errors  2   Tows  0
+Unauthorized crossings  1   Uncaught pilot mistakes  2   Tows  0
 Missed release windows  3 (yours: 1)            ATC delay 42 min
 ```
 

@@ -125,8 +125,8 @@ describe('parseSetupParams (3A.4): the setup screen\'s choices from the URL', ()
   const TEST = loadAirport(testAirport);
   const parse = (q: string) => parseSetupParams(q, TEST);
 
-  it("defaults: seed 1, moderate, the airport's configuration, low errors, no ground stops; and the screen shows (no seed in the URL)", () => {
-    expect(parse('?airport=TEST')).toEqual({ ok: true, setup: { seed: 1, level: 'moderate', config: 'west', errors: 'low', groundStops: false, autoHandoffs: false }, skip: false });
+  it("defaults: seed 1, moderate, the airport's configuration, no pilot mistakes, no ground stops; and the screen shows (no seed in the URL)", () => {
+    expect(parse('?airport=TEST')).toEqual({ ok: true, setup: { seed: 1, level: 'moderate', config: 'west', errors: 'off', groundStops: false, autoHandoffs: false }, skip: false });
   });
 
   it('reads each choice, and skips the screen only when the URL has a seed', () => {

@@ -205,7 +205,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
   }, offerAuto);
   const status: StatusBarView = buildStatusBar(() => atis.open(atisReadout(session)));
   const radioLog = buildRadioLog();
-  const help = buildHelp(helpContent(airport), () => help.toggle());
+  const help = buildHelp(helpContent(airport, session), () => help.toggle());
   const atis = buildAtis();
   root.replaceChildren(status.element, mapBox, mapCorner(airport, () => map.fit()), panel.element, radioLog.element, help.element, atis.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
@@ -541,7 +541,7 @@ function refreshStatus(session: Session, status: StatusBarView, panel: SidePanel
 }
 
 /** What the help screen shows of the airport (3A.15): its name and configuration, and the colour key the bottom-left pane used to hold. */
-function helpContent(airport: Airport): HelpContent {
+function helpContent(airport: Airport, session: Session): HelpContent {
   const configId = configurationIdOf(airport);
   const config = airport.configurations.find((c) => c.id === configId);
   return {
@@ -552,6 +552,7 @@ function helpContent(airport: Airport): HelpContent {
       { color: RUNWAY_USE_COLOR.arrivals, text: 'Arrival (runway and aircraft)' },
       { color: DELAYED_COLOR, text: "Can't go yet (release, ground stop, no gate); pads and penalty box" },
     ],
+    atis: session.sim.world.atis !== null,
   };
 }
 

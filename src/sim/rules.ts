@@ -27,6 +27,8 @@
 //   - Not counted: an `entered-runway` without `cleared`. That's no crossing clearance at all
 //     (movement.ts stops at every runway hold line without one), so it isn't "on the player's
 //     instruction" (PRD §8.6).
+// - Uncaught pilot mistake (PRD §4.6): counted once the pilot has acted on it and the player can't
+//   catch it any more. The rule is mistakes.ts's (3C.3).
 // - Gridlock (PRD §4.8): aircraft each stopped up against the next, in a cycle, for GRIDLOCK_S.
 //   It's logged once per jam (`rules.gridlocks`, a `gridlock` event) and the session runs on
 //   (3A.8): the player calls a tug (tow.ts, PRD §8.7) to pull one back.
@@ -50,6 +52,7 @@
 // (sim.ts, `step`), so a caller that wants the session over stops stepping.
 
 import { footprintOf, polygonsOverlap } from './footprint.ts';
+import { countMistakes } from './mistakes.ts';
 import { LOOKAHEAD_M, TICK_HZ } from './movement.ts';
 import { placeOf, pointOf } from './track.ts';
 import { occupancyOf, RESTART_M, trafficStop, type Occupancy } from './traffic.ts';
@@ -66,13 +69,14 @@ import { emit, type Aircraft, type Gridlock, type RuleOrigin, type RuleParty, ty
 export const GRIDLOCK_S = 60;
 
 export function initialRulesState(): RulesState {
-  return { unauthorizedCrossings: [], jams: [], gridlocks: [], tows: [], missedReleases: [], lateLaunches: [], gateHolds: [], groundStops: [], delays: [], cantGo: [], trapped: [] };
+  return { unauthorizedCrossings: [], jams: [], gridlocks: [], tows: [], missedReleases: [], lateLaunches: [], gateHolds: [], groundStops: [], delays: [], cantGo: [], trapped: [], uncaughtMistakes: [] };
 }
 
 /** This tick's rule checks. `events`: what the tick emitted, oldest first. */
 export function checkRules(sim: Sim, events: readonly SimEvent[]): void {
   if (sim.world.session.state !== 'running') return;
   checkCrossings(sim, events);
+  countMistakes(sim);
   const collision = findCollision(sim);
   if (collision) return endSession(sim, collision);
   const gridlock = watchGridlock(sim);

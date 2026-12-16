@@ -100,8 +100,8 @@ export function parseRadioFxParam(search: string): RadioFxParamResult {
 /** How often pilots make mistakes (PRD §4.1, §4.6): chosen at setup (3A.4), made by the sim (mistakes.ts, 3C.2). */
 export const ERROR_RATES = ['off', 'low', 'medium', 'high'] as const;
 export type ErrorRate = (typeof ERROR_RATES)[number];
-/** PRD §4.1: "low by default". */
-export const DEFAULT_ERROR_RATE: ErrorRate = 'low';
+/** Off, and so no ATIS either (Q, 2026-12-16; low before). */
+export const DEFAULT_ERROR_RATE: ErrorRate = 'off';
 
 /**
  * The chance that a pilot gets a taxi, or the ATIS letter at check-in, wrong. Q (2026-12-16) picked

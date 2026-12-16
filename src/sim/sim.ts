@@ -60,7 +60,7 @@ import { createRng, nextInRange } from './rng.ts';
 import type { RoutePath, RouteStart } from './route.ts';
 import { buildTrack, placeOf, pointOf, type Track } from './track.ts';
 import type { MissedWindows } from './release.ts';
-import { emit, type Advisories, type Aircraft, type AircraftDelay, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type LateLaunch, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing } from './world.ts';
+import { emit, type Advisories, type Aircraft, type AircraftDelay, type AircraftStatus, type Controller, type CrossingClearance, type GateHold, type Gridlock, type LateLaunch, type MissedRelease, type Role, type Session, type Sim, type SimEvent, type UnauthorizedCrossing, type UncaughtMistake } from './world.ts';
 
 export { AIRCRAFT_TYPES, type AircraftTypeCode } from './aircraft-types.ts';
 export { applyCommand } from './apply.ts';
@@ -76,7 +76,7 @@ export { occupiedSegments, trackAhead } from './paths.ts';
 export type { DepartureHold } from './world.ts';
 export type { DepartureFlight, DepartureStream, RampOptions, TurnaroundInbound, TurnaroundOptions, WarmStart, WarmStartFlight, WarmStartTerminal } from './ramp.ts';
 export type { ArrivalFlight, ArrivalStream, TowerOptions } from './tower.ts';
-export type { Advisories, AircraftDelay, AircraftStatus, Controller, CrossingClearance, DelayCause, Gridlock, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing } from './world.ts';
+export type { Advisories, AircraftDelay, AircraftStatus, Controller, CrossingClearance, DelayCause, Gridlock, Motion, Role, RuleOrigin, RuleParty, Session, SessionEndCause, Sim, SimEvent, UnauthorizedCrossing, UncaughtMistake } from './world.ts';
 
 export interface SimOptions extends TowerOptions, RampOptions {
   /** Seeds the RNG. The same seed and the same commands give the same session. */
@@ -257,6 +257,7 @@ export function addAircraft(sim: Sim, spec: AircraftSpec): void {
     holdPosition: false,
     refusedTaxi: null,
     misheard: null,
+    mistakes: [],
     status: onFinal ? 'on-final' : atGate ? 'parked' : 'idle',
     blockedBy: null,
     runways: [],
@@ -443,6 +444,11 @@ export function getGridlocks(sim: Sim): readonly Readonly<Gridlock>[] {
 /** Every tug the player has called, oldest first (tow.ts, 3A.8). The sim's own records: don't change them. */
 export function getTows(sim: Sim): readonly Readonly<{ tick: number; callsign: string }>[] {
   return sim.world.rules.tows;
+}
+
+/** Every pilot mistake the player didn't catch, in the order counted (mistakes.ts, 3C.3). The sim's own records: don't change them. */
+export function getUncaughtMistakes(sim: Sim): readonly Readonly<UncaughtMistake>[] {
+  return sim.world.rules.uncaughtMistakes;
 }
 
 /**

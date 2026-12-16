@@ -9,15 +9,27 @@
 //
 // A departure may also check in with the ATIS letter before the current one (ramp.ts `checkIn`).
 //
+// Caught or not (3C.3; Q, 2026-12-16). Each mistake is kept on the aircraft (`Aircraft.mistakes`)
+// until the player catches it or it's counted (rules.ts, `uncaughtMistakes`):
+// - In a taxi, it's counted once the aircraft acts on it: the nose enters the first stretch that
+//   isn't on the route said, or passes where it should have held short. But the player has
+//   CATCH_S from the taxi in any case, as some wrong turns come before anyone could correct them.
+// - Caught: by a new taxi or a correction of the part misheard, if the pilot takes it (apply.ts).
+// - An old ATIS letter is counted at the first taxi taken, unless the player has given the
+//   current one, in that transmission at the latest.
+// - Neither, and dropped: one it can't act on any more (a tug, off the frequency, another route).
+//
 // Its own generator (a seed mixed with MISTAKE_SEED_MIX), so its draws move no other; with no
 // mistakes it makes none.
 
 import type { AirportIndex } from '../airport/graph.ts';
 import { previousLetter } from './atis.ts';
-import type { RouteItem, Taxi } from './commands.ts';
+import type { Correction, HoldShortTarget, RouteItem, Taxi } from './commands.ts';
+import { TICK_HZ } from './movement.ts';
 import { createRng, nextFloat, type Rng } from './rng.ts';
 import type { RoutePath, RouteStart } from './route.ts';
-import type { MistakesState, Sim } from './world.ts';
+import { nodeAt } from './stops.ts';
+import type { Aircraft, MistakesState, PendingMistake, RouteMistake, Sim } from './world.ts';
 
 /** Mixed into the session's seed for its generator. Any fixed value: it only has to differ from the others'. */
 const MISTAKE_SEED_MIX = 0x3c2b1a09;
@@ -28,6 +40,12 @@ const MAX_LONGER = 1.5;
  * taxis at KJFK: 12 find one for 80%, 53 ms at the slowest; 24 for 87%, but 97 ms, long enough to see.
  */
 const MAX_TRIES = 12;
+
+/**
+ * How long after a taxi a mistake in it can still be caught, acted on or not, seconds (Q, 2026-12-16).
+ * At KJFK 37 of 158 were acted on within 15 s, and the readback alone takes 5 to 8.
+ */
+export const CATCH_S = 20;
 
 /** A taxi the pilot could have heard, and how to tell it from the one said. */
 export interface Hearing {
@@ -64,6 +82,95 @@ export function mishear(sim: Sim, said: Taxi, hearing: Hearing): Taxi | null {
 /** The ATIS letter a pilot checks in with, when `current` is: now and then the one before. */
 export function reportedLetter(sim: Sim, current: string): string {
   return mistaken(sim) ? previousLetter(current) : current;
+}
+
+/**
+ * The mistake in a taxi taken as `heard` when `said` was meant, for `Aircraft.mistakes`; each with its
+ * route, from the same start. null: nothing comes of it (a hold-short only at the route's end).
+ */
+export function mistakeIn(sim: Sim, said: { taxi: Taxi; path: RoutePath }, heard: { taxi: Taxi; path: RoutePath }): PendingMistake | null {
+  const base = { givenTick: sim.world.tick, actedTick: null };
+  const missed = said.taxi.holdShort.findIndex((target) => !heard.taxi.holdShort.some((t) => sameTarget(t, target)));
+  if (missed >= 0) {
+    const point = said.path.clearanceHolds[missed]?.at[0];
+    const edge = point && said.path.edges[point.index];
+    const target = said.taxi.holdShort[missed];
+    return point && edge !== undefined && target ? { ...base, kind: 'hold-short', said: target.name, at: { edge, aheadM: point.aheadM } } : null;
+  }
+  // Where the routes part; if the one heard only stops sooner, its last stretch.
+  const { edges } = heard.path;
+  const parts = edges.findIndex((edge, i) => edge !== said.path.edges[i]);
+  const edge = parts < 0 ? edges.at(-1) : edges[parts];
+  if (edge === undefined) throw new Error('a misheard taxi with an empty route');
+  return { ...base, ...wrongItem(said.taxi, heard.taxi), at: { edge, aheadM: 0 } };
+}
+
+/** The one route item heard wrong: its taxiway, or only its turn. */
+function wrongItem(said: Taxi, heard: Taxi): RouteMistake {
+  for (const [i, item] of said.via.entries()) {
+    const other = heard.via[i];
+    if (!other) break;
+    if (other.taxiway !== item.taxiway) return { kind: 'taxiway', said: item.taxiway, heard: other.taxiway };
+    if (other.turn !== item.turn && item.turn !== null && other.turn !== null) return { kind: 'turn', taxiway: item.taxiway, said: item.turn, heard: other.turn };
+  }
+  throw new Error('a misheard taxi with nothing misheard in it');
+}
+
+function sameTarget(a: HoldShortTarget, b: HoldShortTarget): boolean {
+  return a.kind === b.kind && a.name === b.name;
+}
+
+/** A taxi the pilot took: the route is as the player wants it now, so its mistakes are caught. */
+export function caughtByTaxi(ac: Aircraft): void {
+  ac.mistakes = ac.mistakes.filter((m) => m.kind === 'atis');
+}
+
+/** A correction the pilot took catches a mistake in a part it gives: the route or a turn, or the hold-shorts. */
+export function caughtByCorrection(ac: Aircraft, correction: Correction): void {
+  const route = correction.via !== null || correction.turns.length > 0;
+  ac.mistakes = ac.mistakes.filter((m) => m.kind === 'atis' || (m.kind === 'hold-short' ? correction.holdShort === null : !route));
+}
+
+/** "Hold short of …", taken: catches a miss of that one. Returns whether it did. */
+export function caughtByHoldShort(ac: Aircraft, target: HoldShortTarget): boolean {
+  const left = ac.mistakes.filter((m) => !(m.kind === 'hold-short' && target.kind === 'taxiway' && m.said === target.name));
+  const caught = left.length < ac.mistakes.length;
+  ac.mistakes = left;
+  return caught;
+}
+
+/** The player gave `letter`: catches an old one if it's the current letter. */
+export function caughtByAtis(sim: Sim, ac: Aircraft, letter: string): void {
+  if (letter === sim.world.atis?.letter) ac.mistakes = ac.mistakes.filter((m) => m.kind !== 'atis');
+}
+
+/** Once a tick (rules.ts): counts the mistakes now past catching, and drops those that can't be acted on any more. */
+export function countMistakes(sim: Sim): void {
+  for (const ac of sim.world.aircraft) {
+    if (ac.mistakes.length > 0) ac.mistakes = ac.mistakes.filter((m) => stillOpen(sim, ac, m));
+  }
+}
+
+/** Whether `m` can still be caught or acted on; if not, it's counted here when the pilot acted on it. */
+function stillOpen(sim: Sim, ac: Aircraft, m: PendingMistake): boolean {
+  const { tick, rules } = sim.world;
+  const ours = ac.controller === 'ground';
+  if (m.kind === 'atis') {
+    if (ours && ac.clearance === null) return true;
+    if (ours) rules.uncaughtMistakes.push({ ...m, callsign: ac.callsign, tick });
+    return false;
+  }
+  if (m.actedTick === null) {
+    const i = ac.clearance === null ? -1 : ac.track.edges.indexOf(m.at.edge, ac.clearance.pathOffset);
+    if (!ours || i < 0) return false;
+    if (ac.s <= nodeAt(ac.track, i) + m.at.aheadM) return true;
+    m.actedTick = tick;
+  }
+  if (ours && tick - m.givenTick < CATCH_S * TICK_HZ) return true;
+  const acted = m.actedTick;
+  const { givenTick: _given, at: _at, actedTick: _acted, ...mistake } = m;
+  rules.uncaughtMistakes.push({ ...mistake, callsign: ac.callsign, tick: acted });
+  return false;
 }
 
 /** Draws whether this one goes wrong; with no mistakes, no draw. */

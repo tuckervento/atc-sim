@@ -222,7 +222,38 @@ export interface RulesState {
   cantGo: string[];
   /** Departures that could no longer get out of their line when a restriction hit them (delay.ts), while that's still so. */
   trapped: string[];
+  /** Every pilot mistake the player didn't catch (mistakes.ts, 3C.3), in the order counted. */
+  uncaughtMistakes: UncaughtMistake[];
 }
+
+/** What a pilot got wrong in a taxi (mistakes.ts, 3C.2): what the player said, and what the pilot heard. */
+export type RouteMistake =
+  | { kind: 'taxiway'; said: string; heard: string }
+  | { kind: 'turn'; taxiway: string; said: 'left' | 'right'; heard: 'left' | 'right' }
+  /** A hold-short of taxiway `said`, not heard. */
+  | { kind: 'hold-short'; said: string };
+
+/** A departure's old ATIS letter at check-in (`heard`), when `said` was the current one. */
+export interface AtisMistake {
+  kind: 'atis';
+  said: string;
+  heard: string;
+}
+
+/** A pilot's mistake neither caught nor counted yet (mistakes.ts, 3C.3). */
+export type PendingMistake =
+  | (RouteMistake & {
+      /** When the taxi was given. */
+      givenTick: number;
+      /** Where the aircraft acts on it: the nose more than `aheadM` along this edge of its track. */
+      at: { edge: EdgeId; aheadM: number };
+      /** When it did. null: not yet. */
+      actedTick: number | null;
+    })
+  | AtisMistake;
+
+/** A mistake the player didn't catch: the pilot acted on it at `tick`. */
+export type UncaughtMistake = (RouteMistake | AtisMistake) & { tick: number; callsign: string };
 
 /** What the player delayed an aircraft by (delay.ts). */
 export type DelayCause =
@@ -660,6 +691,8 @@ export interface Aircraft {
    * `clearance` has the pilot's. Until the next taxi or route correction it takes. null: it heard right.
    */
   misheard: Taxi | null;
+  /** Its pilot's mistakes neither caught nor counted yet (mistakes.ts, 3C.3). */
+  mistakes: PendingMistake[];
   status: AircraftStatus;
   /**
    * The aircraft whose body sets its nearest stop point (see-and-avoid, traffic.ts), whether

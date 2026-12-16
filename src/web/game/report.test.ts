@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { initialScore, scoreView } from '../../sim/score.ts';
-import { TICK_HZ, type AircraftDelay } from '../../sim/sim.ts';
+import { TICK_HZ, type AircraftDelay, type UncaughtMistake } from '../../sim/sim.ts';
 import { reportFrom } from './report.ts';
 
 const MINUTE = 60 * TICK_HZ;
@@ -84,5 +84,21 @@ describe('reportFrom', () => {
   it('3A.16: a row with nothing to list has no details at all, so the card has nothing to open', () => {
     const { rows } = reportFrom({ ...base, unauthorizedCrossings: 0, gridlocks: 0, tows: 0, missed: { total: 0, yours: 0 }, who: { crossings: [], tows: [], gridlocks: [], missed: [] }, delays: [delay({ answer: 20 * TICK_HZ })] });
     expect(rows.filter((r) => 'details' in r)).toEqual([]);
+  });
+
+  it("3C.3: uncaught pilot mistakes, each with what was said and what the pilot did; a 0 with nothing to open; no row in a session without mistakes", () => {
+    const row = (mistakes?: UncaughtMistake[]) => reportFrom({ ...base, ...(mistakes && { mistakes }) }).rows.find((r) => r.label === 'Uncaught pilot mistakes');
+    expect(row([
+      { kind: 'taxiway', said: 'A', heard: 'B', tick: 12 * MINUTE + 30 * TICK_HZ, callsign: 'DAL4' },
+      { kind: 'turn', taxiway: 'B', said: 'right', heard: 'left', tick: 18 * MINUTE, callsign: 'JBU12' },
+      { kind: 'hold-short', said: 'C', tick: 24 * MINUTE, callsign: 'UAL2' },
+      { kind: 'atis', said: 'V', heard: 'U', tick: 31 * MINUTE, callsign: 'SAS9' },
+    ])).toEqual({
+      label: 'Uncaught pilot mistakes',
+      value: '4',
+      details: ['12:30 DAL4 took B, not A', '18:00 JBU12 turned left on B, not right', '24:00 UAL2 missed hold short of C', '31:00 SAS9 taxied with ATIS U, not V'],
+    });
+    expect(row([])).toEqual({ label: 'Uncaught pilot mistakes', value: '0' });
+    expect(row()).toBeUndefined();
   });
 });

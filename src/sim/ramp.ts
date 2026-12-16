@@ -1746,6 +1746,8 @@ function checkIn(sim: Sim, r: RampAircraft, ac: Aircraft): void {
   // What the player told it (C9) over the current letter (atis.ts), which a pilot may have missed (mistakes.ts). None without ATIS.
   const current = sim.world.atis?.letter ?? null;
   const atis = ac.advisories.atis?.letter ?? (current === null ? null : reportedLetter(sim, current));
+  // An old one of the pilot's own, for the player to catch (3C.3); what the player told it isn't the pilot's mistake.
+  if (ac.advisories.atis === null && current !== null && atis !== null && atis !== current) ac.mistakes.push({ kind: 'atis', said: current, heard: atis });
   const releases = sim.ramp.releases;
   if (releases !== null && ac.role === 'departure') {
     const tick = drawRelease(sim.world.ramp.releaseRng, releases.share, sim.world.tick, expectedTaxiOutS(sim, handoff.node), releases.lateS);

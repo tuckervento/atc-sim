@@ -8,6 +8,7 @@ import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
 import type { ErrorRate } from './params.ts';
+import { sessionReport } from './report.ts';
 import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
 import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
@@ -246,6 +247,19 @@ describe('missed windows (3B.11)', () => {
   it('reach the sim when chosen; strict by default', () => {
     const sim = (missedWindows?: 'strict' | 'late' | 'short') => createSession(loadAirport(testAirport), { seed: 1, ...(missedWindows === undefined ? {} : { missedWindows }) }).sim;
     expect([sim().missedWindows, sim('strict').missedWindows, sim('late').missedWindows, sim('short').missedWindows]).toEqual(['strict', 'strict', 'late', 'short']);
+  });
+});
+
+describe('the report of uncaught pilot mistakes (3C.3)', () => {
+  it('has them in a session with mistakes, and no row in one without', () => {
+    const rowOf = (errors: 'high' | 'off') => {
+      const session = createSession(withConfiguration(TEST, 'east'), { seed: 1, errors });
+      session.sim.world.rules.uncaughtMistakes.push({ kind: 'hold-short', said: 'C', tick: 0, callsign: 'DAL4' });
+      endByPlayer(session);
+      return sessionReport(session)?.rows.find((r) => r.label === 'Uncaught pilot mistakes');
+    };
+    expect(rowOf('high')).toMatchObject({ value: '1', details: ['0:00 DAL4 missed hold short of C'] });
+    expect(rowOf('off')).toBeUndefined();
   });
 });
 

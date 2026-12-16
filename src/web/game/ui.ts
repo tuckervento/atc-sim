@@ -432,7 +432,12 @@ export interface HelpContent {
   airport: string;
   configuration: string;
   colors: ReadonlyArray<{ color: string; text: string }>;
+  /** Whether the session has ATIS (only with pilots' mistakes, 3C.2); without, nothing about it. */
+  atis: boolean;
 }
+
+/** What the help says of ATIS, under "A wrong readback". */
+const ATIS_HELP = 'An old ATIS letter at check-in: “information Victor is current”, or atis V';
 
 /** Short lists, grouped (Q: the console's paragraph was too hard to read). */
 const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = [
@@ -454,7 +459,7 @@ const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = 
       'Pilots do what they read back: correct them before they get there',
       'Say “negative, …”, or type neg: neg via A F Z · neg turn L:B · neg hs B',
       'Or give the whole taxi again',
-      'An old ATIS letter at check-in: “information Victor is current”, or atis V',
+      ATIS_HELP,
     ],
   },
   {
@@ -480,7 +485,7 @@ export function buildHelp(content: HelpContent, onClose: () => void): HelpView {
   for (const group of HELP_GROUPS) {
     const section = el('section', '');
     const list = el('ul', '');
-    for (const line of group.lines) list.append(el('li', '', line));
+    for (const line of group.lines) if (line !== ATIS_HELP || content.atis) list.append(el('li', '', line));
     section.append(el('h2', '', group.title), list);
     groups.append(section);
   }

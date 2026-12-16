@@ -1,10 +1,10 @@
 // The end-of-session report (Phase 3, 3A.5; PRD §4.8): how the session ended, the time played,
 // departures and arrivals at gate (each and both: total, average an hour, 15-minute peak an hour),
 // unauthorized crossings, gridlocks and tows called (3A.8), missed release windows and the ATC delay
-// (3B.6). Pure. A later task adds uncaught pilot mistakes (3C.3).
+// (3B.6), and uncaught pilot mistakes (3C.3). Pure.
 
 import type { Rates, ScoreView } from '../../sim/score.ts';
-import { getDelays, getGridlocks, getMissedReleases, getScore, getTows, getUnauthorizedCrossings, TICK_HZ, type AircraftDelay, type DelayCause } from '../../sim/sim.ts';
+import { getDelays, getGridlocks, getMissedReleases, getScore, getTows, getUnauthorizedCrossings, getUncaughtMistakes, TICK_HZ, type AircraftDelay, type DelayCause, type UncaughtMistake } from '../../sim/sim.ts';
 import { designators } from '../../sim/tower.ts';
 import { formatSimTime } from './event-log.ts';
 import { sessionOutcome, type Session, type SessionOutcome } from './session.ts';
@@ -39,6 +39,8 @@ export interface ReportInput {
   missed: { total: number; yours: number };
   /** Each aircraft's delay (3B.6). */
   delays: readonly Readonly<AircraftDelay>[];
+  /** The pilot mistakes the player didn't catch (3C.3). Absent in a session without mistakes: no row. */
+  mistakes?: readonly Readonly<UncaughtMistake>[];
   /** Which aircraft the counts are of (3A.16); without it the rows list none. */
   who?: ReportWho;
 }
@@ -92,6 +94,20 @@ function delayLines(delays: ReportInput['delays']): string[] {
     .map((d) => `${d.callsign} ${minutes(d.ticks)} min${d.causes.length === 0 ? '' : `: ${d.causes.map((c) => `${CAUSE[c.cause]} ${minutes(c.ticks)}`).join(', ')}`}`);
 }
 
+/** What the pilot did, and what they'd been told: "took B, not A". */
+function mistakeText(m: UncaughtMistake): string {
+  switch (m.kind) {
+    case 'taxiway':
+      return `took ${m.heard}, not ${m.said}`;
+    case 'turn':
+      return `turned ${m.heard} on ${m.taxiway}, not ${m.said}`;
+    case 'hold-short':
+      return `missed hold short of ${m.said}`;
+    case 'atis':
+      return `taxied with ATIS ${m.heard}, not ${m.said}`;
+  }
+}
+
 /** A row's lines, or nothing at all when there are none, so a row with nothing to list doesn't open. */
 function listed(lines: string[]): { details?: string[] } {
   return lines.length === 0 ? {} : { details: lines };
@@ -112,6 +128,7 @@ export function reportFrom(input: ReportInput): Report {
       rates('Arrivals at gate', score.arrivals),
       rates('Total', score.combined),
       { label: 'Unauthorized crossings', value: String(input.unauthorizedCrossings), ...listed((who?.crossings ?? []).map((c) => `${time(c.tick)} ${c.callsign} crossed ${c.runway}`)) },
+      ...(input.mistakes ? [{ label: 'Uncaught pilot mistakes', value: String(input.mistakes.length), ...listed(input.mistakes.map((m) => `${time(m.tick)} ${m.callsign} ${mistakeText(m)}`)) }] : []),
       { label: 'Gridlocks', value: String(input.gridlocks), ...listed((who?.gridlocks ?? []).map((g) => `${time(g.tick)} ${g.callsigns.join(', ')}`)) },
       { label: 'Tows', value: String(input.tows), ...listed((who?.tows ?? []).map((t) => `${time(t.tick)} ${t.callsign}`)) },
       { label: 'Missed release windows', value: input.missed.total === 0 ? '0' : `${input.missed.total} (yours: ${input.missed.yours})`, ...listed((who?.missed ?? []).map((m) => `${time(m.tick)} ${m.callsign}${m.yours ? ' (yours)' : ''}`)) },
@@ -138,6 +155,7 @@ export function sessionReport(session: Session): Report | null {
     tows: tows.length,
     missed: { total: missed.length, yours: missed.filter((m) => m.yours).length },
     delays: getDelays(sim),
+    ...(session.errors === 'off' ? {} : { mistakes: getUncaughtMistakes(sim) }),
     who: {
       crossings: crossings.map((c) => ({ tick: c.tick, callsign: c.callsign, runway: designators(sim, c.runways).join(' and ') })),
       tows: tows.map((t) => ({ tick: t.tick, callsign: t.callsign })),
