@@ -1,6 +1,6 @@
 # Hosted voice, behind a shared password — design
 
-Status: awaiting Q's approval (2026-12-12). A builder check has been run and folded in.
+Status: approved by Q (2026-12-15). A builder check has been run and folded in.
 
 ## Intent
 
@@ -66,6 +66,18 @@ Hosts considered for A (2026-12-12/13). Q picked **Fly.io** (2026-12-13).
 | GCP Cloud Run, Koyeb, DO App Platform, Heroku | No persistent disk; Cloud Run also caps a WebSocket at 60 minutes. |
 | AWS App Runner | No WebSocket support. |
 | RunPod | Its GPUs only make sense for self-hosted models, which is out of scope. |
+
+**C revisited (2026-12-15), deferred again.** Q: "it doesn't really make sense to enable more
+scaling through cloudflare until i figure out the economics of how this can run".
+
+- Hosting is 0.5–10% of the bill either way. At 20 play-hours a month it's ~$2.40 on Fly against
+  $5 on Cloudflare, with ~$26 of API. At 2,000 play-hours it's ~$8–12 against ~$12, with
+  ~$2,580 of API.
+- C is about 2–2.5× the build work.
+- Cloudflare Containers (GA April 2026) was also considered and dropped. Its disk is ephemeral, so
+  the spend total and logs would move to Durable Objects and R2 anyway.
+- If C is picked up later, plan tasks 1–4 and 7 carry over as logic. Tasks 5, 6 and 8 are
+  Fly-specific. The first step is still the spike on outbound auth headers and latency.
 
 ## How it works today (what changes)
 
