@@ -91,6 +91,13 @@ function outText(session: Session): { text: string; holding: boolean } {
   return { text: `OUT ${out}/${limit}`, holding };
 }
 
+/** Why the Auto speed has the game at 1× (3A.26): "1× · DAL4 +2 need you", from session.ts `rateOf`'s list. Empty: it doesn't. */
+export function speedCue(slowedFor: readonly string[]): string {
+  const [first, ...more] = slowedFor;
+  if (first === undefined) return '';
+  return more.length === 0 ? `1× · ${first} needs you` : `1× · ${first} +${more.length} need you`;
+}
+
 export function countsText(v: CounterValues | null): string {
   // counterRows formats each value: placeholders before the first observe, rates to one place.
   const [dep, arr, total, rate, peak, unauth] = counterRows(v).map((r) => r.value);

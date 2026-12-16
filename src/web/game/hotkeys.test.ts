@@ -30,6 +30,13 @@ describe('hotkeyFor', () => {
     }
   });
 
+  it('8 sets 8×, and A turns the Auto speed on or off, either case (3A.26); not in the console', () => {
+    expect(hotkeyFor(key('8'))).toBe('speed-8');
+    expect(hotkeyFor(key('a'))).toBe('toggle-auto');
+    expect(hotkeyFor(key('A'))).toBe('toggle-auto');
+    for (const k of ['8', 'a']) expect(hotkeyFor(key(k, { inTextField: true }))).toBeNull();
+  });
+
   it('gives nothing while typing in the console, with a modifier held (the browser keeps Cmd+P, Ctrl+T), or on auto-repeat', () => {
     // Space in the console types a space.
     for (const k of [' ', 't', 'p', 'Escape', 'Enter']) {

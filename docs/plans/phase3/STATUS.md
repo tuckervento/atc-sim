@@ -1,10 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-16 (3C.2 done: pilots make mistakes, and ATIS only with them; before it, 3A.25)_
+_Last updated: 2026-12-16 (3A.26 done: 8×, and the Auto speed behind a switch; before it, 3C.2)_
 
 ## Snapshot
 
-39 of 46 tasks done: 3A.1–3A.20, 3A.24, 3A.25, 3B.1–3B.11, 3C.1, 3C.2 and 3D.1–3D.4 (3A.22–3A.25 added).
+40 of 48 tasks done: 3A.1–3A.20, 3A.24–3A.26, 3B.1–3B.11, 3C.1, 3C.2 and 3D.1–3D.4 (3A.26 and 3B.12 added).
+
+**3A.26:** an 8× speed, and Auto: 1× while a pilot needs the player.
+- **8×** by button or the `8` key.
+- **Auto** (a toggle, `A`), only with `?autospeed=on` until Q has played it: the speed picked, or 1× while a pilot
+  has no taxi yet, or could go and waits on the player: staged, not handed off, or a crossing not asked for.
+- **The status bar says why:** "1× · DAL4 +2 need you". The speed picked stays lit.
+- **At busy it will mostly sit at 1×:** one or two planes were waiting on Q at any moment on 12-15.
 
 **3C.2:** now and then a pilot hears a taxi wrong, reads it back wrong, and does it until corrected.
 - **Four kinds:** a wrong taxiway (most of them), a wrong turn, a missed taxiway hold-short, the old ATIS
@@ -164,6 +171,24 @@ with all four; smoke 3 of 3; **soak 10 of 10 at full peak** with all four (3A.18
 Next: Q orders.
 
 ## Completed
+
+- [x] 3A.26 — An 8× speed, and Auto: 1× while a pilot needs you — done 2026-12-16 (me, inline on main).
+  Decisions in Deviations "3A.26". Verified:
+  - **The measure** (the sim alone, full peak, seed 1, 90 min): 31s 0.31 ms a tick at the median, 6.4 at the 99th
+    percentile, the worst 80 in a row 586 ms; 4s 0.15, 3.7, 493. 8× has 12.5 ms a tick. 13–19 ticks an hour are over
+    50 ms, the worst 484: logged in BACKLOG.
+  - **`needsPlayer`** (`delay.test.ts`, 7): a first call, early for its release or with no gate; staged (pad,
+    limit) and at the front, before and after it could go; a crossing until tower's asked; an entrance with and
+    without a gate; not a hold-short, a hold, a tug, one behind another or one with tower; longest wait first.
+    Six deliberate breaks of the rule each failed the test meant for it.
+  - **The rate** (`session.test.ts`, 3): 80 ticks a second at 8×; Auto 10 a second while DAL4 waits, 80 once it
+    taxis, the speed picked unchanged. Keys, the parameter and the cue's text: 4 more. All red first.
+  - **In the browser** (KJFK seed 12345, 1280×720): 1.0 sim seconds a real second at 8× with Auto on and VIR5072
+    waiting, 8.0 with Auto off; "1× · VIR5072 +3 need you", gone once all four had taxis, back when WJA6695
+    called. Without the switch, no Auto button, and A does nothing.
+  - typecheck exit 0; `npm test` **1424 of 1424** (1410 before, none changed); build exit 0.
+  - **Not run:** smoke and soak: the sim doesn't call `needsPlayer`, which only reads.
+  - **Not verified: Q's play,** and 8× in the browser at full peak.
 
 - [x] 3C.2 — Pilots make mistakes — done 2026-12-16 (me, inline on main). Decisions in Deviations "3C.2".
   Verified:
@@ -1545,6 +1570,17 @@ Next: Q orders.
 
 ## Deviations & Decisions
 
+- **3A.26** (2026-12-16):
+  - **What counts** (Q): no taxi yet, a handoff not given, a crossing not requested; a staged plane once it's
+    "ready to takeoff". "Ready" is the map's magenta rule (`cantGo`), used for all but a first call, which has
+    called whatever its release. So a staged plane with no restriction counts at once.
+  - **`needsPlayer` is in `delay.ts`, not PLAN's `waiting.ts`:** it reads `chargeOf`, and `delay.ts` already
+    imports `waiting.ts`.
+  - **With the switch on, a session starts with Auto on** ([Builder]).
+  - **No cue while paused** ([Builder], not in the approved plan): "PAUSED" says why. Its room in the status bar is
+    kept while Auto is on, so the bar doesn't jump.
+  - **8× has no switch:** it's in the published site once `main` is pushed.
+
 - **3C.2** (2026-12-16):
   - **No wrong runway** (Q, against PLAN and the PRD, both updated): "i feel like runways are too high context,
     it's mostly taxiways that will be messed up". Measured first: the runway alone swapped in a taxi resolved
@@ -2247,10 +2283,10 @@ Next: Q orders.
 
 ## Next Up
 
+- **Open from 3A.26, for Q:** play a busy session with `?autospeed=on`. Is Auto worth having, given it will mostly be at
+  1×? Do the freezes bother you at 8× (BACKLOG)?
 - **Open from 3C.2, for Q:** play by voice on low. Is it noticeable but not annoying? Are the mistakes believable by
   ear? (`?errors=high` to hear more of them.)
-- **Not from this task:** 3A.26 (8× and auto speed) and 3B.12 (why a gate hold) were added to PLAN on 2026-12-16 by
-  another session, uncommitted as of this one. Counted once they're committed.
 - **Open from 3A.25, for Q:**
   - Play with `?log=quiet` and without, and pick the default (full until then).
   - Does the log stay put, and are 8 lines enough? Is one card in view with two selected acceptable?
@@ -2258,6 +2294,7 @@ Next: Q orders.
 - **Q orders the next task.** Eligible by PLAN:
   - 3A.22 (fuselage-only bodies, a dev switch), 3A.23 (the follower turning behind a leader moving off;
     maybe after 3A.22), 3A.21 (K3 for narrowbodies);
+  - 3B.12 (the report: why a gate hold, and the delay that wasn't the player's);
   - 3C.3 (uncaught mistakes are counted), 3C.4 (the card's instructions, and the map's route): both open now
     with 3C.2 done. After them, playtest C (3C.5).
 - **Q's verdicts, 2026-12-15 (the 31s session, 39 min):** help screen (3A.15) "great"; end report
@@ -2284,6 +2321,6 @@ Next: Q orders.
     release times); 3A.15 (the filtered log, OUT, the notice); 3B.11 (`?misses=`); 3C.1 (the ATIS
     readout); 3A.14 (the 4s: setup, 4R arrivals across 4L, K's lanes); 3A.20 (K/B/J, B/Q); 3A.24
     (the Zulu pad on the 4s); 3A.25 (`?log=quiet`);
-    3C.2 (mistakes by ear).
+    3C.2 (mistakes by ear); 3A.26 (`?autospeed=on`, 8×).
   - A paid `interp-check` run of `tools/interp-check/limits.txt`, if Q wants one.
   - The soak's zaps (60 at full peak), still not read one by one.

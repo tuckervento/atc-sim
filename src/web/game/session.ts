@@ -4,7 +4,7 @@
 
 import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from '../../airport/graph.ts';
 import type { Airport, Point } from '../../airport/types.ts';
-import { applyCommand, createSim, drainEvents, getSession, getUnauthorizedCrossings, listAircraft, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
+import { applyCommand, createSim, drainEvents, getSession, getUnauthorizedCrossings, listAircraft, needsPlayer, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
 import type { Command } from '../../sim/commands.ts';
 import type { MissedWindows } from '../../sim/release.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
@@ -52,6 +52,8 @@ export interface SessionOptions {
   missedWindows?: MissedWindows;
   /** How much the event log says (event-log.ts, 3A.25), a dev switch. Default full. */
   logDetail?: LogDetail;
+  /** The Auto speed on from the start (3A.26, `rateOf`), a dev switch. Default off. */
+  autoSpeed?: boolean;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -96,6 +98,8 @@ export interface Session {
   readonly radio: SessionRadio | null;
   /** Speed and pause; the page sets them. */
   controls: ClockControls;
+  /** The Auto speed (3A.26): the game runs at 1× while a pilot needs the player (`rateOf`). The page sets it. */
+  auto: boolean;
   clock: ClockState;
   log: LogState;
   /** How much of it the event log says (3A.25). */
@@ -215,6 +219,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     counters: options.counters ?? NO_COUNTERS,
     radio: options.radio ?? null,
     controls: { speed: 1, paused: false },
+    auto: options.autoSpeed ?? false,
     clock: initialClock(),
     log: initialLog(),
     logDetail: options.logDetail ?? 'full',
@@ -265,13 +270,23 @@ function runToFirstCall(session: Session): SimEvent {
 }
 
 /**
+ * How fast the game runs now: the speed picked; or with Auto on (3A.26), 1× while any pilot needs the
+ * player, `slowedFor` them, the longest wait first. Empty when nothing is slowed.
+ */
+export function rateOf(session: Session): { rate: number; slowedFor: string[] } {
+  const { speed } = session.controls;
+  const slowedFor = session.auto && speed > 1 ? needsPlayer(session.sim) : [];
+  return { rate: slowedFor.length > 0 ? 1 : speed, slowedFor };
+}
+
+/**
  * One animation frame, `realDtS` seconds after the last: runs the ticks due, and returns the log
  * lines for what happened in them.
  */
 export function advance(session: Session, realDtS: number): LogLine[] {
   // Ended by the player (3A.5): stopped for good, whatever the controls say.
   if (session.endedByPlayer !== null) return [];
-  const due = advanceClock(session.clock, realDtS, session.controls, { tickS: TICK_S, maxTicksPerFrame: MAX_TICKS_PER_FRAME });
+  const due = advanceClock(session.clock, realDtS, { ...session.controls, speed: rateOf(session).rate }, { tickS: TICK_S, maxTicksPerFrame: MAX_TICKS_PER_FRAME });
   session.clock = due.state;
   session.alpha = due.alpha;
   if (due.ticks > 0) {

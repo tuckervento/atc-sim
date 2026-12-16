@@ -17,13 +17,15 @@ import type { Strip, StripBay } from './strips.ts';
 
 /** The log keeps this many lines on the page; older ones are dropped. */
 const LOG_LIMIT = 500;
-export const SPEEDS = [1, 2, 4] as const;
+export const SPEEDS = [1, 2, 4, 8] as const;
 
 export interface SidePanelHandlers {
   /** Enter in the console. Return the parse error to show (the input is kept), or null when applied. */
   onSubmit(text: string): ParseError | null;
   onTogglePause(): void;
   onSpeed(speed: number): void;
+  /** The "Auto (A)" button (3A.26): turn the Auto speed on or off, as A does. */
+  onToggleAuto(): void;
   /** "End session", clicked twice within END_CONFIRM_MS (3A.5). */
   onEnd(): void;
   /** A click on a flight strip (3A.6): select its aircraft, as a click on the map does (Shift adds). */
@@ -42,6 +44,8 @@ export interface SidePanel {
   /** The pause button's label (the status bar shows the clock and "PAUSED"). */
   setPaused(paused: boolean): void;
   setSpeed(speed: number): void;
+  /** The Auto speed (3A.26), on or off; the speed picked stays lit either way. */
+  setAuto(on: boolean): void;
   /** The flight strips (strips.ts); a selected aircraft's strip edged in its selection colour. */
   setStrips(bay: StripBay, colors: ReadonlyMap<string, string>): void;
   /** Tower's exit priorities, one line (card.ts exitPrioritiesText); null hides it. */
@@ -60,7 +64,8 @@ export interface SidePanel {
   setEnded(): void;
 }
 
-export function buildSidePanel(title: string, handlers: SidePanelHandlers): SidePanel {
+/** `offerAuto`: whether there's an Auto button (`?autospeed=on`, 3A.26). */
+export function buildSidePanel(title: string, handlers: SidePanelHandlers, offerAuto: boolean): SidePanel {
   const side = el('aside', 'side');
 
   // Pause, speed, End (the clock is in the status bar).
@@ -74,6 +79,10 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     speeds.append(b);
     return { speed: s, button: b };
   });
+  const auto = el('button', 'auto', 'Auto (A)');
+  auto.title = 'Drops to 1× while a pilot needs you, then back to the speed you picked';
+  auto.addEventListener('click', () => handlers.onToggleAuto());
+  if (offerAuto) speeds.append(auto);
   // End session (3A.5): the first click arms it for END_CONFIRM_MS, the second ends.
   const end = el('button', 'end', 'End session');
   let armed: number | null = null;
@@ -217,6 +226,9 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
     setSpeed(speed) {
       for (const { speed: s, button } of speedButtons) button.classList.toggle('on', s === speed);
     },
+    setAuto(on) {
+      auto.classList.toggle('on', on);
+    },
     setStrips(bay, colors) {
       // Redrawn only when something shown changes, so a scrolled bay stays where it is.
       const key = JSON.stringify([bay, [...colors]]);
@@ -271,7 +283,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers): Side
       fatal.hidden = false;
     },
     setEnded() {
-      for (const b of [pause, end, ...speedButtons.map((x) => x.button)]) b.disabled = true;
+      for (const b of [pause, end, auto, ...speedButtons.map((x) => x.button)]) b.disabled = true;
       end.textContent = 'Session over';
     },
   };
@@ -366,7 +378,8 @@ function radioLogItem(e: RadioLogEntry): HTMLElement {
  */
 export interface StatusBarView {
   element: HTMLElement;
-  set(bar: StatusBar, paused: boolean): void;
+  /** `cue`: why the Auto speed has slowed the game (status-bar.ts `speedCue`), empty when it hasn't; null: Auto is off, and takes no room. */
+  set(bar: StatusBar, paused: boolean, cue: string | null): void;
 }
 
 export function buildStatusBar(onAtis: () => void): StatusBarView {
@@ -377,21 +390,24 @@ export function buildStatusBar(onAtis: () => void): StatusBarView {
   const clock = el('span', 'clock');
   const elapsed = el('span', 'elapsed');
   elapsed.title = 'Time elapsed';
+  const speed = el('span', 'speed-cue');
   const config = el('span', 'config');
   const tower = el('span', 'tower');
   const notice = el('span', 'notice');
   const out = el('span', 'out');
   out.title = 'Departures out of their gates, against the most ramp lets be out; orange while it holds departures at their gates';
   const counts = el('span', 'counts');
-  element.append(atis, clock, elapsed, config, notice, tower, out, counts);
+  element.append(atis, clock, elapsed, speed, config, notice, tower, out, counts);
   return {
     element,
-    set(bar, paused) {
+    set(bar, paused, cue) {
       atis.hidden = bar.atis === null;
       atis.textContent = bar.atis;
       clock.textContent = paused ? `${bar.clock} · PAUSED` : bar.clock;
       clock.classList.toggle('paused', paused);
       elapsed.textContent = bar.elapsed;
+      speed.hidden = cue === null;
+      speed.textContent = cue;
       config.textContent = bar.config;
       tower.textContent = bar.tower;
       notice.textContent = bar.notice;
@@ -443,7 +459,7 @@ const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = 
   },
   {
     title: 'Keys (for the selected aircraft)',
-    lines: ['R asks tower for its runway crossing', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4 set the speed', 'L shows the radio log · ? shows this help'],
+    lines: ['R asks tower for its runway crossing', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4, 8 set the speed', 'L shows the radio log · ? shows this help'],
   },
 ];
 

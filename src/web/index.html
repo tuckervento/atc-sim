@@ -76,6 +76,12 @@
       .status .elapsed {
         opacity: 0.6;
       }
+      /* Why the Auto speed is at 1× (3A.26). Its room is kept while Auto is on, so the bar doesn't jump. */
+      .status .speed-cue {
+        color: #ff8f40;
+        font-weight: bold;
+        min-width: 13em;
+      }
       .status .tower {
         color: #ffb454;
         flex: 1 0 auto;

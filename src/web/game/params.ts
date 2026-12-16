@@ -43,6 +43,19 @@ export function parseMissesParam(search: string): MissesParamResult {
   return { ok: false, message: `Bad misses "${raw}": use strict, late or short, e.g. ?misses=late.` };
 }
 
+export type AutoSpeedParamResult = { ok: true; autoSpeed: 'on' | 'off' } | { ok: false; message: string };
+
+/**
+ * `?autospeed=on|off` (dev only, 3A.26): whether the page offers the Auto speed (session.ts `rateOf`),
+ * on from the start. Absent or empty: off, until Q has played it.
+ */
+export function parseAutoSpeedParam(search: string): AutoSpeedParamResult {
+  const raw = new URLSearchParams(search).get('autospeed') ?? '';
+  if (raw === '' || raw === 'off') return { ok: true, autoSpeed: 'off' };
+  if (raw === 'on') return { ok: true, autoSpeed: 'on' };
+  return { ok: false, message: `Bad autospeed "${raw}": use on or off, e.g. ?autospeed=on.` };
+}
+
 export type LogParamResult = { ok: true; log: LogDetail } | { ok: false; message: string };
 
 /** `?log=full|quiet` (dev only, 3A.25): how much the event log says (event-log.ts). Absent or empty: full, until Q has played both. */

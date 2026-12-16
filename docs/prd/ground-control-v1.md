@@ -278,7 +278,8 @@ Q picked layout **C** (map, flight strips, status bar and radio log), with the r
 - A tow key (§8.7).
 - A radio-log toggle key.
 - Pause.
-- Speed: 1×, 2× and 4×, by button or keys 1, 2 and 4 (§8.2). **[Q]** (2026-11-23)
+- Speed: 1×, 2×, 4× and 8×, by button or keys 1, 2, 4 and 8 (§8.2). **[Q]** (2026-11-23; 8× 2026-12-16)
+- **Auto speed:** a toggle (A) beside the speeds. The game runs at the speed picked, and at 1× while a pilot needs the player: no taxi given yet, a handoff not given, a crossing not requested, or a staged plane once it could go. Not one at a hold-short. Behind a dev switch until Q has played it. **[Q]** (2026-12-16)
 - Enter focuses the command console; Esc leaves it. **[Q]** (2026-11-16)
 
 **Reference material in the game:** **[Q]**
@@ -403,7 +404,7 @@ If C11 is cut, the player can get the same result with C3, C4 and re-routing. **
 - Aircraft move along the taxi network at realistic taxi speeds: faster on straights, slower through turns. **[Proposal]** The exact speeds are **[Builder]**.
 - Aircraft can't reverse. **[Proposal]**
 - Aircraft stop for traffic ahead on the same path (see-and-avoid). **[Proposal]**
-- **The player can run the game at 1×, 2× or 4×** (§5). Radio timing stays real time. Tests run the simulation faster still (§9.3). **[Q]** (revised 2026-11-23 from "always real time")
+- **The player can run the game at 1×, 2×, 4× or 8×** (§5). Radio timing stays real time. Tests run the simulation faster still (§9.3). **[Q]** (revised 2026-11-23 from "always real time")
 - Pilots' traffic rules: §4.8.
 - A fixed simulation tick and a seeded random number generator make sessions reproducible for testing. **[Proposal]**
 
@@ -611,6 +612,7 @@ Resolved:
 | Route refinements: connectors are turns, straight on within 10° and 3× shorter ways taken without asking, ramp stubs, arrival entrances, refusals name the joining taxiway (2026-11-15 to 2026-12-05) | Q |
 | Interpreter answers in terse syntax, not strict JSON (2026-11-22) | Q |
 | Say-again replays the same audio (2026-11-22) | Q |
+| Speed 8×, and an Auto speed behind a dev switch (2026-12-16) | Q |
 | Session opens at the first call; speed 1×/2×/4×; panel cards, multi-select, paths, exit cue, gate and entrance highlights (2026-11-16 to 2026-11-23) | Q |
 | "No gate yet" shown on the map and card, not said (2026-11-23) | Q |
 | Tower's answers are text only; tower exit priorities (typed) and the 100 kt rollout (2026-11-23) | Q |

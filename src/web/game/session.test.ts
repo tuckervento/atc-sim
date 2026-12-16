@@ -9,7 +9,7 @@ import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
 import type { ErrorRate } from './params.ts';
 import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
-import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
+import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -246,6 +246,45 @@ describe('missed windows (3B.11)', () => {
   it('reach the sim when chosen; strict by default', () => {
     const sim = (missedWindows?: 'strict' | 'late' | 'short') => createSession(loadAirport(testAirport), { seed: 1, ...(missedWindows === undefined ? {} : { missedWindows }) }).sim;
     expect([sim().missedWindows, sim('strict').missedWindows, sim('late').missedWindows, sim('short').missedWindows]).toEqual(['strict', 'strict', 'late', 'short']);
+  });
+});
+
+describe('the speed (3A.26)', () => {
+  /** No traffic (TEST's east): only DAL4, at ramp 7's edge, which has called and has no taxi. */
+  const calling = (autoSpeed?: boolean) => {
+    const session = createSession(withConfiguration(TEST, 'east'), { seed: 1, ...(autoSpeed === undefined ? {} : { autoSpeed }) });
+    addAircraft(session.sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    step(session.sim, 1);
+    return session;
+  };
+  /** Sim ticks in one real second, in 60 frames. */
+  const second = (session: Session) => {
+    const from = session.sim.world.tick;
+    for (let i = 0; i < 60; i++) advance(session, 1 / 60);
+    return session.sim.world.tick - from;
+  };
+
+  it('8× runs 80 ticks a second, whoever waits, with Auto off (the default)', () => {
+    const session = calling();
+    session.controls.speed = 8;
+    expect(rateOf(session)).toEqual({ rate: 8, slowedFor: [] });
+    expect(second(session)).toBe(80);
+  });
+
+  it('Auto: 1× while a pilot needs the player, saying who, and the speed picked once none does; the speed picked stays as it was', () => {
+    const session = calling(true);
+    session.controls.speed = 8;
+    expect(rateOf(session)).toEqual({ rate: 1, slowedFor: ['DAL4'] });
+    expect(second(session)).toBe(10);
+    submit(session, 'DAL4 taxi ramp T2 via #7 A');
+    advance(session, 0.2);
+    expect(rateOf(session)).toEqual({ rate: 8, slowedFor: [] });
+    expect(second(session)).toBe(80);
+    expect(session.controls.speed).toBe(8);
+  });
+
+  it('Auto at 1× picked slows nothing, and says so of no one', () => {
+    expect(rateOf(calling(true))).toEqual({ rate: 1, slowedFor: [] });
   });
 });
 

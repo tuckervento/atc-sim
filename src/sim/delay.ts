@@ -142,6 +142,26 @@ function ownCharge(w: WaitReason): Charge | null {
   }
 }
 
+/** The player's causes that an instruction ends: the pilot waits to be told. A hold, a tug or a line isn't one (Q, 2026-12-11). */
+const ASKING: ReadonlySet<DelayCause> = new Set(['answer', 'handoff', 'crossing']);
+
+/**
+ * Ground's aircraft that need the player now, the longest wait first (3A.26: the Auto speed runs at
+ * 1× while there are any). Whose wait it is, is the accounting's (`chargeOf`), so one that can't go
+ * yet doesn't, wherever it was put, until it can (Q, 2026-12-16). But one never given a taxi always does: it has called.
+ */
+export function needsPlayer(sim: Sim): string[] {
+  const waits = sim.world.aircraft.flatMap((ac) => {
+    if (ac.controller !== 'ground') return [];
+    const w = waitingOf(sim, ac.callsign);
+    if (w === null) return [];
+    const charge = chargeOf(sim, ac);
+    const asks = (w.kind === 'instructions' && ac.clearance === null) || (charge?.to === 'player' && ASKING.has(charge.cause));
+    return asks ? [{ callsign: ac.callsign, sinceTick: w.sinceTick }] : [];
+  });
+  return waits.sort((a, b) => a.sinceTick - b.sinceTick).map((x) => x.callsign);
+}
+
 /** This tick's accounting, after everything has moved (sim.ts `advance`), while the session runs. */
 export function accountDelays(sim: Sim): void {
   if (sim.world.tick % EVERY !== 0) return;

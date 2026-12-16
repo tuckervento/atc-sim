@@ -5,7 +5,15 @@ import { atisOf } from '../../sim/atis.ts';
 import { departureDemand, meterCapacity } from '../../sim/metering.ts';
 import { addAircraft, step } from '../../sim/sim.ts';
 import { createSession, submit } from './session.ts';
-import { countsText, statusBar } from './status-bar.ts';
+import { countsText, speedCue, statusBar } from './status-bar.ts';
+
+describe('the Auto speed\'s cue (3A.26)', () => {
+  it('says it\'s at 1× and for whom, the longest wait by name; empty when nothing is slowed', () => {
+    expect(speedCue([])).toBe('');
+    expect(speedCue(['DAL4'])).toBe('1× · DAL4 needs you');
+    expect(speedCue(['DAL4', 'JBU12', 'SAS9'])).toBe('1× · DAL4 +2 need you');
+  });
+});
 
 describe('the status bar (3A.6): clock, configuration, pending tower requests, counts', () => {
   it("a fresh TEST session: 14:00 (the time of day, 3B.1) and 0:00 elapsed, west's runways and roles, no requests, placeholder counts", () => {

@@ -75,16 +75,24 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
     the view.
   - The clutter: 3A.15 moved help and the map key out; the log itself wasn't thinned. What's in it
     that Q doesn't need is Q's call.
-- **Why a gate hold** (Q, 2026-12-15, on the end report: "it's hard for me to understand what's
+- **In PLAN as 3B.12 (2026-12-16).** **Why a gate hold** (Q, 2026-12-15, on the end report: "it's hard for me to understand what's
   causing the gate holds"). The report's ATC delay names causes (3B.6: a gate hold for the player's
   congestion is theirs); what made ramp hold a departure at its gate isn't said.
+  Q, 2026-12-16, added: the report should also show the delay that wasn't the player's, to see how
+  efficient they stayed despite it (3B.12).
 - **Done in 3C.2 (2026-12-16): ATIS is on only with pilot mistakes (Q).** **ATIS as an option** (Q, 2026-12-14: "i think the ATIS will need to be a toggleable option as
   well"). ATIS is 3C.1: a seeded letter, check-ins carry it, `ATIS V ▸` in the status bar opens the
   readout. Open for Q: where it's set (the setup screen, like Assists, or a dev switch), and what
   "off" means (no letter on check-ins, no status-bar item, or both).
 - **Click-routing to the Zulu pad** (Q, playtest B: "the zulu rerouting is very finicky"). Failed
   clicks leave no trace in the session log.
-- **An 8× speed** (Q, 2026-12-11: "i've been thinking we need a faster speed option, maybe 8x"). Today
+- **Freezes when ramp chooses gates** (found in 3A.26, 2026-12-16; Q: build 8×, log these). At full peak a few
+  ticks take far longer than the rest: 13 (the 4s) to 19 (the 31s) an hour of sim time over 50 ms, the worst
+  484 ms (seed 1, 90 min, the sim alone). The rest are fast: 0.3 ms at the median (31s), 6.4 at the 99th percentile.
+  - The game stops drawing for that long, at any speed; at 8× they come twice as often as at 4×.
+  - Where (a CPU profile): mostly `acceptableGate` → `gatesFor` → `pairTable` (`src/sim/ramp.ts` and what it
+    calls), on ticks where ramp accepts an arrival (`ramp-accepted`). Not looked into further.
+- **In PLAN as 3A.26 (2026-12-16).** **An 8× speed** (Q, 2026-12-11: "i've been thinking we need a faster speed option, maybe 8x"). Today
   `SPEEDS = [1, 2, 4]` (`src/web/game/ui.ts`), keys 1, 2 and 4 (`src/web/game/hotkeys.ts`). Notes:
   - 8× is 80 ticks a second at 10 Hz, about 1.3 a frame at 60 fps; `MAX_TICKS_PER_FRAME` 8
     (`src/web/game/session.ts`) already allows it.
@@ -92,7 +100,7 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
     (2026-12-11), but that includes the bot, the harness and a scan's sampling, five runs sharing
     8 cores: an upper bound, not the game's figure. At peak, a slow tick could drop frames.
   - Which key: 8 is the obvious one.
-- **Speed that drops to 1× when a pilot needs you** (Q, 2026-12-11: "it jumps to 1x when a pilot is
+- **In PLAN as 3A.26 (2026-12-16).** **Speed that drops to 1× when a pilot needs you** (Q, 2026-12-11: "it jumps to 1x when a pilot is
   waiting on an instruction, and back to the selected speed when all pilots are occupied (including
   hold short)"). A mode, alongside the speeds: the player's chosen speed while nothing waits on them,
   1× while something does. Notes:

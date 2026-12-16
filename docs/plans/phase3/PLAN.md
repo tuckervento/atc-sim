@@ -463,6 +463,35 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
   - Acceptance: tests of the following rule and the filter; in the browser at 1280×720 with two
     selected, no gap at the bottom and 8 lines shown. Q plays both and picks.
 
+- [ ] **3A.26 — An 8× speed, and a speed that drops to 1× when a pilot needs you** (added 2026-12-16,
+  Q, from BACKLOG: "i've been thinking we need a faster speed option, maybe 8x"; "it jumps to 1x when a
+  pilot is waiting on an instruction, and back to the selected speed when all pilots are occupied
+  (including hold short)")
+  - Why: at 1×–4× the quiet stretches (everyone moving, nothing to say) still run at the chosen
+    speed, and a pilot waiting on the player is waiting in real time at 4×.
+  - Scope:
+    - **First, measure** the game's own cost per tick at peak (not the soak's 4–9 ms, which includes
+      the bot and the harness). 8× is 80 ticks a second, so 12.5 ms a tick on the main thread; if a
+      peak tick is near that, say so before building (frames drop). `MAX_TICKS_PER_FRAME` is 8.
+    - **8×**: `SPEEDS` gets 8 (`ui.ts`), a `speed-8` hotkey on `8` (`hotkeys.ts`), the help text.
+    - **The mode**: a sim query `needsPlayer(sim)` (`waiting.ts`), true while an aircraft waits on an
+      instruction. One list of reasons, shared with delay accounting's player causes (`delay.ts`
+      `ownCharge`) so they can't disagree. Decided (Q, 2026-12-11): an aircraft stopped at a hold-short
+      is occupied, not waiting (so `hold`, and a tug's wait, don't count). Decided (Q, 2026-12-16):
+      `answer`, `handoff` and an unrequested `crossing` count; a staged plane not while it's delayed,
+      "but as soon as they are ready to takeoff they count"; the arrival with no gate doesn't.
+    - **How it shows** (Q, 2026-12-16: auto "should use whatever speed is otherwise selected"): Auto
+      isn't a speed of its own. It's a toggle beside the speed buttons; the speed buttons still pick
+      the speed (1, 2, 4, 8), and with Auto on the game runs at that speed while nothing needs the
+      player and at 1× while `needsPlayer`. The selected speed stays lit throughout; the 1× it drops
+      to is shown some other way (a cue). **A dev switch `?autospeed=on|off`** (off until Q has played
+      it) for whether the toggle's there. It drops to 1× (Q, 2026-12-16).
+  - Not in scope: the pause, or anything that changes the sim's tick (the mode only picks the rate).
+  - Depends on: 3A.25 (same `ui.ts` bar)
+  - Acceptance: tests: `needsPlayer` for each wait reason (true for the three; false at a hold-short,
+    on hold, with a tug, for a gate wait); with Auto on the rate is the selected speed, or 1× while it's true, and the selected speed doesn't change; 8× runs 80 ticks a second in a
+    session test. The measure recorded. Q plays with it on and off and picks.
+
 - [ ] **3A.14 — 4L/4R configurations at KJFK** (added 2026-12-09, Q, from playtest A)
   - Scope: one or more configurations using 4L and 4R in `KJFK.overrides.json`: arrival exits,
     departure lines, hold shorts, tower positions and peak traffic. Q: "we need to start getting
@@ -601,6 +630,34 @@ passes at full peak. Mouse-drawn routes make Q's own testing faster along the wa
     a loop at 31L's single line: each re-timed one waits about 5 min at the front, the line behind it
     runs late, more miss. With release times and the traffic manager off: 111 → 116
     (`investigations/3a18-soak.md`, "Seed 2"). Re-check seed 2 after 3B.11.
+
+- [ ] **3B.12 — The report: why a gate hold, and the delay that wasn't yours** (added 2026-12-16, Q,
+  from BACKLOG: "it's hard for me to understand what's causing the gate holds"; and "for aircraft that
+  were delayed not because of me, i'd be interested in having those numbers there too to see how
+  efficient i stayed despite the delays")
+  - Why: the ATC delay row counts only the player's delay (`AircraftDelay.player`, by cause). The
+    system's is one number per aircraft (`systemTicks`), so the report can't say what held anyone that
+    wasn't the player. A gate hold's record (`GateHold`) has only `traffic` or `player`; it doesn't say
+    how many were out against what limit, or whose wait made it the player's.
+  - Scope:
+    - **Gate hold, why**: `GateHold` records, when it opens and when its cause changes, the count out
+      and the limit (`meterCapacity`), and for a `player` cause the aircraft whose wait made it so and
+      what it waited on (`backupCause`). The report's gate-hold lines say it, e.g. "held 6 min: 10 out
+      against 10; JBU123 waiting on you for 2 min". The card's line may name it too.
+    - **The system's delay by cause**: `chargeOf` returns the system's reason (tower's line or spacing,
+      a crossing tower holds, no gate, a ground stop, a release window not yet open, a gate hold for
+      traffic, behind a plane that's moving normally); `AircraftDelay` gets `system` by cause, with
+      `systemTicks` kept as their sum. Nothing in the sim acts on it: it stays report-only.
+    - **The report**: a row beside ATC delay for the delay that wasn't yours: total, biggest causes, and
+      its aircraft in the same sections that open. A line putting the two side by side (your minutes
+      of all the minutes stopped, the share), so how you did against the delays is readable. No score
+      (3B.6's rule: reported, never scored). Open for Q: the share as a percentage, or per movement.
+  - Not in scope: changing who a delay is charged to; the metering threshold.
+  - Depends on: 3B.6, 3A.16
+  - Acceptance: tests: a seeded delay of each system cause lands under it, and the causes sum to
+    `systemTicks`; at the same seed the player's numbers are unchanged; a gate hold's record has its
+    count, limit and (for the player's) the aircraft; the report row and lines. The soak 10 of 10,
+    takeoffs unchanged. Q reads a report from a played session.
 
 ### Phase 3C: ATIS and pilot mistakes
 
