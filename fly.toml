@@ -1,18 +1,17 @@
-# Hosted voice server. Replace CHANGE-ME with the Fly app name in TWO places:
-#   1. `app` below
-#   2. VOICE_HOSTNAMES in [env] ("<app>.fly.dev")
-# The secrets (API keys, VOICE_PASSWORD) are set with `fly secrets set`, never here.
+# Hosted voice server. The Fly app's name is in two places: `app` below, and VOICE_HOSTNAMES in
+# [env] ("<app>.fly.dev"). The secrets (API keys, VOICE_PASSWORD) are set with `fly secrets
+# import` (README, "Hosted voice"), never here.
 #
 # Run it on one machine only (`fly deploy --ha=false`): the daily budget, the session limit and the
 # lockouts are each machine's own.
-app = "CHANGE-ME"
+app = "atc-ground-voice"
 primary_region = "iad"
 
 [env]
   PORT = "8080"
   VOICE_DATA_DIR = "/data"
   VOICE_ORIGINS = "https://tuckervento.github.io"
-  VOICE_HOSTNAMES = "CHANGE-ME.fly.dev"
+  VOICE_HOSTNAMES = "atc-ground-voice.fly.dev"
 
 # Holds spend.json and the session logs. Create it first:
 #   fly volumes create voice_data --region iad --size 1

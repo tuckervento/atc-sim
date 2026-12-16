@@ -81,12 +81,24 @@ production build at it:
 
 **Going live (one-time, Q's).**
 
-1. `fly launch --no-deploy` (or `fly apps create`), then put the app name in `fly.toml`, in both
-   `app` and `VOICE_HOSTNAMES`.
-2. `fly volumes create voice_data --region iad --size 1`
-3. `fly secrets set DEEPGRAM_API_KEY=... OPENAI_API_KEY=... CARTESIA_API_KEY=... ELEVENLABS_API_KEY=... VOICE_PASSWORD=...`
-4. In the GitHub repo settings, add the secret `FLY_API_TOKEN` (from `fly tokens create deploy`)
-   and the variable `VOICE_SERVER_URL` = `wss://<app>.fly.dev/ws`.
+The app is `atc-ground-voice`. Another name goes in `fly.toml` too, in both `app` and
+`VOICE_HOSTNAMES`. In zsh, from the repo root, after `brew install flyctl` and `fly auth login`:
+
+1. `fly apps create atc-ground-voice` (not `fly launch`, which may rewrite `fly.toml`)
+2. `fly volumes create voice_data --region iad --size 1 -a atc-ground-voice`
+3. The secrets. Neither command prints a value or leaves it in your shell history:
+
+   ```
+   grep -E '^(DEEPGRAM|OPENAI|CARTESIA|ELEVENLABS)_API_KEY=' .env.local | fly secrets import -a atc-ground-voice
+   read -rs "P?Voice password: " && printf 'VOICE_PASSWORD=%s\n' "$P" | fly secrets import -a atc-ground-voice; unset P
+   ```
+4. The token CI deploys with. It lasts a year, then deploys fail until you run this again:
+
+   ```
+   fly tokens create deploy -a atc-ground-voice --expiry 8760h | gh secret set FLY_API_TOKEN
+   ```
+5. `fly deploy --remote-only --ha=false` from a clean checkout, and check that `fly logs` says it's listening.
+6. `gh variable set VOICE_SERVER_URL --body wss://atc-ground-voice.fly.dev/ws`, then push to `main`.
 
 After that, each push to `main` runs typecheck and tests, deploys the voice server
 (`voice-server` job), then deploys Pages. Until `VOICE_SERVER_URL` is set the `voice-server` job
@@ -97,5 +109,7 @@ new client never meets an old server.
 
 - Disk use: `fly ssh console -C "du -sh /data"`
 - Fetch a log: `fly ssh sftp get /data/voice-logs/<file>`, then `npm run voice-report -- <file>`
-- Rotate the password: `fly secrets set VOICE_PASSWORD=...`. A browser holding the old one is
-  told `wrong voice password` and asks again next visit.
+- Rotate the password: the second command in step 3, which restarts the server. A browser holding the
+  old one is told `wrong voice password` and asks again next visit.
+- Turn voice off but keep the game: `gh variable delete VOICE_SERVER_URL`, then re-run the workflow.
+- Stop the server at once: `fly scale count 0 -a atc-ground-voice`. Players go on typed.
