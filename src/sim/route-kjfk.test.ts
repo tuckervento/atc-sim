@@ -636,30 +636,41 @@ describe('P.6 (P.5 follow-up): where the stub itself crosses a runway, the refus
 });
 
 describe('lines that share a junction: one on the last taxiway named comes first (runway-configs 2.3; Q, 2026-12-17)', () => {
-  // 2.1's approved 22R lines, not in the airport data until 3.1, E's first. E's queue runs along E
-  // through C's and FB's junctions, where their own lines start.
-  const line = (id: string, holdShort: string, edges: string[], exit: [taxiway: string, node: string, edge: string]) => ({
-    id, runwayEnd: '22R', holdShort, edges, exits: [{ taxiway: exit[0], node: exit[1], edge: exit[2] }],
-  });
-  const LINES = [
-    line('E', 'h45359194', ['w162537464-n8025526871-n46568645', 'w162537464-n46568645-n5326590764', 'w162537464-n5326590764-n4058589706', 'w162537464-n4058589706-n45359194'], ['C', 'n46568645', 'w5823300-n46568654-n46568645']),
-    line('EE', 'h9328929824', ['w551554025-n4058589706-n9328929824'], ['E', 'n4058589706', 'w162537464-n5326590764-n4058589706']),
-    line('FB', 'h8025526875', ['w5786535-n8025526875-n5326590764'], ['E', 'n5326590764', 'w162537464-n46568645-n5326590764']),
-    line('C', 'h8025526874', ['w5823300-n46568645-n8025526874'], ['E', 'n46568645', 'w162537464-n46568645-n5326590764']),
-  ];
-
-  for (const [order, lines] of [["E's line first in the file", LINES], ["E's line last", [...LINES].reverse()]] as const) {
-    it(`from T5's DA along DB, each taxiway named last is the line it ends on, ${order}`, () => {
-      const index = indexAirport(loadAirport(kjfkAirport, { ...kjfkOverrides, departureLines: { add: [...kjfkOverrides.departureLines.add, ...lines] } }));
+  // 22R's lines (3.1). E's queue runs along E through C's and FB's junctions, where their own lines
+  // start. The data lists E's first; listed last, the same taxiways still reach the same lines.
+  const ids = ['line22R', 'line22R-EE', 'line22R-FB', 'line22R-C'];
+  const own = kjfkOverrides.departureLines.add.filter((l) => ids.includes(l.id));
+  const others = kjfkOverrides.departureLines.add.filter((l) => !ids.includes(l.id));
+  for (const [order, lines] of [["E's line first in the file", own], ["E's line last", [...own].reverse()]] as const) {
+    it(`from T5's DA along DB, each taxiway named last is the line it ends on, ${order} (22L-22R)`, () => {
+      const index = indexAirport(withConfiguration(loadAirport(kjfkAirport, { ...kjfkOverrides, departureLines: { add: [...others, ...lines] } }), '22L-22R'));
       const lane = edgesAt(index, 'n45368785').find((e) => e.kind === 'rampLane');
       if (!lane) throw new Error('DA has no ramp lane');
       const lineOf = (via: string) => {
         const { destination } = pathOf(resolveRoute(index, taxi(`taxi 22R via DA R:A L:DB ${via}`), { node: 'n45368785', arrivedVia: lane.id, terminal: 'T5' }));
         return destination.kind === 'runway' ? destination.departureLine : destination.kind;
       };
-      expect(['R:C', 'R:FB', 'R:C L:E', 'R:FB L:E', 'R:C L:E R:EE'].map(lineOf)).toEqual(['C', 'FB', 'E', 'E', 'EE']);
+      expect(['R:C', 'R:FB', 'R:C L:E', 'R:FB L:E', 'R:C L:E R:EE'].map(lineOf)).toEqual(['line22R-C', 'line22R-FB', 'line22R', 'line22R', 'line22R-EE']);
     });
   }
+});
+
+describe("a hold short at a departure line's front is a taxi to its runway only where that runway departs (runway-configs 3.1)", () => {
+  // On C toward 4L/22R. C's hold is the front of 22R's line on C: in the 31s, a place to stop
+  // before crossing; in 22L-22R, a taxi to 22R.
+  const onC = (configuration: string) => {
+    const index = indexAirport(withConfiguration(loadAirport(kjfkAirport, kjfkOverrides), configuration));
+    const arrived = edgesAt(index, 'n45295088').find((e) => e.name === 'C' && !e.id.includes('n9328929658'));
+    if (!arrived) throw new Error('no C into n45295088');
+    return pathOf(resolveRoute(index, taxi('taxi via C hs 22R'), { node: 'n45295088', arrivedVia: arrived.id, terminal: null }));
+  };
+
+  it('in the 31s, `taxi via C hs 22R` stops at C\'s hold as a hold short; in 22L-22R, the same stop is a taxi to 22R', () => {
+    const [in31s, in22] = [onC('31s'), onC('22L-22R')];
+    expect(in31s.destination).toMatchObject({ kind: 'limit', target: { kind: 'runway', name: '22R' }, stop: { holdShort: 'h8025526874' } });
+    expect(in22.destination).toEqual({ kind: 'runway', runwayEnd: '22R', departureLine: 'line22R-C', holdShort: 'h8025526874' });
+    expect(in22.edges).toEqual(in31s.edges);
+  });
 });
 
 describe('staging 31L on JA and JB (3B.10; Q, playtest B: "i feel like i should be able to use JA/JB as holding spots")', () => {

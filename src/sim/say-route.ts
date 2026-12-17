@@ -24,7 +24,7 @@
 // steering wound through it; this is the drawn-path half, kept apart (Q: three uses before
 // extracting).
 
-import { configurationIdOf, edgesAt, type AirportIndex } from '../airport/graph.ts';
+import { configurationIdOf, departsFrom, edgesAt, type AirportIndex } from '../airport/graph.ts';
 import type { EdgeId, NodeId, RunwayId } from '../airport/types.ts';
 import type { Cross, Destination, HoldShortTarget, Instruction, RouteItem, Taxi, Turn } from './commands.ts';
 import { resolveRoute, turnPicks, type RoutePath, type RouteResult, type RouteStart } from './route.ts';
@@ -93,11 +93,12 @@ function pullBack(index: AirportIndex, start: RouteStart, drawn: DrawnPath, mark
   return { ok: false, reason: 'no named taxiway or runway to hold short of on this route', at: drawn.nodes.length - 1 };
 }
 
-/** The runway end whose departure line's front hold line `drawn` ends on, facing the runway; null if none. */
+/** The runway end whose departure line's front hold line `drawn` ends on, facing the runway; null if none, or that end doesn't depart. */
 function frontAt(index: AirportIndex, drawn: DrawnPath): string | null {
   const [node, arrivedBy] = [drawn.nodes.at(-1), drawn.edges.at(-1)];
   const airport = index.airport;
   const line = airport.departureLines.find((l) => {
+    if (!departsFrom(airport, l.runwayEnd)) return false;
     const hold = airport.holdShorts.find((h) => h.id === l.holdShort);
     return hold !== undefined && hold.node === node && hold.towardEdge !== arrivedBy;
   });
@@ -153,7 +154,8 @@ function checkDrawn(index: AirportIndex, start: RouteStart, drawn: DrawnPath): v
 function destinationOf(index: AirportIndex, start: RouteStart, drawn: DrawnPath): Destination | string {
   const end = drawn.nodes.at(-1);
   const airport = index.airport;
-  for (const line of airport.departureLines) {
+  // Only a line of an end the configuration departs from: elsewhere its front is a hold short (3.1).
+  for (const line of airport.departureLines.filter((l) => departsFrom(airport, l.runwayEnd))) {
     const front = airport.holdShorts.find((h) => h.id === line.holdShort);
     if (front?.node === end) return { kind: 'runway', name: line.runwayEnd };
   }

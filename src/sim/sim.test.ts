@@ -794,6 +794,24 @@ describe('runway hold-shorts', () => {
     expect(getAircraft(sim, 'DAL4').crossings).toEqual([]);
   });
 
+  it('"cross" said twice for the same runway is one clearance: none is left over after the crossing (runway-configs 3.1: a spare crossed 31L unasked on a later taxi)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+    transmit(sim, 'DAL4 taxi 27 via A');
+    step(sim, 1200);
+    expect(getAircraft(sim, 'DAL4').status).toBe('holding-short');
+    transmit(sim, 'DAL4 cross 36');
+    transmit(sim, 'DAL4 cross 36');
+    expect(getAircraft(sim, 'DAL4').crossings).toEqual([{ runways: ['18/36'], at: null }]);
+    step(sim, 3000);
+    expect(getAircraft(sim, 'DAL4').status).toBe('arrived');
+    expect(getAircraft(sim, 'DAL4').crossings).toEqual([]);
+    // Another taxiway or none: still two clearances, one for each.
+    transmit(sim, 'DAL4 cross 36 at J');
+    transmit(sim, 'DAL4 cross 36');
+    expect(getAircraft(sim, 'DAL4').crossings).toEqual([{ runways: ['18/36'], at: 'J' }, { runways: ['18/36'], at: null }]);
+  });
+
   it('a later runway hold-short withdraws an earlier clearance to cross that runway: the later instruction wins', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });

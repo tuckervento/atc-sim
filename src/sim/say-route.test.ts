@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { edgesAt, indexAirport, otherEnd } from '../airport/graph.ts';
+import { departsFrom, edgesAt, indexAirport, otherEnd, withConfiguration, type AirportIndex } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
 import { resolveRoute, type RouteStart } from './route.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, step } from './sim.ts';
@@ -17,6 +17,8 @@ import { configuredExits } from './test/flows.ts';
 import { findRoute, type RouteGoal } from './test/routes.ts';
 
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
+/** The 4s, so the bot's paths also go to 4L's lines (runway-configs 3.1). */
+const KJFK_4S = indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s'));
 
 /** Mulberry32: the tests' seeded randomness. */
 function rng(seed: number): () => number {
@@ -30,30 +32,34 @@ function rng(seed: number): () => number {
   };
 }
 
-/** Every goal a drawn route can end at: each departure line's runway, each arrival entrance, each holding area. */
-function goals(): RouteGoal[] {
-  const a = KJFK.airport;
+/**
+ * Every goal a drawn route can end at: each departure line's runway, of the ends the configuration
+ * departs from (elsewhere a line's front is a hold short, runway-configs 3.1), each arrival
+ * entrance, each holding area.
+ */
+function goals(index: AirportIndex): RouteGoal[] {
+  const a = index.airport;
   return [
-    ...a.departureLines.map((l): RouteGoal => ({ kind: 'runway', end: l.runwayEnd })),
+    ...a.departureLines.filter((l) => departsFrom(a, l.runwayEnd)).map((l): RouteGoal => ({ kind: 'runway', end: l.runwayEnd })),
     ...a.rampHandoffs.filter((h) => h.use !== 'departures').flatMap((h) => (h.terminals ?? []).slice(0, 1).map((t): RouteGoal => ({ kind: 'ramp', terminal: t, handoff: h.id }))),
     ...a.holdingAreas.map((h): RouteGoal => ({ kind: 'holding', area: h.id })),
   ];
 }
 
 /** Departures at each entrance off each ramp lane, arrivals off each configured exit, and 30 seeded mid-taxiway starts. */
-function starts(): { label: string; start: RouteStart }[] {
+function starts(index: AirportIndex): { label: string; start: RouteStart }[] {
   const out: { label: string; start: RouteStart }[] = [];
-  for (const h of KJFK.airport.rampHandoffs.filter((h) => h.use !== 'arrivals')) {
-    for (const lane of edgesAt(KJFK, h.node).filter((e) => e.kind === 'rampLane')) {
+  for (const h of index.airport.rampHandoffs.filter((h) => h.use !== 'arrivals')) {
+    for (const lane of edgesAt(index, h.node).filter((e) => e.kind === 'rampLane')) {
       out.push({ label: `departure ${h.name} (${lane.id})`, start: { node: h.node, arrivedVia: lane.id, terminal: h.terminals?.[0] ?? null } });
     }
   }
-  for (const exit of configuredExits(KJFK)) {
-    const edge = KJFK.edges.get(exit.edge);
+  for (const exit of configuredExits(index)) {
+    const edge = index.edges.get(exit.edge);
     // Off the runway: at the exit edge's far end, having come along it.
     if (edge) out.push({ label: `arrival ${exit.id}`, start: { node: otherEnd(edge, exit.node), arrivedVia: exit.edge, terminal: null } });
   }
-  const taxiways = [...KJFK.edges.values()].filter((e) => e.kind === 'taxiway' && e.name !== undefined && e.closed === undefined);
+  const taxiways = [...index.edges.values()].filter((e) => e.kind === 'taxiway' && e.name !== undefined && e.closed === undefined);
   const random = rng(31);
   for (let i = 0; i < 30; i++) {
     const edge = taxiways[Math.floor(random() * taxiways.length)];
@@ -73,36 +79,38 @@ interface BotCase {
   said: SaidRoute;
 }
 
-let cached: BotCase[] | null = null;
+const cached = new Map<AirportIndex, BotCase[]>();
 
-/** Every path the bot finds from `starts()` to `goals()`, and what sayRoute says for it. Computed once. */
-function botCases(): BotCase[] {
-  if (cached) return cached;
-  cached = [];
-  for (const { label, start } of starts()) {
-    for (const goal of goals()) {
+/** Every path the bot finds from `starts()` to `goals()` at `index` (the 31s unless given), and what sayRoute says for it. Computed once. */
+function botCases(index: AirportIndex = KJFK): BotCase[] {
+  const known = cached.get(index);
+  if (known) return known;
+  const cases: BotCase[] = [];
+  for (const { label, start } of starts(index)) {
+    for (const goal of goals(index)) {
       const begin = { ...start, terminal: goal.kind === 'ramp' ? goal.terminal : start.terminal };
-      const found = findRoute(KJFK, begin, goal, null);
+      const found = findRoute(index, begin, goal, null);
       if (!found) continue;
       const drawn: DrawnPath = { nodes: found.path.nodes, edges: found.path.edges };
-      cached.push({ label: `${label} → ${JSON.stringify(goal)} (bot: ${found.via})`, start: begin, drawn, said: sayRoute(KJFK, begin, drawn) });
+      cases.push({ label: `${label} → ${JSON.stringify(goal)} (bot: ${found.via})`, start: begin, drawn, said: sayRoute(index, begin, drawn) });
     }
   }
-  return cached;
+  cached.set(index, cases);
+  return cases;
 }
 
 const viaOf = (taxi: Taxi) => taxi.via.map((v) => `${v.turn === null ? '' : v.turn === 'left' ? 'L:' : 'R:'}${v.taxiway}`).join(' ');
 
 describe('sayRoute at KJFK', () => {
-  it('says every path the bot finds, and the clearance resolves to exactly the drawn edges', () => {
+  it.each([['31s', KJFK], ['4s', KJFK_4S]] as const)('says every path the bot finds, and the clearance resolves to exactly the drawn edges (%s)', (_, index) => {
     const failures: string[] = [];
-    const cases = botCases();
+    const cases = botCases(index);
     for (const { label, start, drawn, said } of cases) {
       if (!said.ok) {
         failures.push(`${label}: ${said.reason} at ${said.at}`);
         continue;
       }
-      const again = resolveRoute(KJFK, said.taxi, start);
+      const again = resolveRoute(index, said.taxi, start);
       if (again.type !== 'path' || !exactly(drawn, again.edges)) failures.push(`${label}: said ${viaOf(said.taxi)}, resolves elsewhere`);
     }
     console.info(`sayRoute on ${cases.length} bot paths; ${failures.length} failures${failures.length > 0 ? `:\n${failures.slice(0, 30).join('\n')}` : ''}`);
@@ -158,11 +166,11 @@ describe('sayRoute at KJFK', () => {
     expect(result.ok ? '' : result.reason).toContain('first junction');
   });
 
-  it('on 500 seeded random paths (a random walk, then the bot to a random goal): anything it says resolves to exactly the drawn edges', () => {
+  it.each([['31s', KJFK], ['4s', KJFK_4S]] as const)('on 500 seeded random paths (a random walk, then the bot to a random goal): anything it says resolves to exactly the drawn edges (%s)', (_, index) => {
     const random = rng(7);
     const pick = <T>(xs: readonly T[]): T | undefined => xs[Math.floor(random() * xs.length)];
-    const taxiways = [...KJFK.edges.values()].filter((e) => e.kind === 'taxiway' && e.name !== undefined && e.closed === undefined);
-    const all = goals();
+    const taxiways = [...index.edges.values()].filter((e) => e.kind === 'taxiway' && e.name !== undefined && e.closed === undefined);
+    const all = goals(index);
     const failures: string[] = [];
     let [walked, said] = [0, 0];
     while (walked < 500) {
@@ -174,7 +182,7 @@ describe('sayRoute at KJFK', () => {
       for (let steps = Math.floor(random() * 8); steps > 0; steps--) {
         const at = nodes.at(-1) ?? '';
         const came = edges.at(-1) ?? start.arrivedVia;
-        const next = pick(edgesAt(KJFK, at).filter((e) => e.kind === 'taxiway' && e.closed === undefined && e.id !== came && !edges.includes(e.id)));
+        const next = pick(edgesAt(index, at).filter((e) => e.kind === 'taxiway' && e.closed === undefined && e.id !== came && !edges.includes(e.id)));
         if (!next) break;
         edges.push(next.id);
         nodes.push(otherEnd(next, at));
@@ -183,18 +191,18 @@ describe('sayRoute at KJFK', () => {
       if (!goal) throw new Error('no goals');
       const terminal = goal.kind === 'ramp' ? goal.terminal : null;
       const from: RouteStart = { node: nodes.at(-1) ?? start.node, arrivedVia: edges.at(-1) ?? start.arrivedVia, terminal };
-      const rest = findRoute(KJFK, from, goal, null);
+      const rest = findRoute(index, from, goal, null);
       if (!rest || rest.path.edges.some((e) => edges.includes(e))) continue;
       walked++;
       const drawn: DrawnPath = { nodes: [...nodes, ...rest.path.nodes.slice(1)], edges: [...edges, ...rest.path.edges] };
-      const result = sayRoute(KJFK, { ...start, terminal }, drawn);
-      const label = `from ${first.id}, ${drawn.edges.map((e) => KJFK.edges.get(e)?.name ?? '·').join(' ')}`;
+      const result = sayRoute(index, { ...start, terminal }, drawn);
+      const label = `from ${first.id}, ${drawn.edges.map((e) => index.edges.get(e)?.name ?? '·').join(' ')}`;
       if (!result.ok) {
         if (result.at < 0 || result.at >= drawn.nodes.length) failures.push(`${label}: at ${result.at} is off the path`);
         continue;
       }
       said++;
-      const again = resolveRoute(KJFK, result.taxi, { ...start, terminal });
+      const again = resolveRoute(index, result.taxi, { ...start, terminal });
       if (again.type !== 'path' || !exactly(drawn, again.edges)) failures.push(`${label}: said, but resolves elsewhere`);
     }
     console.info(`sayRoute on ${walked} random paths: said ${said}`);
@@ -318,6 +326,28 @@ describe('sayRoute: a drawn route that ends off a destination pulls back to its 
   it("with no named taxiway or runway to hold short of on the way, it can't be said", () => {
     const start: RouteStart = { node: 'aH1', arrivedVia: 'aJ-aH1', terminal: null };
     expect(sayRoute(TEST, start, { nodes: ['aH1', 'r2A'], edges: ['aH1-r2A'] })).toEqual({ ok: false, reason: 'no named taxiway or runway to hold short of on this route', at: 1 });
+  });
+});
+
+describe("drawn to a departure line's front: a taxi to its runway only where that runway departs (runway-configs 3.1)", () => {
+  // Along C to its hold toward 4L/22R, the front of 22R's line on C.
+  const parseTaxi = (text: string): Taxi => {
+    const parsed = parseTerse(`DAL1 ${text}`);
+    const taxi = parsed.ok && parsed.command.type === 'transmission' ? parsed.command.instructions[0] : undefined;
+    if (taxi?.type !== 'taxi') throw new Error(`'${text}' isn't a taxi`);
+    return taxi;
+  };
+  const drawnOnC = (configuration: string) => {
+    const index = indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), configuration));
+    const start = { node: 'n45295088', arrivedVia: 'w5823300-n46558845-n45295088', terminal: null };
+    const path = resolveRoute(index, parseTaxi('taxi via C hs 22R'), start);
+    if (path.type !== 'path') throw new Error(`no path: ${JSON.stringify(path)}`);
+    return said(sayRoute(index, start, { nodes: path.nodes, edges: path.edges })).taxi.to;
+  };
+
+  it('in the 31s, a hold short of 4L/22R there (said 4L, the end in use there); in 22L-22R, a taxi to 22R', () => {
+    expect(drawnOnC('31s')).toEqual({ kind: 'limit', target: { kind: 'runway', name: '4L' } });
+    expect(drawnOnC('22L-22R')).toEqual({ kind: 'runway', name: '22R' });
   });
 });
 

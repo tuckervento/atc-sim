@@ -56,3 +56,13 @@ Status: fixed in 3A.14 (Q, 2026-12-12); checks below.
   the two rules above a far approval that lapses is cancelled only while the aircraft can still stop.
   Could come back if far approvals lapsing (the bot's stop-and-ask) matter in play.
 - Theory 5 (duplicate `crossings` entries) not looked at.
+
+## Theory 5, answered (runway-configs 3.1, 2026-12-17)
+
+- **Confirmed, and it caused an unauthorized crossing.** Each `cross` added a clearance (`apply.ts` `applyCross`); each
+  crossing used one (`stops.ts` `useCrossing`); a new taxi kept the rest. In 22L-22R's sizing (26/20, seed 5, t67866)
+  BAW9413 was told "cross 13R" three times as approvals lapsed on its way to the Kilo pad, parked there, and on its
+  taxi back to 22R crossed 31L at K without stopping: a spare clearance. The bot asked nothing, since it skips an
+  aircraft with crossings left (`bot.ts` `recheckParking`).
+- **Fix:** the same crossing said again (same runways, same taxiway or none) replaces the first. Test in `sim.test.ts`,
+  red then green. Seed 5 then ran clean, and the 31s' and 4s' smoke seeds were unchanged.

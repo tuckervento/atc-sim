@@ -14,6 +14,7 @@ describe('setupChoices', () => {
     expect(c.configurations.map((x) => [x.id, x.name])).toEqual([
       ['31s', 'Land 31L and 31R, depart 31L and 31R'],
       ['4s', 'Land 4R, depart 4L and 31L'],
+      ['22L-22R', 'Land 22L, depart 22R'],
     ]);
     expect(c.configurations[0]?.levels).toEqual([
       { level: 'light', arrivalsPerHour: 10, departuresPerHour: 10.25 },

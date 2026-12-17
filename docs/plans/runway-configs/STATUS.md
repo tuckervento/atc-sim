@@ -1,13 +1,13 @@
 # STATUS
 
-_Last updated: 2026-12-17 (2.3)_
+_Last updated: 2026-12-17 (3.1)_
 
 ## Snapshot
 
-9 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
-accepted. The exits and departure lines for all six new configurations are approved and recorded, not yet built.
-The groundwork (Phase 2) is finished: a 31L takeoff from past the 4L crossing no longer waits for 4L/22R, and a
-configuration can list the departure lines it uses. Next is Phase 3, starting with 3.1: land 22L, depart 22R.
+10 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
+failures are left, all accepted. The first new configuration is in and playable: land 22L, depart 22R (3.1), at a
+peak of 26 arrivals and 20 departures an hour. One departing runway gets about 20 takeoffs an hour under metering,
+which also limits 3.3, 3.4 and 3.5 (noted in PLAN.md). Next is 3.2: land 22L and 22R, depart 22R and 31L.
 
 ## Completed
 
@@ -136,6 +136,29 @@ configuration can list the departure lines it uses. Next is Phase 3, starting wi
     998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
   - **Not run:** the 4s' long soak.
 
+- [x] 3.1 — `22L-22R`: land 22L, depart 22R — done 2026-12-17 — verified:
+  - **The data:** 22L's exits H, J and Z; 22R's six lines, E's first; peak 26 arrivals and 20 departures an hour,
+    [Unverified], sized in the sim (KJFK-notes.md, "22L-22R in the data"). No bot change.
+  - **Fix 1, a stop at an unused runway's line:** it's a taxi to that runway only where the configuration departs
+    from it (`graph.ts` `departsFrom`, in `route.ts`, `say-route.ts`, `route-draw.ts`).
+  - **Fix 2, a spare crossing clearance:** "cross" said again for the same runway replaces the first (`apply.ts`).
+    It caused an unauthorized crossing in sizing seed 5 (`investigations/3a14-4s-crossings.md`).
+  - **Seven new tests,** each failing before its change: the configuration's data, a session that lands on 22L and
+    takes off from 22R, a B77W off 22L held short of 4L/22R until approved, ATIS, typed and drawn hold shorts, and
+    a repeated "cross".
+  - **Existing tests changed, as the plan named:** setup and airports list the new configuration; 2.3's shared-junction
+    tests use 22R's own lines; two drawn-route tests draw to lines of runways in use, in the 31s and the 4s.
+  - typecheck exit 0; `npm test` **1478 of 1478**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits
+    0 with the same 20 accepted failures, and every 22L-22R trip works said plainly.
+  - **The 31s and 4s:** 0 of 1,102 bot routes changed. Of 466,212 typed and drawn phrases, the only changes are of
+    the three kinds the plan expected: `taxi 22R` no longer refused for want of a line (13,736 in each); stops at 4L's
+    lines in the 31s (44 typed, 44 drawn) and at 31R's in the 4s (292 and 292) now hold shorts, same path.
+  - Smoke **9 of 9**: the 31s' and 4s' lines the same as at 2.3 but for wall time; 22L-22R seeds 1–3 took off 36, 35,
+    36, no zaps or faults. 31s soak **10 of 10**, every line the same as at 2.3: 998 takeoffs, 9 zaps, collisions 0,
+    gridlocks 0, jammed 0.
+  - In the browser: the setup screen lists "Land 22L, depart 22R"; `?config=22L-22R` plays, "22L ARR · 22R DEP".
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -222,7 +245,17 @@ configuration can list the departure lines it uses. Next is Phase 3, starting wi
   JA, JB)". No route changes.
 - **3.2 has to give the 31s and 4s a list of their own 31L lines** (2.3; noted in PLAN.md): with no list, they'd use
   K, KD and KE too.
+- **22L-22R's peak is 26 arrivals and 20 departures** (3.1; in the plan Q approved), not sized against 22R alone:
+  metering's 5 out per departing end gives about 20 takeoffs an hour, and three in four arrivals turn round. Letting 8
+  out here is a setting to add if Q wants it after playing.
+- **3.1 fixed two things the plan didn't list** (in the plan Q approved): stops at an unused runway's line (needed so
+  the 31s and 4s stay as they are), and a pre-existing spare crossing clearance (found in sizing; 4.1 would fail on it).
+  The first also turns the 4s' stops at 31R's line, and the 31s' at 4L's, into hold shorts.
+- **The repeated-cross test is in `sim.test.ts`** (3.1), beside the other crossing tests; the plan said `apply.test.ts`,
+  which doesn't exist. It checks no clearance is left over, not a later taxi.
+- **The smoke run is 9 runs** (3.1): the 31s and 4s, plus the configuration being built, per PLAN.md. 3.2 swaps
+  22L-22R's for its own, unless 4.1 has settled otherwise.
 
 ## Next Up
 
-- 3.1 — `22L-22R`: land 22L, depart 22R
+- 3.2 — `22s`: land 22L and 22R, depart 22R and 31L

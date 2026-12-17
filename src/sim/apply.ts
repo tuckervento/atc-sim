@@ -186,11 +186,15 @@ function misheardTaxi(sim: Sim, ac: Aircraft, taxi: Taxi, reroute: Reroute, cros
 /**
  * `cross`: clears it across each named runway, at `at` or wherever its route next meets the
  * runway. If it's holding short of one, it goes. Kept until used, so it may come before the
- * taxi clearance it applies to (`cross 31R at KE, taxi 31L via K`).
+ * taxi clearance it applies to (`cross 31R at KE, taxi 31L via K`). The same crossing said
+ * again replaces it.
  */
 function applyCross(sim: Sim, ac: Aircraft, cross: Cross): void {
   const runways = runwayIds(sim, cross.runways);
   if (typeof runways === 'string') return unable(sim, ac, cross, runways);
+  // Said again (a lapsed approval given anew), it replaces the first: a spare would carry the
+  // aircraft across that runway, unasked, on a later taxi (runway-configs 3.1, soak seed 5).
+  ac.crossings = ac.crossings.filter((c) => !(c.at === cross.at && c.runways.every((r) => runways.includes(r))));
   ac.crossings.push({ runways, at: cross.at });
   applied(sim, ac, cross);
 }

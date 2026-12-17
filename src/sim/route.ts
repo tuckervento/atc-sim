@@ -56,7 +56,7 @@
 //   edge.
 // - Where several failures compete, the reason given is the one that got furthest along.
 
-import { configurationIdOf, edgeLength, edgePolyline, edgesAt, holdingAreaNames, junctionName, otherEnd, type AirportIndex } from '../airport/graph.ts';
+import { configurationIdOf, departsFrom, edgeLength, edgePolyline, edgesAt, holdingAreaNames, junctionName, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type {
   Closure,
   DepartureLine,
@@ -1431,7 +1431,7 @@ function buildPath(
   }
   // On a departure line's front hold line, facing the runway, it's where tower takes over: a taxi to
   // that runway (3B.9; playtest B, `AIC2941 taxi via G Z hs 13R`: tower never took it).
-  const line = reached.runwayHold === null ? undefined : index.airport.departureLines.find((l) => l.holdShort === reached.runwayHold);
+  const line = reached.runwayHold === null ? undefined : index.airport.departureLines.find((l) => l.holdShort === reached.runwayHold && departsFrom(index.airport, l.runwayEnd));
   if (line) return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: { kind: 'runway', runwayEnd: line.runwayEnd, departureLine: line.id, holdShort: line.holdShort } };
   const stop: HoldPoint =
     reached.runwayHold !== null

@@ -216,18 +216,25 @@ no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind t
   - Depends on: 2.1
   - Acceptance: the common checks, and a test that those three holds don't bind here but still do in
     the 31s.
+  - Also (from 3.1): one departing runway caps takeoffs at about 20 an hour, because metering lets 5 out
+    per departing end (`METER_PER_END`). And arrivals are capped by departures: about three in four turn
+    round, so a peak needs departures above roughly 0.76 × arrivals or the game won't start. Size within
+    that, or settle a per-configuration metering limit with Q first (3.1 measured 8 out: KJFK-notes.md).
 
 - [ ] **3.4 — `13L-22L`: land 13L and 22L, depart 13R**
   - Scope: combines 3.1's and 3.3's data; new traffic sizing and bot limits for two arrival streams.
   - Depends on: 3.1, 3.3
   - Acceptance: the common checks. The sized peak is recorded against Q's figure of about 60 arrivals
     an hour, with the reason for any gap.
+  - Also (from 3.1): 60 arrivals an hour would send about 45 departures back out through one runway,
+    where metering allows about 20 (see 3.3). Settle with Q before sizing.
 
 - [ ] **3.5 — `4s-4L`: land 4R and 4L, depart 4L**
   - Scope: 4L's arrival exits, with 4L taking landings and takeoffs. Arrival priority is settled by
     sizing both ways.
   - Depends on: 2.1
   - Acceptance: the common checks, and the existing `4s` smoke unchanged seed for seed.
+  - Also (from 3.1): 4L is the one departing runway here, so the limits under 3.3 apply.
 
 - [ ] **3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L**
   - Scope: 3.5 plus 3.2's intersection line.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { atisOf, nextLetter } from '../../sim/atis.ts';
 import { atisReadout } from './atis.ts';
@@ -28,6 +29,17 @@ describe('the ATIS readout (3C.1)', () => {
       }
     }
     expect(r.closing).toBe(`Advise on initial contact you have information ${letter}.`);
+  });
+
+  it('names 22L-22R\'s runways, with a wind that suits 22: from 200–250 (runway-configs 3.1)', () => {
+    const s = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22L-22R'), { seed: 4, errors: 'low' });
+    expect(atisReadout(s).lines.find((l) => l.label === 'Runways in use')?.value).toBe('Landing 22L, departing 22R');
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const letter of ['A', 'K', 'Z']) {
+        atisOf(s.sim).letter = letter;
+        expect(atisReadout({ ...s, seed }).lines[1]?.value, `seed ${seed} ${letter}`).toMatch(/^(20|21|22|23|24|25)0° at \d+ knots/);
+      }
+    }
   });
 
   it("is the same for the same session, changes with the letter and its time, and a TEST session's runways are its own", () => {

@@ -307,8 +307,8 @@ the geometry, checked with Q on the map sheet.
 ### The six new configurations (runway-configs 2.1, 2026-12-17)
 
 **Approved by Q on 2026-12-17 for all six runways: 22L, 22R, 13L, 4L, 13R and 31L.** Tasks 3.1–3.6 add this to the
-airport data; nothing here is in it yet. Q ruled from a numbered map sheet, and `#` is the number on it. The ids of the
-lines are proposals.
+airport data: 22L's exits and 22R's lines are in since 3.1 (below), the rest not yet. Q ruled from a numbered map sheet,
+and `#` is the number on it. The ids are the ones the data uses, or will.
 
 Times are threshold to clear, from the sim's own rollout (`tower.ts` `rolloutOccupancy`). An unnamed exit is called by its
 distance from the start of its runway's pavement. The order is the one tower tries (`exitOrder`). 4R keeps the 4s' exits.
@@ -431,6 +431,22 @@ Every ramp comes in by N and P, passing PC, PD and PE. Plain `taxi 13R via N P` 
   (`departureLines`, 2.3), the 31s and 4s too, since a configuration with no list uses every line of the end.
 - A B77W at K's hold is clear of B (78 m). KD and KE have 40 and 37 m, so one waiting there blocks B: the player's to route
   around (Q). Arrivals off 4 and 5 (22R), 15 and 19 (4L) come in on J, beside K's queue.
+
+### 22L-22R in the data (runway-configs 3.1, 2026-12-17)
+
+Land 22L, depart 22R: the exits and lines above, with 22R's lines listed E's first (the test bot takes an end's first line).
+- **Peak 26 arrivals and 20 departures an hour, [Unverified]**, sized in the sim. Ramp metering lets 5 departures out of
+  their gates for each departing end (`metering.ts` `METER_PER_END`); with one end and long taxis to 22R that gives about
+  20 takeoffs an hour, whatever the demand. About three in four arrivals turn round and leave again, so more than 26
+  arrivals would bring more than 20 departures (the game won't start a level whose turnarounds alone pass its departures).
+  Letting 8 out here gave 38–48 takeoffs in two hours against 35–36 (sizing runs, 3 seeds): a setting to add if Q wants it
+  after playing.
+- **Every arrival crosses 4L/22R** to reach a ramp: the longest wait for a crossing in the sizing runs was about 2½
+  minutes. **Every departure crosses 13L/31R**, not in use here: it still asks, and tower approves within seconds.
+- **A stop at a line's front is a taxi to that runway only where the configuration departs from it** (`graph.ts`
+  `departsFrom`): 22R's lines sit on E, FB and C, where the 31s and 4s cross 4L/22R, so "hold short of 22R" there stays a
+  hold short. The same rule turned the 31s' stops at 4L's lines and the 4s' at 31R's into hold shorts too.
+- **The bot needs no change** for this configuration.
 
 ## Validation now (stage b)
 

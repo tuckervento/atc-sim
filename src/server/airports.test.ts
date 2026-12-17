@@ -15,7 +15,7 @@ describe('the hosted server’s airports', () => {
   it('loads KJFK and KLGA but not TEST', () => {
     expect(airports.map((a) => a.id)).toEqual(['KJFK', 'KLGA']);
     // With its overrides, as the page loads it.
-    expect(kjfk.configurations.map((c) => c.id)).toEqual(['31s', '4s']);
+    expect(kjfk.configurations.map((c) => c.id)).toEqual(['31s', '4s', '22L-22R']);
   });
 
   it("allows KJFK's terse prompt but not its JSON prompt", () => {

@@ -202,6 +202,27 @@ describe('KJFK', () => {
     expect(pathOf(resolveRoute(index4s, taxiOf('taxi 4L via A R:KE K4 K K2'), start)).destination).toEqual({ kind: 'runway', runwayEnd: '4L', departureLine: 'line4L-K2', holdShort: 'h5969626560' });
   });
 
+  it('has 22L-22R (runway-configs 3.1, Q at 2.1): land 22L by H, J and Z; depart 22R from E, EE, FB and C, and from E and FB beyond 22R', () => {
+    const c = KJFK.configurations.find((x) => x.id === '22L-22R');
+    expect(c?.name).toBe('Land 22L, depart 22R');
+    expect(c?.runways.map((u) => [u.end, u.roles, u.arrivalExits?.map((id) => KJFK.runwayExits.find((x) => x.id === id)?.taxiway), u.exitOrder])).toEqual([
+      ['22L', ['arrivals'], ['H', 'J', 'Z'], ['x22L-H', 'x22L-J', 'x22L-Z']],
+      ['22R', ['departures'], undefined, undefined],
+    ]);
+    const lines = KJFK.departureLines.filter((l) => l.runwayEnd === '22R');
+    expect(lines.map((l) => [l.id, l.holdShort, [...new Set(l.edges.map((id) => INDEX.edges.get(id)?.name))], l.exits.map((x) => x.taxiway)])).toEqual([
+      ['line22R', 'h45359194', ['E'], ['C', 'FB']],
+      ['line22R-EE', 'h9328929824', ['EE'], ['E']],
+      ['line22R-FB', 'h8025526875', ['FB'], ['E']],
+      ['line22R-C', 'h8025526874', ['C'], ['E']],
+      ['line22R-E-east', 'h8025526877', ['E'], ['Y']],
+      ['line22R-FB-east', 'h8025526870', ['FB'], ['Y']],
+    ]);
+    // Sized in the sim (3.1): 20 takeoffs an hour is what 22R gives with 5 out (metering.ts), and
+    // three in four arrivals turn round, so 26 arrivals bring about as many again.
+    expect(c?.peakTraffic).toEqual({ arrivalsPerHour: { '22L': 26 }, departuresPerHour: 20 });
+  });
+
   it('resolves "A, then right on KE" to a connected path, on to the Kilo pad over K4 and K', () => {
     // Eastbound on A, arriving at the A/KF junction from the west. KE crosses 13R/31L, K4 meets K
     // at n4057398142, and K leads south to the Kilo pad's lead-in at the K2 junction (Q3).

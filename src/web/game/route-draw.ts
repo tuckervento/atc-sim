@@ -4,7 +4,7 @@
 // draft is sent as the clearance that follows it exactly (`sayRoute`, 3A.1), through the same
 // console path as a typed command. This module is the logic; main.ts wires it to the map and keys.
 
-import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
+import { departsFrom, edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
 import type { EdgeId, NodeId, Point } from '../../airport/types.ts';
 import type { HoldPoint, RouteStart } from '../../sim/route.ts';
 import { sayRoute, type DrawnPath, type RouteMarks } from '../../sim/say-route.ts';
@@ -41,11 +41,11 @@ export function nearestNode(index: AirportIndex, world: Point, maxM: number): No
   return pulled?.id ?? best.id;
 }
 
-/** A node a drawn route can end at, as say-route.ts `destinationOf` reads it: a departure line's front hold, a ramp entrance, a holding-area or hangar spot. */
+/** A node a drawn route can end at, as say-route.ts `destinationOf` reads it: the front hold of a departing end's line, a ramp entrance, a holding-area or hangar spot. */
 function isDestination(index: AirportIndex, node: NodeId): boolean {
   const airport = index.airport;
   return (
-    airport.departureLines.some((line) => airport.holdShorts.find((h) => h.id === line.holdShort)?.node === node) ||
+    airport.departureLines.some((line) => departsFrom(airport, line.runwayEnd) && airport.holdShorts.find((h) => h.id === line.holdShort)?.node === node) ||
     airport.rampHandoffs.some((h) => h.node === node) ||
     airport.holdingAreas.some((a) => a.spots.includes(node)) ||
     airport.hangars.some((h) => h.spots.includes(node))

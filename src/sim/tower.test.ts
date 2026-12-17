@@ -682,6 +682,28 @@ describe('crossing requests', () => {
     expect(tap.s - tap.lengthM).toBeGreaterThanOrEqual(nodeAt(tap.track, spot));
   });
 
+  it('lands a B77W on 22L that stops short of 4L/22R on its way in, and crosses only once approved (runway-configs 3.1; KJFK 22L-22R)', () => {
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22L-22R')), { seed: 1 });
+    addAircraft(sim, { callsign: 'TAP1', type: 'B77W', terminal: 'T4', at: { kind: 'final', runwayEnd: '22L', distanceM: 3000 } });
+    expect(runUntil(sim, (e) => e.type === 'clear-of-runway', 3000).find((e) => e.type === 'clear-of-runway')).toMatchObject({ callsign: 'TAP1', exit: 'H' });
+    transmit(sim, 'TAP1 taxi ramp T4 via H L:A R:KG');
+    expect(runUntil(sim, (e) => e.type === 'holding-short', 3000).find((e) => e.type === 'holding-short')).toMatchObject({ callsign: 'TAP1', runways: ['4L/22R'] });
+    // A minute with no approval: it stays at the line.
+    const tap = sim.world.aircraft.find((a) => a.callsign === 'TAP1');
+    if (!tap) throw new Error('no TAP1');
+    const at = tap.s;
+    step(sim, 600);
+    const waiting = drainEvents(sim);
+    expect(tap.s).toBe(at);
+    expect(waiting.filter((e) => e.type === 'entered-runway')).toEqual([]);
+    transmit(sim, 'TAP1 request-crossing');
+    runUntil(sim, (e) => e.type === 'crossing-approved', 900);
+    transmit(sim, 'TAP1 cross 22R');
+    const crossing = runUntil(sim, (e) => e.type === 'crossed-runway', 900);
+    expect(crossing.filter((e) => e.type === 'entered-runway')).toEqual([expect.objectContaining({ callsign: 'TAP1', runways: ['4L/22R'], cleared: true })]);
+    expect(crossing.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
+  });
+
   it("doesn't cancel an approval the aircraft can no longer stop short of; it crosses on it (3A.14: the 4s' unauthorized crossings) (TEST, 27 on D)", () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });

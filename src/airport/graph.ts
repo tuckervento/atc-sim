@@ -1,6 +1,6 @@
 // Lookup tables and geometry over a loaded airport. Pure: no I/O, no mutation of the airport.
 
-import type { Airport, Edge, HoldingArea, Node, Point, Runway, RunwayEnd } from './types.ts';
+import type { Airport, Edge, HoldingArea, Node, Point, Runway, RunwayEnd, RunwayEndDesignator } from './types.ts';
 
 export interface RunwayEndRef {
   runway: Runway;
@@ -210,6 +210,16 @@ export function holdingAreaNames(area: HoldingArea): string[] {
  */
 export function configurationIdOf(airport: Airport): string | undefined {
   return airport.defaultConfiguration ?? airport.configurations[0]?.id;
+}
+
+/**
+ * Whether `airport`'s configuration (configurationIdOf) departs from runway end `end`; true where
+ * it has none. A stop at the front of a line of an end that doesn't is a hold short, not a taxi to
+ * that runway (runway-configs 3.1: 22R's lines sit where the 31s cross 4L/22R).
+ */
+export function departsFrom(airport: Airport, end: RunwayEndDesignator): boolean {
+  const configuration = airport.configurations.find((c) => c.id === configurationIdOf(airport));
+  return configuration === undefined || configuration.runways.some((u) => u.end === end && u.roles.includes('departures'));
 }
 
 /**

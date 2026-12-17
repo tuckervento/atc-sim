@@ -95,7 +95,7 @@ export function simFaults(r: Pick<RunResult, 'failure' | 'minutes' | 'rolledOuts
   return faults;
 }
 
-/** Runs and checks one seed, in KJFK's default configuration (the 31s) or `configuration` (the 4s' smoke, 3A.14). */
+/** Runs and checks one seed, in KJFK's default configuration (the 31s) or `configuration` (the smoke of the 4s, 3A.14, and of runway-configs' new ones). */
 export function soak(seed: number, configuration?: string): void {
   const kjfk = loadAirport(kjfkBase, kjfkOverrides);
   const airport = configuration === undefined ? kjfk : withConfiguration(kjfk, configuration);
