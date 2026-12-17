@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-17 (1.5)_
+_Last updated: 2026-12-17 (1.6)_
 
 ## Snapshot
 
-5 of 18 tasks done. Three of the four junction fixes are in: 32 of the audit's 67 failures are left, 11 of them
-to fix and 21 accepted. Next is 1.6, looking past an earlier fillet, the last of the junction work.
+6 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
+accepted. Next is Phase 2, the groundwork for the new configurations, starting with 2.1, the map sheet.
 
 ## Completed
 
@@ -82,6 +82,18 @@ to fix and 21 accepted. Next is 1.6, looking past an earlier fillet, the last of
     takeoffs 31s 69, 60, 57, 4s 51, 53, 58; soak 998, 9 zaps, collisions 0, gridlocks 0, jammed 0.
   - **Not run:** the 4s' long soak.
 
+- [x] 1.6 — Look past an earlier fillet — done 2026-12-17 — verified:
+  - **All 11 are gone** (#5, 6, 13, 14, 20, 21, 28, 30, 60–62), and so is #59: `npm run audit-routes` exits 0
+    with 20 failures, all accepted.
+  - **Nothing that worked gets worse:** none of the bot's 1,102 routes changes; of 223,740 phrases, 1,229 go
+    from refused to going and 134 (`J B`, `WW B`) get at least 3 times shorter.
+  - **Two new tests** in `route-kjfk.test.ts` (`B G hs A`; `J B hs K` with `WW B hs V`), each failing before the
+    change. The verdicts test catches the 4 broken trips to T1's NA when 200 m is used as the first look.
+  - typecheck exit 0; `npm test` **1460 of 1460**.
+  - Smoke **6 of 6** and the 31s soak **10 of 10**, every seed's line the same as at 1.5 but for wall time:
+    soak 998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -138,7 +150,14 @@ to fix and 21 accepted. Next is 1.6, looking past an earlier fillet, the last of
 - **Left for later** (1.5): from a split, the next clearance has to name the taxiway it's on (`U L:A`). Without
   it, U's `L:A` turns 167°, and SA and TT ask which way. The fix tried broke 40 working phrases at DB
   (`investigations/junction-audit.md`).
+- **The longer look is 200 m, and only a second try** (1.6; in the plan Q approved). It's taken only where the
+  60 m look is refused or goes at least 3 times too far. PLAN.md's trial was 100 m; 200 m also clears #59, which
+  Q had accepted in 1.2. #37 keeps one of its two approaches and #67 one of its four trips.
+- **`B R:G` is still refused** (1.6): PLAN.md expected that test in `route-kjfk.test.ts` to change, but G doesn't
+  lead to T7 from there either way.
+- **Existing tests changed, as the plan named** (1.6): in `route-audit.test.ts`, B to G now works from further
+  back, and the test of missing verdicts uses #12 in place of #14.
 
 ## Next Up
 
-- 1.6 — Look past an earlier fillet
+- 2.1 — The map sheet: exits and lines for all six

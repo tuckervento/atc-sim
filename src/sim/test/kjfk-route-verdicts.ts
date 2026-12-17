@@ -23,92 +23,6 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
     trips: [],
   },
   {
-    // An earlier fillet or side branch takes the turn
-    verdict: 'fix',
-    task: '1.6',
-    reason: "The junction is past the router's 60 m look-ahead. Look further, without breaking T1's NA; if no rule does both, back to Q.",
-    turns: [
-      {
-        number: 5,
-        title: 'A to NA (east) at A/NA',
-        keys: {
-          'A>NA|w1356437398-n8025529434-n4057452593|w403398896-n4057452593-n1743728095': 'refused',
-        },
-      },
-      {
-        number: 6,
-        title: 'A to NA (west) at A/NA',
-        keys: {
-          'A>NA|w1356437398-n1743998365-n8025529434|w162535325-n1743998363-n1743998365': 'refused',
-        },
-      },
-      {
-        number: 13,
-        title: 'B to G (north-west) at B/G',
-        keys: {
-          'B>G|w5786355-n4058789613-n45377378|w1356065550-n45377378-n1743805030': 'refused',
-        },
-      },
-      {
-        number: 14,
-        title: 'B to G (south-east) at B/G',
-        keys: {
-          'B>G|w5786355-n4058789613-n45377378|w1356065550-n6965035940-n45377378': 'refused',
-        },
-      },
-      {
-        number: 20,
-        title: 'C to C5 (north-east) at C/C5',
-        keys: {
-          'C>C5|w5823300-n5326590794-n45296340|w551554032-n5326590794-n8025529405': 'refused',
-        },
-      },
-      {
-        number: 21,
-        title: 'C to C5 (south) at C/C5',
-        keys: {
-          'C>C5|w5823300-n5326590794-n45296340|w5784794-n8025529404-n45296340': 'refused',
-        },
-      },
-      {
-        number: 28,
-        title: 'H to Z (north) at H/Z',
-        keys: {
-          'H>Z|w632238100-n4057398125-n10709945050|w162541297-n4057398125-n46547996': 'refused',
-        },
-      },
-      {
-        number: 30,
-        title: 'J to B (west) at B/J',
-        keys: {
-          'J>B|w5786911-n45354745-n5969626570|w5786355-n45354745-n1743722042': 'long',
-        },
-      },
-      {
-        number: 60,
-        title: 'YA to ZA (south) at YA/ZA',
-        keys: {
-          'YA>ZA|w162538627-n45353739-n4068921810|w5786361-n5326590640-n45353739': 'refused',
-        },
-      },
-      {
-        number: 61,
-        title: 'Z to H (north-west) at H/Z',
-        keys: {
-          'Z>H|w162541291-n10709945044-n4057398125|w5786464-n45361442-n4057398125': 'refused',
-        },
-      },
-      {
-        number: 62,
-        title: 'ZA to YA (south-east) at YA/ZA',
-        keys: {
-          'ZA>YA|w5786361-n45353739-n1744026553|w162538627-n6242188078-n45353739': 'refused',
-        },
-      },
-    ],
-    trips: [],
-  },
-  {
     // A to B across F
     verdict: 'accept',
     say: 'Name F: A F B, B F A.',
@@ -172,22 +86,6 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
     trips: [],
   },
   {
-    // WW to B
-    verdict: 'accept',
-    say: 'Nothing shorter found: it goes 7 km round.',
-    reason: 'It would take a 200 m look-ahead.',
-    turns: [
-      {
-        number: 59,
-        title: 'WW to B (north-west) at B/WW',
-        keys: {
-          'WW>B|w1011156078-n9328929528-n9328929544|w5786355-n45299585-n9328929528': 'long',
-        },
-      },
-    ],
-    trips: [],
-  },
-  {
     // Quebec's other stand lanes
     verdict: 'accept',
     say: 'Along Q: Q Q1 Q2, or Q Q2 Q1.',
@@ -212,7 +110,6 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
         number: 37,
         title: 'Q1 to Q2 (south-east) at Q1 north-east of Q',
         keys: {
-          'Q1>Q2|x14-Q1-x14-qJ952-x14-qJ951|x14-q-n14158137951-x14-qJ951|w1556624934-n14158137945-n14158137951|w5786657-n14158137945-n5969625825': 'refused',
           'Q1>Q2|x14-Q1-x14-qJ951-n14158137907|x14-q-n14158137951-x14-qJ951|w1556624934-n14158137945-n14158137951|w5786657-n14158137945-n5969625825': 'refused',
         },
       },
@@ -292,7 +189,7 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
     trips: [
       { number: 65, title: 'x31R-C5 to T5 A4, T7 VV, T7 VA, T7 A1, T7 W, T8 TA', from: 'x31R-C5', to: ['T5 A4', 'T7 VV', 'T7 VA', 'T7 A1', 'T7 W', 'T8 TA'], class: 'long' },
       { number: 66, title: 'x31R-U2311 to T5 A4, T7 VV, T7 VA, T7 A1, T7 W, T8 TA', from: 'x31R-U2311', to: ['T5 A4', 'T7 VV', 'T7 VA', 'T7 A1', 'T7 W', 'T8 TA'], class: 'long' },
-      { number: 67, title: 'x31R-U3 to T7 VV, T7 VA, T7 A1, T8 TA', from: 'x31R-U3', to: ['T7 VV', 'T7 VA', 'T7 A1', 'T8 TA'], class: 'long' },
+      { number: 67, title: 'x31R-U3 to T7 A1', from: 'x31R-U3', to: ['T7 A1'], class: 'long' },
     ],
   },
 ];

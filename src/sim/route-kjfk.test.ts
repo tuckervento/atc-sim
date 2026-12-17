@@ -323,6 +323,19 @@ describe('a taxiway that splits on its way to the place it holds short of (runwa
   });
 });
 
+describe('a second look, LOOK_AHEAD_FAR_M past the first junction (runway-configs 1.6)', () => {
+  it('"B G hs A" coming down B: the fillet onto G goes only south-east, so it turns at B/G, 76 m on (refused before)', () => {
+    const path = pathOf(route('taxi via B G hs A', 'n45298966', 'n4058789628', 'T4'));
+    expect(path.nodes).toContain('n45377378');
+    expect(path.lengthM).toBeLessThan(650);
+  });
+
+  it('"J B hs K" and "WW B hs V" turn the short way at the real junction, not 7 km round from the fillet before it', () => {
+    expect(Math.round(pathOf(route('taxi via J B hs K', 'n8025526863', 'n4058549608', 'T4')).lengthM)).toBe(150); // 7,222 m before
+    expect(Math.round(pathOf(route('taxi via WW B hs V', 'n9328929527', 'n13771028762', 'T7')).lengthM)).toBe(309); // 7,074 m before
+  });
+});
+
 describe('a said turn looks past the first node of a multi-node junction (2.13)', () => {
   // ANA7953 at KJFK seed 5, stopped clear of 31R at D: on the edge from n46582784 to n46568719
   // (investigations/2.10-voice-play.md, "The refused turns, investigated").
@@ -355,7 +368,8 @@ describe('a said turn looks past the first node of a multi-node junction (2.13)'
       type: 'unable',
       reason: "taxiway C1 doesn't go left from C/C1",
     });
-    // Along B from B/F, G goes left at the first node; right is 76 m on, past LOOK_AHEAD_M.
+    // Along B from B/F, G goes left at the first node; right is 76 m on, past LOOK_AHEAD_M. The second
+    // look (1.6) reaches it, but G doesn't lead to T7 that way either, so the first look's reason stands.
     expect(resolveRoute(KJFK, taxi('taxi ramp via B R:G'), { node: 'n4058789613', arrivedVia: 'w5786355-n45298966-n4058789613', terminal: 'T7' })).toEqual({
       type: 'unable',
       reason: "taxiway G doesn't go right from B north-east of G",

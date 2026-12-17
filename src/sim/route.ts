@@ -12,7 +12,7 @@
 //   first node can't give, where a node within LOOK_AHEAD_M further along the item can. OSM
 //   often draws one junction as several nodes (a fillet before the intersection, an offset
 //   crossing), so the side said is there, a few metres on. Otherwise it's the first node's
-//   refusal.
+//   refusal. A route refused, or taken 3 times too far, gets a second look, LOOK_AHEAD_FAR_M on (1.6).
 // - Unnamed connectors count as turns (Q's Q6 answer, 2026-11-15). JFK's parallel taxiways (A
 //   and B, ...) meet only through unnamed curved fillets, and "A, then B" means "take the
 //   fillet". So between consecutive route items X and Y, the path may cross a short run of
@@ -276,21 +276,35 @@ function resolveVia(index: AirportIndex, taxi: Taxi, start: RouteStart, arrived:
   const stubs = arrived?.kind === 'rampLane' ? rampStubNames(index, start.node, arrived) : [];
   const [stub] = stubs;
   const current = stubs.length === 1 && stub !== undefined ? stub : (arrived && arrived.kind !== 'runway' ? (arrived.name ?? null) : null);
-  const ctx: Context = { index, via: taxi.via, wayIn, start: start.node, current, also: stubs.length > 1 ? stubs : [] };
+  const ctx: Context = { index, via: taxi.via, wayIn, start: start.node, current, also: stubs.length > 1 ? stubs : [], lookAheadM: LOOK_AHEAD_M };
 
   if (first.taxiway === current && first.turn !== null) {
     return { type: 'unable', reason: `already on taxiway ${current}, so it can't turn ${first.turn} onto it` };
   }
   // On the first item already, it carries on along it; otherwise it makes its way out to it.
-  const outcome =
-    first.taxiway === current ? walkItem(ctx, 0, start.node, arrived, [], true, null, null, null) : leadOut(ctx, start.node, arrived, []);
+  const search = (lookAheadM: number): { outcome: Outcome; result: RouteResult } => {
+    const at = { ...ctx, lookAheadM };
+    const outcome = first.taxiway === current ? walkItem(at, 0, start.node, arrived, [], true, null, null, null) : leadOut(at, start.node, arrived, []);
+    return { outcome, result: resultOf(index, start.node, outcome, taxi.holdShort) };
+  };
+  // A second, longer look, only where the first is refused or goes CLEARLY_SHORTER times too far
+  // (runway-configs 1.6, Q): so no route that works goes another way for it.
+  const near = search(LOOK_AHEAD_M);
+  if (near.result.type === 'ambiguous') return near.result;
+  const far = search(LOOK_AHEAD_FAR_M);
+  if (far.result.type !== 'path') return near.result;
+  if (near.result.type === 'unable') return far.result;
+  return clearlyShorter(index, [near.outcome, far.outcome]) === far.outcome ? far.result : near.result;
+}
+
+function resultOf(index: AirportIndex, start: NodeId, outcome: Outcome, holdShort: HoldShortTarget[]): RouteResult {
   switch (outcome.kind) {
     case 'failed':
       return { type: 'unable', reason: outcome.reason };
     case 'ambiguous':
       return { type: 'ambiguous', node: outcome.node, taxiway: outcome.taxiway, edges: outcome.edges };
     case 'done':
-      return buildPath(index, start.node, outcome, taxi.holdShort);
+      return buildPath(index, start, outcome, holdShort);
   }
 }
 
@@ -416,6 +430,8 @@ interface Context {
   current: string | null;
   /** More taxiways the lead-out may follow: the stubs at an entrance where several names meet (NA). */
   also: string[];
+  /** How far past the first junction with the next item another is looked for (m): LOOK_AHEAD_M, then LOOK_AHEAD_FAR_M. */
+  lookAheadM: number;
 }
 
 interface Step {
@@ -445,7 +461,7 @@ interface Failed {
 function leadOut(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId[], skipped: Skipped | null = null, checkHere = true): Outcome {
   const first = ctx.via[0];
   if (!first) throw new Error('route has no items');
-  if (skipped !== null && skipped.m > LOOK_AHEAD_M) return skipped.failure;
+  if (skipped !== null && skipped.m > ctx.lookAheadM) return skipped.failure;
   if (checkHere && waysOnto(ctx.index, node, arrived, used, first.taxiway).length > 0) {
     // As for a later item (`walkItem`): a first junction that can't take it (the turn said isn't
     // there, or it leads nowhere) doesn't end the walk; another node within LOOK_AHEAD_M may, and
@@ -766,7 +782,7 @@ function walkItem(
   const item = ctx.via[i];
   if (!item) throw new Error(`route item ${i} doesn't exist`);
   const next = ctx.via[i + 1];
-  if (skipped !== null && skipped.m > LOOK_AHEAD_M) return skipped.failure;
+  if (skipped !== null && skipped.m > ctx.lookAheadM) return skipped.failure;
   if (checkHere) {
     if (next) {
       // The first junction with the next taxiway is where it turns: it never skips one, unless
@@ -883,10 +899,18 @@ function lookOn(skipped: Skipped | null, turned: Failed, j: number, used: EdgeId
 }
 
 /**
- * How far past the first junction with the next item a said turn is looked for (m). [Builder],
+ * How far past the first junction with the next item another is looked for, at first (m). [Builder],
  * from KJFK: the 24 said sides a first node hid lay 5–59 m on (investigations/2.10-voice-play.md).
  */
 export const LOOK_AHEAD_M = 60;
+
+/**
+ * The second look (`resolveVia`), only for a route the first refuses or takes CLEARLY_SHORTER times too
+ * far (m). It's for a fillet or side branch that leads off before the real junction and goes the wrong
+ * way. From KJFK: 180 m reaches every such junction found, and up to 300 m gives the same audit
+ * (runway-configs 1.6). Used as the first look, it broke trips that worked.
+ */
+export const LOOK_AHEAD_FAR_M = 200;
 
 /**
  * When more than one way completes a route, the shortest is taken if every other is at least this

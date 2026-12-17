@@ -23,14 +23,14 @@ describe('the KJFK junction audit: turns', () => {
     }
   });
 
-  it('B to G at B/G, coming down B from the north-east: works from the junction, refused from further back, where a fillet takes the turn first (2.13)', () => {
+  it('B to G at B/G, coming down B from the north-east: works from the junction and from further back, past the fillet that takes the turn first (refused until runway-configs 1.6)', () => {
     const [junction, fromNorthEast] = ['n45377378', 'w5786355-n4058789613-n45377378'];
     const turns = between('B', 'G').filter((t) => t.turn.node === junction && t.turn.arrivedVia === fromNorthEast && t.turn.via.length === 0);
     expect(turns).toHaveLength(2); // either way along G
     for (const t of turns) {
-      expect(t.asks.filter((a) => a.backM === 0).map((a) => a.class)).not.toContain('refused');
-      expect(t.asks.filter((a) => a.backM > 0).map((a) => a.class)).toContain('refused');
-      expect(t.class).toBe('refused');
+      expect(t.asks.filter((a) => a.backM > 0).length).toBeGreaterThan(0);
+      expect(t.asks.map((a) => a.class)).not.toContain('refused');
+      expect(t.class).toBe('plain');
     }
   });
 
@@ -99,18 +99,18 @@ describe("the KJFK junction audit: Q's verdicts (1.2)", () => {
     expect(checkVerdicts(TURNS, trips(), KJFK_ROUTE_VERDICTS)).toEqual({ unsorted: [], changed: [], stale: [] });
   }, 60_000);
 
-  it('a failure with no verdict is caught, accepted (#1) or to fix (#14) alike; so is one that fails another way, and one that works now', () => {
-    const without = KJFK_ROUTE_VERDICTS.map((g) => ({ ...g, turns: g.turns.filter((t) => t.number !== 1 && t.number !== 14), trips: [] }));
+  it('a failure with no verdict is caught (#1, #12); so is one that fails another way, and one that works now', () => {
+    const without = KJFK_ROUTE_VERDICTS.map((g) => ({ ...g, turns: g.turns.filter((t) => t.number !== 1 && t.number !== 12), trips: [] }));
     const { unsorted, changed, stale } = checkVerdicts(TURNS, [], without);
-    expect(unsorted.map((u) => u.split('|')[0]).sort()).toEqual(['A>B', 'B>G']);
+    expect(unsorted.map((u) => u.split('|')[0]).sort()).toEqual(['A>B', 'B>F']);
     expect(changed).toEqual([]);
     expect(stale).toEqual([]);
 
-    const bToG = KJFK_ROUTE_VERDICTS.flatMap((g) => g.turns).find((t) => t.number === 14);
-    const [key = ''] = Object.keys(bToG?.keys ?? {});
-    const as = (c: 'plain' | 'long') => TURNS.map((t) => (t.key === key ? { ...t, class: c } : t));
+    const bToF = KJFK_ROUTE_VERDICTS.flatMap((g) => g.turns).find((t) => t.number === 12);
+    const [key = ''] = Object.keys(bToF?.keys ?? {});
+    const as = (c: 'plain' | 'refused') => TURNS.map((t) => (t.key === key ? { ...t, class: c } : t));
     const noTrips = KJFK_ROUTE_VERDICTS.map((g) => ({ ...g, trips: [] }));
-    expect(checkVerdicts(as('long'), [], noTrips).changed).toEqual([expect.stringMatching(/^#14 was refused, now B>G.*\(long\)/)]);
-    expect(checkVerdicts(as('plain'), [], noTrips).stale).toEqual([expect.stringMatching(/^#14 B to G/)]);
+    expect(checkVerdicts(as('refused'), [], noTrips).changed).toEqual([expect.stringMatching(/^#12 was long, now B>F.*\(refused\)/)]);
+    expect(checkVerdicts(as('plain'), [], noTrips).stale).toEqual([expect.stringMatching(/^#12 B to F/)]);
   });
 });

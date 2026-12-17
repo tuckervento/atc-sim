@@ -7,8 +7,9 @@ changed. Rerun with `npm run audit-routes`; the same numbers are on the map shee
 **Q ruled on all 67 on 2026-12-16 (1.2): 47 to fix, 20 accepted.** The verdicts a test reads are in
 `src/sim/test/kjfk-route-verdicts.ts`. The fixes, by cause, are under "Verdicts" below.
 
-**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3, 1.4 and 1.5 have
-landed since, and their 35 are gone: 32 failures left ("as built" below). #48 is accepted (Q, 2026-12-17).
+**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3 to 1.6 have
+landed since, and 47 are gone: 20 failures left, all accepted ("as built" below). #48 is accepted (Q,
+2026-12-17), and #59, accepted in 1.2, works since 1.6.
 
 ## Result
 
@@ -144,6 +145,16 @@ stops at the split (36–71 m before the junction), and both ways are still open
 - **#48, `SA B hs R`, still asks,** even with turns up to 120° let in when nothing gentler settles it. Accepted:
   `SA hs B`, then `R:B hs R`.
 - The pilot still asks for `penalty via Q2`, whose branches lead to two different stands.
+
+**1.6, as built** (Q approved 200 m, 2026-12-17). The router looks 60 m past the first junction, as before. Only
+if that refuses the route, or a second look 200 m past it (`LOOK_AHEAD_FAR_M`) finds a way at least 3 times
+shorter, does it take the second look's. A route that asks which way still asks.
+- The 11 clear, and so do #59, one of #37's two approaches and three of #67's four trips. The second look gives
+  the same audit anywhere from 180 to 300 m; at 160 m, #59 and #37 don't clear.
+- Of 223,740 phrases ("X Y hs Z", from every point on X), 1,229 refused ones now go and 134 (`J B`, `WW B`) go at
+  least 3 times shorter. None goes longer, or is newly refused or asked about. No bot route changes.
+- Used as the first look instead, 200 m breaks the same 4 trips to T1's NA as the 1.2 trial did. The verdicts
+  test catches it.
 
 **Tried and dropped:** raising the 90° limit on unnamed links to 91°. It clears 15, but 1.3 and 1.4 cover all
 of those except three Quebec lanes (#35, 44, 45).
