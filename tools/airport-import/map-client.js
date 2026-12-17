@@ -26,7 +26,7 @@
     if (parent) parent.appendChild(e);
     return e;
   }
-  const layerNames = ['areas', 'dlines', 'edges', 'hits', 'holds', 'ctx', 'cur', 'gates', 'nodes', 'labels', 'rwlabels', 'holdLabels', 'gateLabels', 'ctxLabels', 'curLabels', 'hl'];
+  const layerNames = ['areas', 'dlines', 'edges', 'hits', 'holds', 'ctx', 'cur', 'gates', 'nodes', 'labels', 'rwlabels', 'holdLabels', 'gateLabels', 'ctxLabels', 'curLabels', 'hl', 'marks'];
   const L = {};
   for (const name of layerNames) L[name] = el('g', { id: 'layer-' + name }, world);
 
@@ -305,6 +305,10 @@
       const h = A.rampHandoffs.find((x) => x.id === id);
       return h ? 'ramp handoff ' + h.name + ' (' + h.use + ')\nid ' + h.id + ', node ' + h.node : id;
     }
+    if (k === 'mark') {
+      const m = MARKS.find((x) => String(x.number) === String(id));
+      return m ? markText(m) : id;
+    }
     if (k === 'exit') {
       const x = A.runwayExits.find((r) => r.id === id);
       return x ? 'runway exit ' + x.runwayEnd + ' → ' + (x.taxiway || '(unnamed)') + '\nid ' + x.id + ', node ' + x.node + ', edge ' + x.edge : id;
@@ -396,6 +400,28 @@
     highlight([k + ':' + id], false);
   }
 
+  // ---- numbered marks (tools/audit-routes.ts): a badge each; picking one draws its way and zooms to it
+  const MARKS = D.marks || [];
+  const marksAt = new Map();
+  for (const m of MARKS) {
+    const p = nodePt(m.node);
+    if (!p) throw new Error('mark ' + m.number + ': unknown node ' + m.node);
+    // Several at one node sit side by side, in screen pixels.
+    const i = marksAt.get(m.node) || 0;
+    marksAt.set(m.node, i + 1);
+    const g = el('g', { class: 'mark-badge', 'data-k': 'mark', 'data-id': m.number, transform: `translate(${sx(p)} ${sy(p)})` }, L.marks);
+    const b = el('g', { style: `transform: scale(var(--u)) translate(${i * 21}px, -14px)` }, g);
+    el('circle', { r: 10, 'data-k': 'mark', 'data-id': m.number }, b);
+    el('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central' }, b).textContent = m.number;
+    g.addEventListener('click', () => { if (justDragged) justDragged = false; else pickMark(m); });
+  }
+  function markText(m) { return m.number + '. ' + m.title + '\n' + m.lines.join('\n'); }
+  function pickMark(m) {
+    document.getElementById('selected').textContent = markText(m);
+    for (const d of document.querySelectorAll('.mark-entry')) d.classList.toggle('on', d.dataset.number === String(m.number));
+    highlight(['node:' + m.node, ...m.edges.map((e) => 'edge:' + e)], true);
+  }
+
   // ---- panel
   const on = { holdLabels: true, gateLabels: true, ctx: true, nodes: true };
   const esc = (str) => String(str).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -413,6 +439,7 @@
     <div class="matches" id="matches"></div>
     <h2>Selected</h2>
     <pre id="selected">Click a node, edge, hold bar or gate. Hover shows ids.</pre>
+    ${MARKS.length ? '<h2>Marks (' + MARKS.length + ')</h2><div id="marks"></div>' : ''}
     <h2>Layers</h2>
     <label><input type="checkbox" data-layer="holdLabels" checked> hold labels (zoom in)</label>
     <label><input type="checkbox" data-layer="gateLabels" checked> gate names (zoom in)</label>
@@ -444,6 +471,15 @@
     <div class="muted">${esc(A.source && A.source.license ? A.source.license : '')}</div>
     ${CTX ? '<div class="muted">OSM context overlay recomputed from ' + esc(D.renderedFrom) + '.</div>' : ''}
   `;
+  for (const m of MARKS) {
+    const d = document.createElement('div');
+    d.className = 'mark-entry';
+    d.dataset.number = m.number;
+    d.appendChild(document.createElement('b')).textContent = m.number + '. ' + m.title;
+    for (const line of m.lines) d.appendChild(document.createElement('div')).textContent = line;
+    d.addEventListener('click', () => pickMark(m));
+    document.getElementById('marks').appendChild(d);
+  }
   const issuesDiv = document.getElementById('issues');
   for (const [k, list] of [...groups].sort()) {
     const det = document.createElement('details');

@@ -61,3 +61,10 @@ text { font-family: system-ui, -apple-system, sans-serif; paint-order: stroke; s
 .lbl-ctx { fill: #333; font-size: var(--fs-tiny); }
 .lbl-cur { fill: #6a1b9a; font-weight: 700; font-size: var(--fs-small); }
 .hidden-layer { display: none; }
+.mark-badge { cursor: pointer; }
+.mark-badge circle { fill: #d01c1c; stroke: #fff; stroke-width: 1.5px; }
+.mark-badge text { fill: #fff; stroke: none; font-size: 10px; font-weight: 700; }
+#marks { max-height: 45vh; overflow: auto; }
+#panel .mark-entry { font-size: 11px; padding: 4px 4px; border-bottom: 1px solid #e3e3ea; cursor: pointer; }
+#panel .mark-entry:hover { background: #eef; }
+#panel .mark-entry.on { background: #fff4c2; }

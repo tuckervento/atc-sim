@@ -1,0 +1,238 @@
+# PLAN: KJFK runway configurations and junction audit
+
+_Drafted: 2026-12-16_
+
+## Goal
+
+The setup screen offers eight KJFK configurations: today's 31s and 4s, plus the six below, each
+playable with its own exits, departure lines and traffic. Every drivable taxiway turn at KJFK either
+works when said plainly or is on a list Q accepted, and a test keeps it that way. All eight have been
+through the full soak, with every failure fixed, accepted or logged.
+
+## Context
+
+**The configurations** (Q's list, 2026-12-16). Ids are proposals; they show in `?config=`.
+
+| Q's # | Id | Land | Depart | Wind |
+|---|---|---|---|---|
+| 1 | `31s` (exists, unchanged) | 31L, 31R | 31L, 31R | NW |
+| – | `4s` (exists, unchanged) | 4R | 4L, 31L | NE |
+| 2 | `22L-22R` | 22L | 22R | SW |
+| 3 | `22s` | 22L, 22R | 22R, 31L from the 4L intersection | SW |
+| 4 | `13L-22L` | 13L, 22L | 13R | S–SE |
+| 5 | `13s` | 13L | 13R | SE |
+| 6 | `4s-4L` | 4R, 4L | 4L | NE |
+| 7 | `4s-31L` | 4R, 4L | 4L, 31L from the 4L intersection | NE |
+
+**Q's decisions (2026-12-16)**
+- Keep `31s` and `4s` as they are, so their baselines stay comparable.
+- Junctions: audit, Q triages, then fix. The rest are recorded as accepted.
+- Exits and lines: proposed on one map sheet, and Q corrects it once before anything is built.
+- Done bar: a 3-seed smoke per configuration, and one full soak of all of them at the end.
+
+**Real arrival rates from Q's list** (good weather, arrivals an hour): #4 about 60; #5 about 32 by ILS,
+38 by VOR. None given for the others.
+
+**Geometry, measured from the airport graph**
+- 4L/22R crosses 13L/31R (3,209 m from the 4L end) and 13R/31L (1,166 m from the 4L end, 3,758 m from
+  the 13R end). 4R/22L crosses nothing.
+- Displaced thresholds: 4L 140 m, 22R 1,044 m, 13L 277 m, 31R 313 m, 13R 623 m, 31L 995 m.
+- Exit candidates, in metres from that end's start of pavement:
+  - 22L: H 1,367, J 1,828, Z 2,520.
+  - 22R: H 1,897, unnamed 2,204, J 2,301, K4 2,590, K3 3,091.
+  - 4L: unnamed 1,298, J 1,380, unnamed 1,714, H 1,784, GG 1,860, unnamed 2,125, G 2,243.
+  - 13L: D 1,519 and 1,577, DB 1,815 and 1,987, ZA 1,941, E 2,201, Y 2,655, YA 2,919.
+- Departure hold candidates, existing hold lines:
+  - 22R: E `h45359194`, EE `h9328929824`, FB `h8025526875`.
+  - 13R: PF `h5969626546`, PE `h5969626545`, PD `h5969626544`.
+  - 31L past the 4L crossing: K `h45352539` and `h45352545`, KD `h5969626553`, KE `h5969626554` and
+    `h5969626555`.
+
+**Where things are**
+- Data: `data/airports/KJFK.overrides.json` (hand-made) over `KJFK.json` (generated; don't edit).
+  Types: `src/airport/types.ts`. Sources and reasons: `docs/airports/KJFK-notes.md`; "The 4s" there is
+  the pattern to follow.
+- Router `src/sim/route.ts`; tower `src/sim/tower.ts`; test bot `src/sim/test/bot.ts`, `routes.ts`,
+  `kjfk-flows.ts`; soak `src/web/soak/`, `tools/soak-sweep.ts --config`; exit timing
+  `tools/rollout-occupancy.ts`; map `npm run render-airport -- KJFK`.
+- Earlier junction work: `investigations/playtest-junctions.md`. Read it before changing `route.ts`.
+
+**Rules carried over**
+- Airports are data: no KJFK ids in `src/sim/` or `src/web/` outside tests.
+- A hazard a scanning player could see is the player's, not a sim fault.
+- Every task: typecheck, `npm test`, and a smoke run: the existing six (31s and 4s, seeds 1–3) plus the
+  configuration being built, not every configuration built so far (24 runs, about 20 minutes). The
+  long-term set is settled in 4.1.
+- A task that changes how aircraft behave also runs the 31s' `npm run test:soak`.
+- The `31s` and `4s` smoke takeoffs stay seed for seed the same, unless the task says why not.
+
+## Non-Goals
+
+- Changing configuration mid-session, or choosing one from the wind. The player picks at setup.
+- The curved Canarsie approach: 13L arrivals fly a straight final, like every other runway.
+- LGA/EWR/TEB airspace limits, departure-fix limits on 31L, and ATIS or tower frequency simulation.
+- FAA intersecting-runway separation beyond task 2.2.
+- The collision-rule tasks in Phase 3 (3A.22, 3A.23, `docs/plans/phase3/PLAN.md`). Collisions found
+  here are logged there.
+- Paid voice runs.
+
+## Tasks
+
+### Phase 1: Junctions
+
+- [ ] **1.1 — Audit every junction and trip**
+  - Scope: a repeatable tool (`npm run audit-routes`) and `investigations/junction-audit.md`.
+    - **Turns:** every drivable move from one named taxiway to another, directly or through unnamed
+      connectors, put to `resolveRoute` plainly, then with `L:` and `R:`. Classes: works plainly; needs
+      a side; goes the long way round; refused; not a real turn.
+    - **Trips:** for a given configuration, every departure handoff to every departure line, and every
+      arrival exit to every terminal entrance, without the bot's flow rules.
+    - A map sheet with each failure marked and numbered.
+  - Depends on: none
+  - Acceptance: the tool exits 0 and leaves no turn unclassified. It reproduces three known cases: W/C6
+    refused, "via B Z" refused naming F, and B to G at B/G. Each reported failure gives its typed
+    command and the answer. Both existing configurations are covered.
+  - Context: a scratch probe on 2026-12-16 found 1,196 drivable turns. Of 662 tested, 575 worked
+    plainly, 5 went about 7 km round unless a side was said, 1 worked only to a farther limit, and 81
+    (48 distinct) had no wording that worked. 534 were untested because the probe found no endpoint
+    ahead. These are unverified; some failures come from the probe's choice of hold-short. Start by
+    separating those out.
+
+- [ ] **1.2 — Triage with Q, and lock the result**
+  - Scope: Q marks each numbered failure fix or accept. Accepted ones go in a list, with reasons, that
+    a test reads. Group the fixes by cause in the audit doc.
+  - Depends on: 1.1
+  - Acceptance: every failure has Q's verdict. A test in `npm test` fails on any failing turn that is
+    neither accepted nor marked to fix, shown by removing one entry and watching it fail.
+
+- [ ] **1.3 — Fix the routing-rule failures**
+  - Scope: the 1.2 fixes whose cause is in `src/sim/route.ts`, one rule at a time, each starting from a
+    failing test in `route-kjfk.test.ts`.
+  - Depends on: 1.2
+  - Acceptance: those entries pass and leave the list. Every bot route in the 31s and 4s is identical
+    before and after (the P.6 check in `playtest-junctions.md`), or each change is listed and approved
+    by Q.
+  - Context: 1.3 and 1.4 are placeholders until the triage. If the fixes have several unrelated causes,
+    add tasks from 1.5 on instead of stretching these two.
+
+- [ ] **1.4 — Fix the map-data failures**
+  - Scope: the 1.2 fixes whose cause is missing or wrong geometry, in `KJFK.overrides.json`, each with
+    its source in `KJFK-notes.md`.
+  - Depends on: 1.2
+  - Acceptance: those entries pass and leave the list; `npm run validate-airport -- KJFK` gives 0
+    errors and 0 warnings; the 31s soak is 10 of 10.
+
+### Phase 2: Groundwork
+
+- [ ] **2.1 — The map sheet: exits and lines for all six**
+  - Scope: one rendered sheet proposing arrival exits and their order for 22L, 22R, 13L and 4L (from
+    the candidates above and `rollout-occupancy`), and departure lines with their ways out for 22R, 13R
+    and 31L from the 4L intersection. Q corrects it. Record the result in `KJFK-notes.md`. No airport
+    data changes.
+  - Depends on: none
+  - Acceptance: Q's approval is recorded per runway, with node, edge and hold ids, so 3.1–3.6 need no
+    more map decisions. Each exit lists its A320 and B77W time from threshold to clear.
+  - Context: `rollout-occupancy` covers only exits in a configuration, so propose them in a scratch
+    copy of the overrides.
+
+- [ ] **2.2 — A 31L takeoff past the crossing doesn't block 4L/22R**
+  - Scope: in `tower.ts`, two movements conflict when their actual paths conflict, not because their
+    runways cross somewhere. `dependent()` (line 1337) compares whole runways, and lines 605 and 881
+    pass the whole runway's areas. Takeoffs that start before the crossing must behave as now.
+  - Depends on: none
+  - Acceptance: tests, failing first. A 31L departure starting past the crossing lines up and rolls
+    with a 4L arrival on short final; one from Z's line still waits. The 31s soak and 4s smoke takeoffs
+    are unchanged seed for seed.
+
+- [ ] **2.3 — Departure lines chosen per configuration**
+  - Scope: an optional list of departure line ids on `RunwayUse` (`types.ts`), like `arrivalExits`;
+    omitted means every line of that end. The loader, validator, router (`route.ts:1002`, `1303`),
+    tower and bot honour it.
+  - Depends on: none
+  - Acceptance: on the TEST airport, `taxi 27 via …` reaches only a listed line, and the refusal for an
+    unlisted one names the runway's lines in use. The validator rejects an unknown id or one for
+    another end. KJFK routes are unchanged.
+  - Context: without this, adding the 4L-intersection line would change `taxi 31L` in the 31s and 4s.
+
+### Phase 3: The configurations
+
+_Each task adds its approved data from 2.1, a peak traffic level sized in the sim (marked [Unverified],
+as the 4s' was), whatever the bot needs (`HEADWAY_S`, `MAX_UNACCEPTED`, flows) and smoke files for seeds
+1–3. Each passes these **common checks**: the airport validates with 0 errors and 0 warnings; a session
+test lands and departs an aircraft on every runway in use; the audit's trips for that configuration have
+no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind that suits them._
+
+- [ ] **3.1 — `22L-22R`: land 22L, depart 22R**
+  - Scope: 22L's exits and 22R's departure lines, plus the common work.
+  - Depends on: 2.1
+  - Acceptance: the common checks, and a test that a 22L arrival stops short of 4L/22R and crosses only
+    once approved.
+  - Context: 22L's exits all come off on the side facing 4L/22R, so every arrival crosses the departure
+    runway.
+
+- [ ] **3.2 — `22s`: land 22L and 22R, depart 22R and 31L**
+  - Scope: 22R's arrival exits and the 31L line from the 4L intersection, used only here and in 3.6.
+    Whether 22R's arrivals get priority over its departures is settled by sizing both ways.
+  - Depends on: 2.2, 2.3, 3.1
+  - Acceptance: the common checks, and a test that `taxi 31L` here ends at the intersection line while
+    in the 31s it still ends where it does today.
+
+- [ ] **3.3 — `13s`: land 13L, depart 13R**
+  - Scope: 13L's exits and 13R's departure lines. The approach holds beyond the 31R end must bind only
+    when 31R itself lands; today any landing on that runway binds them (`withApproachHolds`,
+    `graph.ts:59`).
+  - Depends on: 2.1
+  - Acceptance: the common checks, and a test that those three holds don't bind here but still do in
+    the 31s.
+
+- [ ] **3.4 — `13L-22L`: land 13L and 22L, depart 13R**
+  - Scope: combines 3.1's and 3.3's data; new traffic sizing and bot limits for two arrival streams.
+  - Depends on: 3.1, 3.3
+  - Acceptance: the common checks. The sized peak is recorded against Q's figure of about 60 arrivals
+    an hour, with the reason for any gap.
+
+- [ ] **3.5 — `4s-4L`: land 4R and 4L, depart 4L**
+  - Scope: 4L's arrival exits, with 4L taking landings and takeoffs. Arrival priority is settled by
+    sizing both ways.
+  - Depends on: 2.1
+  - Acceptance: the common checks, and the existing `4s` smoke unchanged seed for seed.
+
+- [ ] **3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L**
+  - Scope: 3.5 plus 3.2's intersection line.
+  - Depends on: 3.2, 3.5
+  - Acceptance: the common checks, and a test that a 31L departure rolls while a 4L arrival is on short
+    final.
+
+- [ ] **3.7 — Eight choices on the setup screen**
+  - Scope: `src/web/game/setup.ts`: group the choices by wind direction, each saying what lands and
+    departs. `31s` stays the default.
+  - Depends on: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6
+  - Acceptance: `setup.test.ts` covers all eight in order with their traffic; in the browser at
+    1280×800, every choice and the start button are reachable and `?config=` opens each one.
+
+### Phase 4: Acceptance
+
+- [ ] **4.1 — The full soak, all eight**
+  - Scope: 10 seeds × 180 min at each configuration's peak, through `soak-sweep --config`. Sort every
+    failure into fix, accept or log, with Q. Settle what the routine smoke run covers from here on.
+  - Depends on: 1.3, 1.4, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6
+  - Acceptance: a table in STATUS by configuration (seeds passed, takeoffs, landings, collisions,
+    gridlocks, zaps). No failure is left unsorted, and `31s` is 10 of 10.
+  - Context: about 20 minutes per configuration going by the 31s' soak, so roughly 2 h 40 min of
+    machine time. The 4s has one known collision (seed 5, Phase 3's 3A.23).
+
+- [ ] **4.2 — Q plays them**
+  - Scope: Q plays each new configuration. Notes go to an investigation file, and fixes become new
+    tasks.
+  - Depends on: 3.7, 4.1
+  - Acceptance: Q's verdict on each of the six is recorded in STATUS.
+
+## Parallelizable Tracks
+
+- 1.1, 2.1, 2.2 and 2.3 depend on nothing. 2.2 and 1.3 touch different files.
+- After 2.1, tasks 3.1, 3.3 and 3.5 are independent, but all edit `KJFK.overrides.json` and the bot's
+  tables, so expect merge conflicts.
+- Preferably do 1.3 and 1.4 before Phase 3. The new configurations use parts of the airport no soak has
+  tried.
+- The 22s come first because 3.2 and 3.4 reuse their data. 3.3 or 3.5 can go first if Q would rather
+  play the 13s or 4s sooner.

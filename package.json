@@ -17,6 +17,7 @@
     "validate-airport": "node tools/validate-airport.ts",
     "import-airport": "node tools/import-airport.ts",
     "render-airport": "node tools/render-airport.ts",
+    "audit-routes": "node tools/audit-routes.ts",
     "soak-sweep": "node tools/soak-sweep.ts",
     "voice-server": "node src/server/main.ts",
     "voice-smoke": "node src/server/smoke.ts",
