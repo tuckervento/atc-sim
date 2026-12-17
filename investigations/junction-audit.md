@@ -7,8 +7,8 @@ changed. Rerun with `npm run audit-routes`; the same numbers are on the map shee
 **Q ruled on all 67 on 2026-12-16 (1.2): 47 to fix, 20 accepted.** The verdicts a test reads are in
 `src/sim/test/kjfk-route-verdicts.ts`. The fixes, by cause, are under "Verdicts" below.
 
-**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3 and 1.4 have landed
-since, and their 23 are gone: 44 failures left ("as built" below).
+**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3, 1.4 and 1.5 have
+landed since, and their 35 are gone: 32 failures left ("as built" below). #48 is accepted (Q, 2026-12-17).
 
 ## Result
 
@@ -128,6 +128,22 @@ straight ahead from it, by the turn at the branch's end (`turnOnto` in `route.ts
   to T5's D by `W L:C6 L:C R:D` (2, 39 m).
 - **#55 cleared in the audit more than in play.** `V C5 B` and `V L:B` worked before, and plain `V B` toward WW
   still goes 7.2 km round; the audit now counts that turn as C5's.
+
+**1.5, as built** (Q approved stopping at the split, 2026-12-17). Where the last taxiway splits and both branches
+reach the place it holds short of, the pilot takes the shorter (`takeSplit` in `route.ts`). But at U, SA, TT, Q3
+and U3 the branches end at different places, one built for each way along the next taxiway, and which is right
+depends on the next clearance. With "shorter" alone, `B U hs A` left the aircraft just past the split, committed
+to the branch facing away from T7's A1: `A A1` then went 6.7 km round, and `U L:A A1` turned 167°. So there it
+stops at the split (36–71 m before the junction), and both ways are still open.
+- 12 clear. Of 44,614 phrases at and before KJFK's splits, 90 that asked now go, and no working one changes. No
+  bot route changes.
+- **The next clearance has to name the taxiway it's on** (`U L:A`, `SA R:B`): both ways then work at all six
+  splits, at most 90°. Without it, U's `L:A` still turns 167°, and SA and TT ask. Judging a first taxiway's side
+  from the split, as a later one's is, would fix that, but it swapped left and right onto B at DB's split, where
+  40 working phrases became refusals. Left for later.
+- **#48, `SA B hs R`, still asks,** even with turns up to 120° let in when nothing gentler settles it. Accepted:
+  `SA hs B`, then `R:B hs R`.
+- The pilot still asks for `penalty via Q2`, whose branches lead to two different stands.
 
 **Tried and dropped:** raising the 90° limit on unnamed links to 91°. It clears 15, but 1.3 and 1.4 cover all
 of those except three Quebec lanes (#35, 44, 45).

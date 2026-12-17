@@ -7,104 +7,16 @@ import type { VerdictGroup } from './route-audit.ts';
 
 export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
   {
-    // The taxiway splits, and both halves reach the place named
-    verdict: 'fix',
-    task: '1.5',
-    reason: 'The pilot asks which way, and no side settles it. Take the shorter half. #48 may need more: since 1.3, SA B goes by the branch that joins B past R.',
+    // SA to B, holding short of R
+    verdict: 'accept',
+    say: 'SA hs B, then R:B hs R.',
+    reason: "R meets B between SA's two branches, so the gentler branch joins B past R (1.5, Q).",
     turns: [
-      {
-        number: 7,
-        title: 'A to SA (north-west) at A/SA',
-        keys: {
-          'A>SA|w5847003-n45366528-n4057425340|w404061202-n4057425333-n4057425340': 'asks',
-        },
-      },
-      {
-        number: 8,
-        title: 'A to SA (west) at A/SA',
-        keys: {
-          'A>SA|w5847003-n2994349330-n45300031|w162541294-n4057425333-n2994349330': 'asks',
-        },
-      },
-      {
-        number: 16,
-        title: 'B to SA (east) at B/SA',
-        keys: {
-          'B>SA|w162535324-n45366573-n1744051798|w162541294-n1744051798-n4057425333': 'asks',
-          'B>SA|w162535324-n1744051798-n45366012|w162541294-n1744051798-n4057425333': 'asks',
-        },
-      },
-      {
-        number: 17,
-        title: 'B to SA (south-east) at B/R/SA',
-        keys: {
-          'B>SA|w162535324-n1744051798-n45366012|w404061202-n45366012-n4057425333': 'asks',
-          'B>SA|w162535324-n45366012-n45365547|w404061202-n45366012-n4057425333': 'asks',
-        },
-      },
-      {
-        number: 18,
-        title: 'B to U (south-east) at B south-west of V',
-        keys: {
-          'B>U|w5786355-n9328929600-n1744034740|w1011156080-n9328929590-n9328929600|w5784731-n9328929590-n9328929569': 'asks',
-        },
-      },
-      {
-        number: 19,
-        title: 'B to U (south-east) at B/U',
-        keys: {
-          'B>U|w5786355-n9328929601-n45294124|w5784731-n45294124-n9328929590': 'asks',
-          'B>U|w5786355-n45294124-n9328929600|w5784731-n45294124-n9328929590': 'asks',
-        },
-      },
-      {
-        number: 46,
-        title: 'R to SA (south-east) at B/R/SA',
-        keys: {
-          'R>SA|w5786733-n45366404-n45366012|w404061202-n45366012-n4057425333': 'asks',
-        },
-      },
-      {
-        number: 47,
-        title: 'S to SA (west) at S/SA',
-        keys: {
-          'S>SA|w1355659388-n5763789086-n9332675184|w162541294-n2994349330-n9332675184': 'asks',
-          'S>SA|w1355659388-n9332675184-n45300031|w162541294-n2994349330-n9332675184': 'asks',
-        },
-      },
       {
         number: 48,
         title: 'SA to B (north-east) at B/SA',
         keys: {
           'SA>B|w162541294-n1744051798-n4057425333|w162535324-n1744051798-n45366012': 'asks',
-        },
-      },
-      {
-        number: 51,
-        title: 'U1 to U (south) at U/U1',
-        keys: {
-          'U1>U|w1354563411-n45293435-n45294136|w5784731-n45294136-n8025529412': 'asks',
-        },
-      },
-      {
-        number: 52,
-        title: 'U2 to U (south-east) at U/U2',
-        keys: {
-          'U2>U|w5784737-n45294530-n8025529413|w5784731-n45294530-n45294131': 'asks',
-        },
-      },
-      {
-        number: 53,
-        title: 'U3 to U (south-east) at U/U3',
-        keys: {
-          'U3>U|w162498279-n45294131-n8025529414|w5784731-n45294131-n9328929621': 'asks',
-        },
-      },
-      {
-        number: 54,
-        title: 'U3 to U (south-east) at U/U3',
-        keys: {
-          'U3>U|w1011156082-n9328929621-n8025529414|w5784731-n9328929621-n8025529415': 'asks',
         },
       },
     ],

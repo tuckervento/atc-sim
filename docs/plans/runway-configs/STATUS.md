@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-17 (1.4)_
+_Last updated: 2026-12-17 (1.5)_
 
 ## Snapshot
 
-4 of 18 tasks done. Two of the four junction fixes are in: 44 of the audit's 67 failures are left, 24 of them
-to fix and 20 accepted. Next is 1.5, a taxiway that splits on its way to the place named.
+5 of 18 tasks done. Three of the four junction fixes are in: 32 of the audit's 67 failures are left, 11 of them
+to fix and 21 accepted. Next is 1.6, looking past an earlier fillet, the last of the junction work.
 
 ## Completed
 
@@ -69,6 +69,19 @@ to fix and 20 accepted. Next is 1.5, a taxiway that splits on its way to the pla
     94, 95, 105, 92, 95, 91, 106, 114; zaps 12 → 9. Its first run was 9 of 10: see Deviations.
   - **Not run:** the 4s' long soak.
 
+- [x] 1.5 — A taxiway that splits on its way to the place named — done 2026-12-17 — verified:
+  - **12 are gone** (#7, 8, 16–19, 46, 47, 51–54), and #48 is accepted: `npm run audit-routes` exits 0 with 32
+    failures, each with a verdict.
+  - **Nothing that worked changes:** none of the bot's 1,102 routes; of 44,614 phrases at and before KJFK's
+    splits, 90, all from asking to going.
+  - **Four new tests** in `route-kjfk.test.ts`. U at A, D at B and the flown one (a B77W stops with its nose on
+    U's split, then goes in to T7) fail on the old router. `penalty via Q2` still asks, and fails if the rule
+    covers every destination.
+  - typecheck exit 0; `npm test` **1458 of 1458**.
+  - Smoke **6 of 6** and the 31s soak **10 of 10**, every seed's line the same as at 1.4 but for wall time:
+    takeoffs 31s 69, 60, 57, 4s 51, 53, 58; soak 998, 9 zaps, collisions 0, gridlocks 0, jammed 0.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -118,7 +131,14 @@ to fix and 20 accepted. Next is 1.5, a taxiway that splits on its way to the pla
 - **Naming C5 changes little in play** (1.4): `V C5 B` and `V L:B` worked before, and plain `V B` toward WW still
   goes 7.2 km round. #55 cleared because the audit counts that turn as C5's.
 - **The soak on Fly.io is noted under 4.1** (Q, 2026-12-16).
+- **At a split, the pilot stops at the split** (1.5; in the plan Q approved). PLAN.md says "takes the shorter".
+  It does, but where the branches end at different places (U, SA, TT, Q3, U3) that alone left it committed to one
+  of them: after `B U hs A`, `A A1` went 6.7 km round.
+- **#48 accepted** (1.5; in the plan Q approved): `SA hs B`, then `R:B hs R`.
+- **Left for later** (1.5): from a split, the next clearance has to name the taxiway it's on (`U L:A`). Without
+  it, U's `L:A` turns 167°, and SA and TT ask which way. The fix tried broke 40 working phrases at DB
+  (`investigations/junction-audit.md`).
 
 ## Next Up
 
-- 1.5 — A taxiway that splits on its way to the place named
+- 1.6 — Look past an earlier fillet

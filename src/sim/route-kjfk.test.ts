@@ -8,7 +8,9 @@ import { edgeLength, edgesAt, indexAirport, junctionName, otherEnd, withConfigur
 import { loadAirport } from '../airport/load.ts';
 import type { Taxi } from './commands.ts';
 import { LOOK_AHEAD_M, resolveRoute, turnPicks, type RoutePath, type RouteResult } from './route.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, step } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import { buildTrack, placeOf } from './track.ts';
 import { configuredExits, flowRules } from './test/flows.ts';
 import { KJFK_FLOWS } from './test/kjfk-flows.ts';
 import { findRoute, viaText } from './test/routes.ts';
@@ -33,6 +35,12 @@ function edge(a: string, b: string): string {
 /** `text` from `node`, having arrived along the edge from `from`, for a T-terminal aircraft. */
 function route(text: string, node: string, from: string, terminal: string): RouteResult {
   return resolveRoute(KJFK, taxi(text), { node, arrivedVia: edge(from, node), terminal });
+}
+
+/** The sharpest bend along `path`, coming into its start from `from`, degrees. */
+function sharpestDeg(from: string, path: RoutePath): number {
+  const track = buildTrack(KJFK, [from, ...path.nodes], [edge(from, path.nodes[0] ?? ''), ...path.edges]);
+  return Math.max(0, ...track.bends.map((b) => b.deflectionDeg));
 }
 
 function pathOf(result: RouteResult): RoutePath {
@@ -258,6 +266,60 @@ describe('links that carry a taxiway straight on past its OSM name (runway-confi
     const path = pathOf(route('taxi ramp via W C6 R:C V B KG', 'n46568959', 'n46568719', 'T4'));
     expect(path.destination).toEqual({ kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' });
     expect(path.lengthM).toBeLessThan(5000);
+  });
+});
+
+describe('a taxiway that splits on its way to the place it holds short of (runway-configs 1.5)', () => {
+  it('"B U hs A": U splits before A, one branch for each way along it, so the stop is the split, and the next clearance picks the branch', () => {
+    const split = 'n9328929569';
+    const path = pathOf(route('taxi via B U hs A', 'n9328929601', 'n599052809', 'T7'));
+    const { destination } = path;
+    if (destination.kind !== 'limit') throw new Error(`ends at a ${destination.kind}`);
+    expect(path.nodes[destination.stop.index]).toBe(split);
+    expect(destination.stop.aheadM).toBe(0);
+    const before = path.nodes[path.nodes.indexOf(split) - 1] ?? '';
+    const left = pathOf(route('taxi ramp via U L:A A1', split, before, 'T7'));
+    expect(left.lengthM).toBeLessThan(200);
+    expect(sharpestDeg(before, left)).toBeLessThan(120);
+  });
+
+  it('"D hs B" over 13L/31R: the two crossings come together again before B, so it takes the shorter, and stops at the node before B, 38 m short, as usual', () => {
+    const path = pathOf(route('taxi via D hs B', 'n46582783', 'xhD13L', 'T4'));
+    expect(Math.round(path.lengthM)).toBe(169); // 239 m by the other crossing
+    const { destination } = path;
+    if (destination.kind !== 'limit') throw new Error(`ends at a ${destination.kind}`);
+    expect(destination.stop).toEqual({ index: path.nodes.indexOf('n8025529400'), aheadM: 0, holdShort: null });
+  });
+
+  it('flown: a B77W told "B U hs A" stops with its nose on the split, then "U L:A A1" takes it to T7', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    addAircraft(sim, { callsign: 'TST1', type: 'B77W', role: 'arrival', terminal: 'T7', at: { kind: 'node', node: 'n9328929601', arrivedVia: edge('n9328929601', 'n599052809') } });
+    const tell = (text: string) => {
+      const parsed = parseTerse(`TST1 ${text}`);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      applyCommand(sim, parsed.command);
+    };
+    /** Steps until it arrives, at most two minutes; what it arrived at. */
+    const arrival = () => {
+      for (let t = 0; t < 1200; t++) {
+        step(sim, 1);
+        for (const e of drainEvents(sim)) if (e.type === 'arrived') return e.destination;
+      }
+      throw new Error('not there in two minutes');
+    };
+    tell('taxi via B U hs A');
+    expect(arrival()).toMatchObject({ kind: 'limit', target: { name: 'A' } });
+    const ac = sim.world.aircraft.find((x) => x.callsign === 'TST1');
+    if (!ac) throw new Error('TST1 is gone');
+    const place = placeOf(ac.track, ac.s);
+    expect(place.kind).toBe('node');
+    expect(ac.track.nodes[place.i]).toBe('n9328929569');
+    tell('taxi ramp via U L:A A1');
+    expect(arrival()).toEqual({ kind: 'ramp', terminal: 'T7', rampHandoff: 'rhA1' });
+  });
+
+  it('"penalty via Q2": Q2 splits for two different stands, so the pilot still asks', () => {
+    expect(route('taxi penalty via Q2', 'n14158118187', 'n14158118180', 'T1')).toMatchObject({ type: 'ambiguous', taxiway: 'Q2' });
   });
 });
 

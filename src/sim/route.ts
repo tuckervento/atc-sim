@@ -33,7 +33,8 @@
 //   With no direction, a straight-on way that completes the route is taken (a turn has to be
 //   said); otherwise the way that completes the route; if more than one does (both ways along
 //   Y, or connectors either side), it's ambiguous; if none does, unable. With no heading at all
-//   (`arrivedVia` null), a direction is unable.
+//   (`arrivedVia` null), a direction is unable. Where the last taxiway itself splits and both
+//   branches reach the place it holds short of, no direction can settle it: the shorter (`takeSplit`).
 // - Before the first item, the aircraft's own way out: if it isn't on the first item already,
 //   it goes forward along the taxiway it's on, or along unnamed taxiway edges, to the first
 //   node where the first item begins. That's how it leaves a pad spot (unnamed lead-out), a
@@ -155,6 +156,13 @@ export interface HoldPoint {
  */
 export const HOLD_SHORT_SETBACK_M = 50;
 
+/**
+ * A hold-short past a split in the last taxiway stops at the split when the junction is at most this
+ * far beyond it, metres (`takeSplit`) [Builder]. Further, and the aircraft would stop well short of the
+ * place named. KJFK's are 36-71 m.
+ */
+export const SPLIT_STOP_MAX_M = 100;
+
 export type ReachedDestination =
   /** The front of the runway end's departure line: its `runway` hold, where tower takes over. */
   | { kind: 'runway'; runwayEnd: RunwayEndDesignator; departureLine: DepartureLineId; holdShort: HoldShortId }
@@ -173,7 +181,10 @@ export type ReachedDestination =
   | { kind: 'limit'; target: HoldShortTarget; stop: HoldPoint };
 
 /** How the walk reaches a destination; buildPath places a limit's stop (ReachedDestination). */
-type Reached = Exclude<ReachedDestination, { kind: 'limit' }> | { kind: 'limit'; target: HoldShortTarget; runwayHold: HoldShortId | null };
+type Reached =
+  | Exclude<ReachedDestination, { kind: 'limit' }>
+  /** `splitAt`: where the last taxiway splits on its way to the limit, if it stops there (`takeSplit`). */
+  | { kind: 'limit'; target: HoldShortTarget; runwayHold: HoldShortId | null; splitAt: NodeId | null };
 
 /** The taxi destinations that are holding areas, and the area kind each one means. */
 type HoldingDestination = 'pad' | 'penalty-box' | 'hardstand';
@@ -793,16 +804,42 @@ function walkItem(
   // More than one way on along the same name: a fork (a Y onto another taxiway, say). The turn
   // off a branch onto the next item is then judged from here (`Fork`).
   const here = forward.length > 1 && arrived !== null ? { node, arrived } : fork;
-  const outcome = choose(ctx.index, 
-    node,
-    item.taxiway,
-    forward.map((edge) =>
-      travel(ctx.index, node, edge, used, i, (to, now) => walkItem(ctx, i, to, edge, now, true, closedWayIn, here, skipped && { ...skipped, m: skipped.m + edgeLength(ctx.index, edge) })),
-    ),
+  const options = forward.map((edge) =>
+    travel(ctx.index, node, edge, used, i, (to, now) => walkItem(ctx, i, to, edge, now, true, closedWayIn, here, skipped && { ...skipped, m: skipped.m + edgeLength(ctx.index, edge) })),
   );
+  const outcome = choose(ctx.index, node, item.taxiway, options);
+  if (outcome.kind !== 'ambiguous' || outcome.node !== node || forward.length < 2) return outcome;
   // Ambiguous at a fork with a next item: the turn onto that is what settles it, so ask about it.
-  if (outcome.kind === 'ambiguous' && outcome.node === node && forward.length > 1 && next) return { ...outcome, taxiway: next.taxiway };
-  return outcome;
+  if (next) return { ...outcome, taxiway: next.taxiway };
+  // With none, nothing the player could say settles it.
+  return (arrived !== null && takeSplit(ctx.index, node, options.map(([, o]) => o))) || outcome;
+}
+
+/**
+ * The last taxiway splits at `node`, and more than one branch reaches the limit the route holds short
+ * of: the shortest (runway-configs 1.5, Q). No side can be said of the last taxiway, so asking which
+ * way has no answer. Where the branches end at different places, one is built for each way along the
+ * taxiway named (U at A), and which is right depends on the next clearance. So if the way is no longer
+ * than SPLIT_STOP_MAX_M, the aircraft stops at the split (`splitAt`), where it can still take either.
+ * null where that's not what it is: another kind of destination, whose branches can lead to different
+ * places (Q2, to two stands), or a branch that's ambiguous further on.
+ */
+function takeSplit(index: AirportIndex, node: NodeId, outcomes: Outcome[]): Outcome | null {
+  const ways: { outcome: Extract<Outcome, { kind: 'done' }>; m: number }[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.kind === 'failed') continue;
+    if (outcome.kind === 'ambiguous' || outcome.destination.kind !== 'limit') return null;
+    ways.push({ outcome, m: outcome.steps.reduce((sum, s) => sum + edgeLength(index, s.edge), 0) });
+  }
+  ways.sort((a, b) => a.m - b.m);
+  const [shortest] = ways;
+  if (!shortest) return null;
+  const { outcome, m } = shortest;
+  const { destination } = outcome;
+  if (destination.kind !== 'limit') return null;
+  const ends = new Set(ways.map((w) => w.outcome.steps.at(-1)?.to));
+  const stopsThere = ends.size > 1 && m <= SPLIT_STOP_MAX_M && destination.target.kind === 'taxiway';
+  return stopsThere ? { ...outcome, destination: { ...destination, splitAt: node } } : outcome;
 }
 
 /**
@@ -1195,12 +1232,12 @@ function reachesLimit(ctx: Context, wayIn: Extract<WayIn, { kind: 'limit' }>, no
   const { target, runway } = wayIn;
   if (runway === null) {
     const meets = edgesAt(ctx.index, node).some((e) => e.kind !== 'runway' && e.name === target.name);
-    return meets ? { kind: 'done', steps: [], destination: { kind: 'limit', target, runwayHold: null } } : null;
+    return meets ? { kind: 'done', steps: [], destination: { kind: 'limit', target, runwayHold: null, splitAt: null } } : null;
   }
   const line = ctx.index.airport.holdShorts.find(
     (h) => h.node === node && h.kind === 'runway' && h.runways.includes(runway) && h.towardEdge !== arrived.id,
   );
-  return line ? { kind: 'done', steps: [], destination: { kind: 'limit', target, runwayHold: line.id } } : null;
+  return line ? { kind: 'done', steps: [], destination: { kind: 'limit', target, runwayHold: line.id, splitAt: null } } : null;
 }
 
 type LeadIn = { kind: 'open'; steps: Step[] } | { kind: 'closed'; reason: string };
@@ -1353,7 +1390,11 @@ function buildPath(
   const line = reached.runwayHold === null ? undefined : index.airport.departureLines.find((l) => l.holdShort === reached.runwayHold);
   if (line) return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: { kind: 'runway', runwayEnd: line.runwayEnd, departureLine: line.id, holdShort: line.holdShort } };
   const stop: HoldPoint =
-    reached.runwayHold !== null ? { index: last, aheadM: 0, holdShort: reached.runwayHold } : taxiwayHoldPoint(index, done.steps, last, lineAt);
+    reached.runwayHold !== null
+      ? { index: last, aheadM: 0, holdShort: reached.runwayHold }
+      : reached.splitAt !== null
+        ? { index: nodes.lastIndexOf(reached.splitAt), aheadM: 0, holdShort: null }
+        : taxiwayHoldPoint(index, done.steps, last, lineAt);
   return { type: 'path', nodes, edges, lengthM, holdShorts, clearanceHolds, destination: { kind: 'limit', target, stop } };
 }
 
