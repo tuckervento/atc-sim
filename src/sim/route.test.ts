@@ -606,3 +606,34 @@ describe('an open taxi: to a hold-short limit, with no destination (3D.4)', () =
     expect(path.destination).toEqual({ kind: 'limit', target: B, stop: { index: 1, aheadM: 0, holdShort: null } });
   });
 });
+
+describe("a configuration's departure lines (runway-configs 2.3)", () => {
+  /** TEST with a second line for 27, on D up to its hold north of the runway; the west flow uses `lines`. */
+  const withLines = (lines?: string[]) =>
+    indexAirport(
+      loadAirport(testAirport, {
+        formatVersion: 1,
+        airport: 'TEST',
+        departureLines: { add: [{ id: 'line27-D', runwayEnd: '27', holdShort: 'hDN', edges: ['dI-dHN'], exits: [{ taxiway: 'D', node: 'dI', edge: 'aD-dI' }] }] },
+        configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['departures'], ...(lines === undefined ? {} : { departureLines: lines }) }, { end: '36', roles: ['arrivals'] }] }] },
+      }),
+    );
+  /** 27 by A9, from A eastbound, and by D, from A westbound: the line reached, or the refusal. */
+  const reached = (index: AirportIndex) =>
+    [route('taxi 27 via A', at('aJ', 'aTC-aJ'), index), route('taxi 27 via A D', at('aC', 'aC-aTC'), index)].map((r) =>
+      r.type === 'path' && r.destination.kind === 'runway' ? r.destination.departureLine : r.type === 'unable' ? r.reason : r.type,
+    );
+
+  it('a taxi to 27 reaches only a listed line; the refusal names the lines in use; with no list, every line', () => {
+    expect(reached(withLines())).toEqual(['line27', 'line27-D']);
+    expect(reached(withLines(['line27', 'line27-D']))).toEqual(['line27', 'line27-D']);
+    expect(reached(withLines(['line27']))).toEqual([
+      'line27',
+      "taxiway D doesn't lead to runway 27's departure line in the direction of travel (27's departure lines in use: A9)",
+    ]);
+    expect(reached(withLines(['line27-D']))).toEqual([
+      "taxiway A doesn't lead to runway 27's departure line in the direction of travel (27's departure lines in use: D)",
+      'line27-D',
+    ]);
+  });
+});

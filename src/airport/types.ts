@@ -424,6 +424,12 @@ export interface RunwayUse {
    * omitted: a random pick, as before. Ids of exits tower uses on this end; only with `arrivals`.
    */
   exitOrder?: RunwayExitId[];
+  /**
+   * The departure lines in use (ids of `departureLines` for this end). Only with the `departures`
+   * role. Omitted = every line of the end. indexAirport leaves the others out, so nothing that reads
+   * the indexed airport sees them (runway-configs 2.3).
+   */
+  departureLines?: DepartureLineId[];
 }
 
 /** A tower position. Runways name the position that owns them. */

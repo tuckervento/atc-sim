@@ -169,6 +169,21 @@ describe('checks (one change to TEST each)', () => {
     expect(codes(west({ ...both, exitOrder: ['x27DN', 'x27C'] }).errors)).toEqual([]);
   });
 
+  it("rejects a configuration's departureLines that are unknown, for another end, listed twice, or on an end with no departures (runway-configs 2.3)", () => {
+    const west = (r27: object, peak: object = {}) =>
+      check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', ...r27 }, { end: '36', roles: ['arrivals'], arrivalExits: ['x36F'] }], ...peak }] } });
+    const both = { roles: ['arrivals', 'departures'], arrivalExits: ['x27C', 'x27DN', 'x27DS'] };
+    expect(codes(west({ ...both, departureLines: ['line27'] }).errors)).toEqual([]);
+    expect(codes(west({ ...both, departureLines: ['line27', 'lineNONE'] }).errors)).toEqual(['unknown-reference']);
+    const wrongEnd = west({ ...both, departureLines: ['line27', 'line9'] });
+    expect(codes(wrongEnd.errors)).toEqual(['configuration-line-wrong-end']);
+    expect(wrongEnd.errors[0]?.message).toBe('configuration "west" runway 27: departure line "line9" serves runway 9, not 27');
+    expect(codes(west({ ...both, departureLines: ['line27', 'line27'] }).errors)).toEqual(['configuration-line-repeated']);
+    expect(codes(west({ roles: ['arrivals'], arrivalExits: ['x27C'], departureLines: ['line27'] }).errors)).toEqual(['configuration-lines-without-departures']);
+    // None at all: nowhere to depart from, as for an end with no line defined.
+    expect(codes(west({ ...both, departureLines: [] }).warnings)).toEqual(['configuration-departure-end-without-line']);
+  });
+
   it('rejects arrival priority on a runway without both roles, and accepts it with both (1.14a)', () => {
     const one = check({ configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['arrivals', 'departures'] }, { end: '36', roles: ['arrivals'], arrivalPriority: true }] }] } });
     expect(codes(one.errors)).toEqual(['configuration-priority-without-both-roles']);

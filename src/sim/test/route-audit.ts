@@ -425,7 +425,8 @@ export function auditTrips(airport: Airport, configurationId: string): { trips: 
   const skipped: string[] = [];
 
   const ends = configuration.runways.filter((u) => u.roles.includes('departures')).map((u) => u.end);
-  for (const line of configured.departureLines.filter((l) => ends.includes(l.runwayEnd))) {
+  // From the index, which has only the lines the configuration uses (runway-configs 2.3).
+  for (const line of index.airport.departureLines.filter((l) => ends.includes(l.runwayEnd))) {
     const goal = configured.holdShorts.find((h) => h.id === line.holdShort)?.node;
     if (goal === undefined) throw new Error(`line ${line.id}: no hold ${line.holdShort}`);
     // The finder takes a runway end's first line, so it gets an airport with this one only; what it

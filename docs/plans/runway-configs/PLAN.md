@@ -206,6 +206,8 @@ no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind t
   - Depends on: 2.2, 2.3, 3.1
   - Acceptance: the common checks, and a test that `taxi 31L` here ends at the intersection line while
     in the 31s it still ends where it does today.
+  - Also (from 2.3): with no `departureLines`, a configuration uses every line of the end. So when K, KD and KE go in,
+    give the 31s and 4s a list of their own 31L lines (`line31L`, `line31L-JA`, `line31L-JB`, `line31L-Z`).
 
 - [ ] **3.3 — `13s`: land 13L, depart 13R**
   - Scope: 13L's exits and 13R's departure lines. The approach holds beyond the 31R end must bind only

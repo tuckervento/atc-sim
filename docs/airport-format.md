@@ -46,7 +46,7 @@ The movement surface is an undirected graph. Everything else points into it.
 | `holdingAreas` | a pad, the penalty box or a hardstand | `kind`: `pad`, `penaltyBox` or `hardstand` (ground-controlled parking off the ramp, e.g. JFK's South Hardstand). `name`; `spokenNames?` (other ways the player says it: "Quebec box"); `entrances?` (taxiway names it's entered from; required for a hardstand). `spots`: nodes where one aircraft each waits, reached over unnamed taxiway lead-ins. `outline?`. |
 | `hangars` | a hangar aircraft taxi to | `name`, `airlines` (ICAO; the company hangar of each, at most one per airline; may be empty), `spots` (where aircraft stop), `outline?`. Reached over unnamed taxiway edges or ramp lanes that pass no ramp handoff. |
 | `departureLines` | the queue for one runway end | `runwayEnd`, `holdShort` (the `runway` hold at the front, where the player hands off to tower), `edges` (back → front, one path ending at that hold's node), `exits` (back → front, each `{ taxiway, node, edge }`; ≥ 1; never a runway or toward one). |
-| `configurations` | a runway configuration | `runways: [{ end, roles: ["arrivals" \| "departures", …], arrivalExits?, arrivalPriority? }]`, one entry per runway. A runway with both roles interleaves landings and takeoffs; `arrivalPriority: true` (both roles only) instead never holds an arrival for a waiting departure, and departures take the gaps. JFK's 31s: `31L` with both roles, `31R` with both and arrival priority. The top-level `defaultConfiguration` names the one a session starts in. |
+| `configurations` | a runway configuration | `runways: [{ end, roles: ["arrivals" \| "departures", …], arrivalExits?, arrivalPriority?, departureLines? }]`, one entry per runway. A runway with both roles interleaves landings and takeoffs; `arrivalPriority: true` (both roles only) instead never holds an arrival for a waiting departure, and departures take the gaps. JFK's 31s: `31L` with both roles, `31R` with both and arrival priority. The top-level `defaultConfiguration` names the one a session starts in. |
 | `towerPositions` | a tower position | `name`, `frequency` (`"123.9"`). Runways name their position (JFK splits tower by runway pair; LGA has one). |
 | `areas` | display-only polygon | `kind`: `apron`, `terminalBuilding` (+ `terminal`), `building`. `outline` ≥ 3 points. |
 
@@ -135,8 +135,9 @@ toEdge }]`. It's an additive format change, possible because edges and nodes hav
   `runway` hold protecting its runway. Exits are on the line, in order, and leave by an open
   taxiway with a matching name, not by a runway or toward one.
 - **Configurations:** they use known ends, each runway once, with valid roles. Arrival ends
-  have exits; `arrivalExits` belong to that end. `defaultConfiguration`, if set, names one of
-  them.
+  have exits; `arrivalExits` belong to that end. `departureLines` (the lines of that end in use;
+  omitted: every one) belong to it too, each once, on an end that takes departures.
+  `defaultConfiguration`, if set, names one of them.
 - **Display:** tower frequencies look like MHz; outlines have ≥ 3 points.
 
 **Warnings** (allowed, but look):

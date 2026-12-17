@@ -25,7 +25,7 @@ export interface AirportIndex {
 }
 
 export function indexAirport(source: Airport): AirportIndex {
-  const airport = withApproachHolds(source);
+  const airport = withDepartureLines(withApproachHolds(source));
   const nodes = firstById(airport.nodes);
   const edges = firstById(airport.edges);
   const runways = firstById(airport.runways);
@@ -66,6 +66,19 @@ function withApproachHolds(airport: Airport): Airport {
   );
   const holdShorts = airport.holdShorts.map((h) => (h.kind === 'approach' && h.runways.some((r) => landing.has(r)) ? { ...h, kind: 'runway' as const } : h));
   return { ...airport, holdShorts };
+}
+
+/**
+ * `airport` with only the departure lines its configuration (configurationIdOf) uses: where it lists
+ * some for a runway end (types.ts RunwayUse.departureLines), that end's others are left out. An end
+ * with no list keeps every line (runway-configs 2.3). The airport itself still has them all, so pass
+ * `withConfiguration` that, never an indexed airport's.
+ */
+function withDepartureLines(airport: Airport): Airport {
+  const configuration = airport.configurations.find((c) => c.id === configurationIdOf(airport));
+  const listed = new Map((configuration?.runways ?? []).flatMap((u) => (u.departureLines === undefined ? [] : [[u.end, u.departureLines] as const])));
+  if (listed.size === 0) return airport;
+  return { ...airport, departureLines: airport.departureLines.filter((l) => listed.get(l.runwayEnd)?.includes(l.id) ?? true) };
 }
 
 function firstById<T extends { id: string }>(items: T[]): Map<string, T> {

@@ -1,13 +1,13 @@
 # STATUS
 
-_Last updated: 2026-12-17 (2.2)_
+_Last updated: 2026-12-17 (2.3)_
 
 ## Snapshot
 
-8 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
+9 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
 accepted. The exits and departure lines for all six new configurations are approved and recorded, not yet built.
-A 31L takeoff from past the 4L crossing no longer waits for 4L/22R. Next is 2.3, the last of the groundwork:
-departure lines chosen per configuration.
+The groundwork (Phase 2) is finished: a 31L takeoff from past the 4L crossing no longer waits for 4L/22R, and a
+configuration can list the departure lines it uses. Next is Phase 3, starting with 3.1: land 22L, depart 22R.
 
 ## Completed
 
@@ -120,6 +120,22 @@ departure lines chosen per configuration.
     998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
   - **Not run:** the 4s' long soak.
 
+- [x] 2.3 — Departure lines chosen per configuration — done 2026-12-17 — verified:
+  - **The list** (`departureLines` on `RunwayUse`) is applied once, in `indexAirport`, so the router, tower, release
+    times, drawn routes and bot all follow it. The validator rejects an unknown id, another end's line, a repeat, and
+    a list on an end with no departures.
+  - **The router rule** (`tryWayIn`): where several lines touch a junction, one on the last taxiway named comes
+    first. `DB C E` to 22R ends on E, whichever line is first in the file.
+  - **Six new tests,** each failing before its change.
+  - **The 31s and 4s are unchanged:** 0 of 234,150 results (typed phrases to 31L, 31R and 4L, and taxi-out
+    distances), 0 of 1,102 bot routes. With 2.1's 13 lines added and those two listing their own, the routes are still
+    the same.
+  - typecheck exit 0; `npm test` **1469 of 1469**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits 0
+    with the same 20 failures, all accepted.
+  - Smoke **6 of 6** and the 31s soak **10 of 10**, every seed's line the same as at 2.2 but for wall time: soak
+    998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -199,7 +215,14 @@ departure lines chosen per configuration.
   and traffic on the crossing behind it. The two older scenarios pass without it.
 - **`src/sim/test/kjfk-past-crossing.ts` holds K's line and two 4L exits in memory** (2.2). Once 3.2 and 3.5 add them
   to the airport data, it can use those.
+- **The filter is in `indexAirport`,** not in each reader PLAN.md names (2.3; in the plan Q approved). Pass
+  `withConfiguration` the loaded airport, never an indexed one's, which has lost the other lines.
+- **A refusal names the lines in use only where a configuration lists them** (2.3; in the plan Q approved). So when
+  3.2 gives the 31s and 4s their lists, refused `taxi 31L` calls there will end "(31L's departure lines in use: Z,
+  JA, JB)". No route changes.
+- **3.2 has to give the 31s and 4s a list of their own 31L lines** (2.3; noted in PLAN.md): with no list, they'd use
+  K, KD and KE too.
 
 ## Next Up
 
-- 2.3 — Departure lines chosen per configuration
+- 3.1 — `22L-22R`: land 22L, depart 22R

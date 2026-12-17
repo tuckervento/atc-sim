@@ -92,6 +92,16 @@ describe('the KJFK junction audit: trips', () => {
   );
 });
 
+describe("the junction audit: a configuration's departure lines (runway-configs 2.3)", () => {
+  it('asks only for trips to the lines in use: the 4s, with one of 31L\'s lines listed', () => {
+    const configurations = AIRPORT.configurations.map((c) =>
+      c.id !== '4s' ? c : { ...c, runways: c.runways.map((u) => (u.end === '31L' ? { ...u, departureLines: ['line31L'] } : u)) },
+    );
+    const lines = auditTrips({ ...AIRPORT, configurations }, '4s').trips.flatMap((t) => (t.kind === 'departure' ? [t.to] : []));
+    expect([...new Set(lines)].sort()).toEqual(['line31L', 'line4L', 'line4L-K2']);
+  });
+});
+
 describe("the KJFK junction audit: Q's verdicts (1.2)", () => {
   const trips = () => AIRPORT.configurations.flatMap((c) => auditTrips(AIRPORT, c.id).trips);
 

@@ -56,7 +56,7 @@
 //   edge.
 // - Where several failures compete, the reason given is the one that got furthest along.
 
-import { edgeLength, edgePolyline, edgesAt, holdingAreaNames, junctionName, otherEnd, type AirportIndex } from '../airport/graph.ts';
+import { configurationIdOf, edgeLength, edgePolyline, edgesAt, holdingAreaNames, junctionName, otherEnd, type AirportIndex } from '../airport/graph.ts';
 import type {
   Closure,
   DepartureLine,
@@ -814,7 +814,7 @@ function walkItem(
       ? notReachedReason(ctx.index, item.taxiway, next.taxiway)
       : ctx.wayIn.kind === 'limit'
         ? `hold short of ${describeLimit(ctx.wayIn.target)}: taxiway ${item.taxiway} doesn't meet ${describeLimit(ctx.wayIn.target)} in the direction of travel`
-        : (closedWayIn ?? `taxiway ${item.taxiway} doesn't lead to ${ctx.wayIn.describe} in the direction of travel${ctx.wayIn.kind === 'ramp' ? ` (${ctx.wayIn.entrances})` : ''}`);
+        : (closedWayIn ?? `taxiway ${item.taxiway} doesn't lead to ${ctx.wayIn.describe} in the direction of travel${missedAll(ctx.wayIn)}`);
     return failed(i, used, reason);
   }
   // More than one way on along the same name: a fork (a Y onto another taxiway, say). The turn
@@ -1070,7 +1070,8 @@ function prefix(step: Step, outcome: Outcome): Outcome {
 // The destination's own way in
 
 type WayIn =
-  | { kind: 'runway'; describe: string; runwayEnd: RunwayEndDesignator; lines: LineWay[] }
+  /** `inUse`: the lines the configuration lists, named in a reason that misses them all; null where it lists none. */
+  | { kind: 'runway'; describe: string; runwayEnd: RunwayEndDesignator; lines: LineWay[]; inUse: string | null }
   /** `entrances`: every entrance serving the terminal, named in a reason that misses them all. */
   | { kind: 'ramp'; describe: string; terminal: TerminalId; handoffs: RampHandoff[]; entrances: string }
   | { kind: 'holding'; describe: string; destination: HoldingDestination; areas: HoldingArea[] }
@@ -1105,6 +1106,17 @@ function lineWay(index: AirportIndex, line: DepartureLine): LineWay {
   return { line, nodes, steps, towardEdge: hold.towardEdge };
 }
 
+/** A departure line as a player says it: the taxiway at its front. */
+function lineName(line: LineWay): string {
+  return line.steps.findLast((s) => s.edge.name !== undefined)?.edge.name ?? 'an unnamed taxiway';
+}
+
+/** What a route that leads to none of a destination's ways in could have taken, " (T7's ramp entrances: A1, VA)"; '' where that isn't said. */
+function missedAll(wayIn: WayIn): string {
+  if (wayIn.kind === 'ramp') return ` (${wayIn.entrances})`;
+  return wayIn.kind === 'runway' && wayIn.inUse !== null ? ` (${wayIn.inUse})` : '';
+}
+
 function resolveWayIn(index: AirportIndex, taxi: Taxi, start: RouteStart): WayIn | RouteUnable {
   const to = taxi.to;
   switch (to.kind) {
@@ -1112,7 +1124,10 @@ function resolveWayIn(index: AirportIndex, taxi: Taxi, start: RouteStart): WayIn
       if (!index.runwayEnds.has(to.name)) return { type: 'unable', reason: `no runway ${to.name} at ${index.airport.id}` };
       const lines = index.airport.departureLines.filter((l) => l.runwayEnd === to.name).map((l) => lineWay(index, l));
       if (lines.length === 0) return { type: 'unable', reason: `runway ${to.name} has no departure line at ${index.airport.id}` };
-      return { kind: 'runway', describe: `runway ${to.name}'s departure line`, runwayEnd: to.name, lines };
+      const configuration = index.airport.configurations.find((c) => c.id === configurationIdOf(index.airport));
+      const listed = configuration?.runways.some((u) => u.end === to.name && u.departureLines !== undefined) === true;
+      const inUse = listed ? `${to.name}'s departure lines in use: ${[...new Set(lines.map(lineName))].join(', ')}` : null;
+      return { kind: 'runway', describe: `runway ${to.name}'s departure line`, runwayEnd: to.name, lines, inUse };
     }
     case 'ramp': {
       const name = to.name ?? start.terminal;
@@ -1182,7 +1197,12 @@ function tryWayIn(ctx: Context, node: NodeId, arrived: Edge | null, used: EdgeId
   const wayIn = ctx.wayIn;
   if (wayIn.kind === 'limit') return reachesLimit(ctx, wayIn, node, arrived, used);
   if (wayIn.kind === 'runway') {
-    for (const { line, nodes, steps: lineSteps, towardEdge } of wayIn.lines) {
+    // Several lines may touch this junction (KJFK's 22R: E's queue passes where C's and FB's start).
+    // One that goes on along the last taxiway named comes first (runway-configs 2.3, Q); else file order.
+    const last = ctx.via.at(-1)?.taxiway;
+    const onLast = ({ nodes, steps }: LineWay) => steps[nodes.indexOf(node)]?.edge.name === last;
+    const lines = [...wayIn.lines.filter(onLast), ...wayIn.lines.filter((l) => !onLast(l))];
+    for (const { line, nodes, steps: lineSteps, towardEdge } of lines) {
       const j = nodes.indexOf(node);
       if (j < 0) continue;
       const steps = lineSteps.slice(j);

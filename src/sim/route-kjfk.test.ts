@@ -635,6 +635,33 @@ describe('P.6 (P.5 follow-up): where the stub itself crosses a runway, the refus
   });
 });
 
+describe('lines that share a junction: one on the last taxiway named comes first (runway-configs 2.3; Q, 2026-12-17)', () => {
+  // 2.1's approved 22R lines, not in the airport data until 3.1, E's first. E's queue runs along E
+  // through C's and FB's junctions, where their own lines start.
+  const line = (id: string, holdShort: string, edges: string[], exit: [taxiway: string, node: string, edge: string]) => ({
+    id, runwayEnd: '22R', holdShort, edges, exits: [{ taxiway: exit[0], node: exit[1], edge: exit[2] }],
+  });
+  const LINES = [
+    line('E', 'h45359194', ['w162537464-n8025526871-n46568645', 'w162537464-n46568645-n5326590764', 'w162537464-n5326590764-n4058589706', 'w162537464-n4058589706-n45359194'], ['C', 'n46568645', 'w5823300-n46568654-n46568645']),
+    line('EE', 'h9328929824', ['w551554025-n4058589706-n9328929824'], ['E', 'n4058589706', 'w162537464-n5326590764-n4058589706']),
+    line('FB', 'h8025526875', ['w5786535-n8025526875-n5326590764'], ['E', 'n5326590764', 'w162537464-n46568645-n5326590764']),
+    line('C', 'h8025526874', ['w5823300-n46568645-n8025526874'], ['E', 'n46568645', 'w162537464-n46568645-n5326590764']),
+  ];
+
+  for (const [order, lines] of [["E's line first in the file", LINES], ["E's line last", [...LINES].reverse()]] as const) {
+    it(`from T5's DA along DB, each taxiway named last is the line it ends on, ${order}`, () => {
+      const index = indexAirport(loadAirport(kjfkAirport, { ...kjfkOverrides, departureLines: { add: [...kjfkOverrides.departureLines.add, ...lines] } }));
+      const lane = edgesAt(index, 'n45368785').find((e) => e.kind === 'rampLane');
+      if (!lane) throw new Error('DA has no ramp lane');
+      const lineOf = (via: string) => {
+        const { destination } = pathOf(resolveRoute(index, taxi(`taxi 22R via DA R:A L:DB ${via}`), { node: 'n45368785', arrivedVia: lane.id, terminal: 'T5' }));
+        return destination.kind === 'runway' ? destination.departureLine : destination.kind;
+      };
+      expect(['R:C', 'R:FB', 'R:C L:E', 'R:FB L:E', 'R:C L:E R:EE'].map(lineOf)).toEqual(['C', 'FB', 'E', 'E', 'EE']);
+    });
+  }
+});
+
 describe('staging 31L on JA and JB (3B.10; Q, playtest B: "i feel like i should be able to use JA/JB as holding spots")', () => {
   /** East on J, west of JB and JA. */
   const ON_J = { node: 'n8025529441', arrivedVia: 'w5786911-n2994352441-n8025529441', terminal: null };

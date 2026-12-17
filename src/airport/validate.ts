@@ -94,6 +94,9 @@ export type IssueCode =
   | 'configuration-exit-wrong-end'
   | 'configuration-exit-order-without-arrivals'
   | 'configuration-exit-order-unused'
+  | 'configuration-line-repeated'
+  | 'configuration-line-wrong-end'
+  | 'configuration-lines-without-departures'
   | 'configuration-exit-order-repeated'
   | 'configuration-arrival-end-without-exits'
   | 'configuration-departure-end-without-line'
@@ -900,8 +903,24 @@ class Validator {
             this.error('configuration-arrival-end-without-exits', `${uOwner} takes arrivals but has no exits; add runwayExits for ${use.end}`, [c.id]);
           }
         }
-        if (use.roles.includes('departures') && end && !this.a.departureLines.some((l) => l.runwayEnd === use.end)) {
-          this.warn('configuration-departure-end-without-line', `${uOwner} takes departures but no departure line is defined for ${use.end}`, [c.id]);
+        const departures = use.roles.includes('departures');
+        if (use.departureLines !== undefined) {
+          if (!departures) {
+            this.error('configuration-lines-without-departures', `${uOwner} lists departureLines but doesn't take departures`, [c.id]);
+          }
+          use.departureLines.forEach((id, i) => {
+            const line = this.a.departureLines.find((l) => l.id === id);
+            if (!this.ref(line !== undefined, uOwner, 'departure line', id, c.id)) return;
+            if (use.departureLines?.indexOf(id) !== i) {
+              this.error('configuration-line-repeated', `${uOwner}: departureLines lists "${id}" twice`, [c.id, id]);
+            } else if (line && line.runwayEnd !== use.end) {
+              this.error('configuration-line-wrong-end', `${uOwner}: departure line "${id}" serves runway ${line.runwayEnd}, not ${use.end}`, [c.id, id]);
+            }
+          });
+        }
+        if (departures && end && !this.a.departureLines.some((l) => l.runwayEnd === use.end && (use.departureLines?.includes(l.id) ?? true))) {
+          const why = use.departureLines === undefined ? `no departure line is defined for ${use.end}` : `its departureLines lists none for ${use.end}`;
+          this.warn('configuration-departure-end-without-line', `${uOwner} takes departures but ${why}`, [c.id]);
         }
       }
       if (c.peakTraffic) {

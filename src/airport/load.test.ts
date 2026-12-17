@@ -188,6 +188,11 @@ describe('base file shape', () => {
     ]);
   });
 
+  it("loads a configuration's departureLines (runway-configs 2.3)", () => {
+    const a = loadAirport(testAirport, { ...header, configurations: { patch: [{ id: 'west', runways: [{ end: '27', roles: ['departures'], departureLines: ['line27'] }] }] } });
+    expect(a.configurations.find((c) => c.id === 'west')?.runways).toEqual([{ end: '27', roles: ['departures'], departureLines: ['line27'] }]);
+  });
+
   it("requires a configuration's arrivalPriority to be true or false (1.14a)", () => {
     const issues = loadIssues(testAirport, {
       ...header,

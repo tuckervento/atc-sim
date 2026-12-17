@@ -394,8 +394,8 @@ Every exit faces 4L/22R, so every arrival crosses it.
   - Ways out: Y at `n45360366` by `w586977161-n45360366-n45360364`
 
 - Every 22R departure crosses 13L/31R (Q: fine). The two far-side lines cross 4L/22R itself as well.
-- **List them in this order, C and FB before E.** Until 2.3's rule is in, the router takes the first line listed that touches
-  a junction, named or not, and E's queue runs through C's and FB's. With E first, `DB FB` ends on E.
+- E's queue runs through the junctions where C's and FB's lines start. Where several lines touch a junction, the router
+  takes one on the last taxiway named first (2.3), so they can be listed in any order.
 - C has no far side: it ends at the runway.
 
 #### Departing 13R (`13L-22L`, `13s`)
@@ -427,7 +427,8 @@ Every ramp comes in by N and P, passing PC, PD and PE. Plain `taxi 13R via N P` 
   - Edges, back to front: `w5786872-n5969626554-n45369878`
   - Ways out: B at `n45369878` by `w5786355-n45369878-n45352239`
 
-- These replace 31L's other lines in these two configurations, and must not appear in the 31s or 4s (2.3).
+- These replace 31L's other lines in these two configurations, and must not appear in the 31s or 4s: each lists its own
+  (`departureLines`, 2.3), the 31s and 4s too, since a configuration with no list uses every line of the end.
 - A B77W at K's hold is clear of B (78 m). KD and KE have 40 and 37 m, so one waiting there blocks B: the player's to route
   around (Q). Arrivals off 4 and 5 (22R), 15 and 19 (4L) come in on J, beside K's queue.
 
