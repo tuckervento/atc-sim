@@ -569,13 +569,13 @@ export function numberedFailures(index: AirportIndex, turns: AuditedTurn[], trip
   for (const t of trips) {
     if (t.class === 'plain') continue;
     // No way there at all is about the line or entrance; anything else, about where it starts.
-    const group = `${t.class}|${t.class === 'no-route' ? t.to : t.from.split(' ').slice(0, t.kind === 'arrival' ? 1 : 2).join(' ')}`;
+    const group = `${t.class}|${t.class === 'no-route' ? t.to : tripFrom(t)}`;
     tripGroups.set(group, [...(tripGroups.get(group) ?? []), t]);
   }
   const tripFailures = [...tripGroups.values()].map((group): Unnumbered => {
     const over = (t: AuditedTrip) => (t.actualM ?? 0) / (t.shortestM ?? 1);
     const shown = group.reduce((a, b) => (over(b) > over(a) ? b : a));
-    const froms = [...new Set(group.map((t) => (t.kind === 'arrival' ? (t.from.split(' ')[0] ?? t.from) : t.from)))];
+    const froms = [...new Set(group.map(tripFrom))];
     const tos = [...new Set(group.map((t) => t.to))];
     const noRoute = shown.class === 'no-route';
     if (shown.class === 'plain') throw new Error('a plain trip is no failure');
@@ -607,4 +607,88 @@ function headingName(index: AirportIndex, id: EdgeId | null, node: NodeId): stri
   if (!p || !q) throw new Error(`edge ${edge.id} has no shape`);
   const deg = ((Math.atan2(q[0] - p[0], q[1] - p[1]) * 180) / Math.PI + 360) % 360;
   return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(deg / 45) % 8] ?? 'north';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Q's verdicts on the failures (runway-configs 1.2)
+
+/** Failures with one cause and one verdict. `accept`: what to say instead; `fix`: the plan's task. */
+export type VerdictGroup = (
+  | { verdict: 'accept'; say: string }
+  | { verdict: 'fix'; task: string }
+) & {
+  reason: string;
+  turns: TurnVerdict[];
+  trips: TripVerdict[];
+};
+
+/** `number` and `title` are the failure's in investigations/junction-audit.md; today's numbers move as fixes land. */
+export interface TurnVerdict {
+  number: number;
+  title: string;
+  /** Each audited turn's key, and how it fails. */
+  keys: Record<string, Exclude<AskedClass, 'plain'>>;
+}
+
+/** Trips from one place to any of `to`, in every configuration and for every aircraft type. `from` null: from anywhere. */
+export interface TripVerdict {
+  number: number;
+  title: string;
+  from: string | null;
+  to: string[];
+  class: Exclude<TripClass, 'plain'>;
+}
+
+export interface VerdictCheck {
+  /** Fails, with no verdict. */
+  unsorted: string[];
+  /** Has a verdict, but fails another way than it did then. */
+  changed: string[];
+  /** Has a verdict, but works now, or isn't there any more: take it off the list. */
+  stale: string[];
+}
+
+/** Compares an audit of every configuration with the verdicts. All three empty: every failure is one Q has ruled on. */
+export function checkVerdicts(turns: AuditedTurn[], trips: AuditedTrip[], groups: VerdictGroup[]): VerdictCheck {
+  const check: VerdictCheck = { unsorted: [], changed: [], stale: [] };
+  for (const item of [...turns, ...trips]) {
+    if (item.class === 'plain' || item.class === 'not-real') continue;
+    const ruled = verdictOn(item, groups);
+    const what = `${item.key} (${item.class})${'asks' in item ? `: ${item.worst?.command} → ${item.worst?.answer}` : `: ${item.command} → ${item.answer}`}`;
+    if (ruled === null) check.unsorted.push(what);
+    else if (ruled.class !== item.class) check.changed.push(`#${ruled.number} was ${ruled.class}, now ${what}`);
+  }
+  const turnClass = new Map(turns.map((t) => [t.key, t.class]));
+  const works = (c: string | undefined) => c === undefined || c === 'plain' || c === 'not-real';
+  for (const group of groups) {
+    for (const t of group.turns) for (const key of Object.keys(t.keys)) if (works(turnClass.get(key))) check.stale.push(`#${t.number} ${t.title}: ${key}`);
+    for (const t of group.trips) {
+      for (const to of t.to) if (trips.filter((trip) => isTrip(trip, t.from, to)).every((trip) => works(trip.class))) check.stale.push(`#${t.number} ${t.from ?? 'anywhere'} to ${to}`);
+    }
+  }
+  return check;
+}
+
+/** The verdict on a failing turn or trip, with the number and class it had then; null if there's none. */
+export function verdictOn(item: AuditedTurn | AuditedTrip, groups: VerdictGroup[]): { group: VerdictGroup; number: number; class: string } | null {
+  for (const group of groups) {
+    if ('asks' in item) {
+      for (const t of group.turns) {
+        const was = t.keys[item.key];
+        if (was !== undefined) return { group, number: t.number, class: was };
+      }
+      continue;
+    }
+    for (const t of group.trips) if (t.to.some((to) => isTrip(item, t.from, to))) return { group, number: t.number, class: t.class };
+  }
+  return null;
+}
+
+function isTrip(trip: AuditedTrip, from: string | null, to: string): boolean {
+  return trip.to === to && (from === null || from === tripFrom(trip));
+}
+
+/** The place a trip starts, whatever the aircraft type: "T7 VA", "x31R-C5". */
+function tripFrom(trip: AuditedTrip): string {
+  return trip.kind === 'arrival' ? (trip.from.split(' ')[0] ?? trip.from) : trip.from;
 }

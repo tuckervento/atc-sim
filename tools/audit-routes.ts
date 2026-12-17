@@ -4,13 +4,15 @@
 // What counts, and why, is in src/sim/test/route-audit.ts.
 //
 // Prints counts, then the numbered failures as a markdown table, and writes the same numbers on a map
-// sheet, dist/maps/<ID>-audit.html. About 15 s at KJFK.
+// sheet, dist/maps/<ID>-audit.html. About 15 s at KJFK. Each has Q's verdict (1.2), with its number then;
+// "none yet" is a new failure, which route-audit.test.ts fails on.
 //
 // Exit codes: 0 = it ran and everything has a class (failures are results), 1 = something has none, or
 // the airport doesn't load, 2 = usage.
 
 import { indexAirport, withConfiguration } from '../src/airport/graph.ts';
-import { auditTrips, auditTurns, joinedPairs, numberedFailures, TURN_CLASSES, TURN_MAX_DEG, type AuditedTrip, type NumberedFailure } from '../src/sim/test/route-audit.ts';
+import { KJFK_ROUTE_VERDICTS } from '../src/sim/test/kjfk-route-verdicts.ts';
+import { auditTrips, auditTurns, joinedPairs, numberedFailures, TURN_CLASSES, TURN_MAX_DEG, verdictOn, type AuditedTrip, type AuditedTurn, type NumberedFailure, type VerdictGroup } from '../src/sim/test/route-audit.ts';
 import { readAirport, writeSheet } from './airport-import/sheet.ts';
 
 const USAGE = 'usage: npm run audit-routes -- [<ID>] [--config <configuration>]   (e.g. KJFK --config 31s)';
@@ -25,6 +27,9 @@ const CLASS_TEXT: Record<string, string> = {
   elsewhere: 'ends somewhere else',
   'no-route': 'no route found',
 };
+
+/** Q's verdicts, by airport. One with none shows every failure as having none yet. */
+const VERDICTS: Record<string, VerdictGroup[]> = { KJFK: KJFK_ROUTE_VERDICTS };
 
 function main(args: string[]): number {
   const at = args.indexOf('--config');
@@ -78,19 +83,33 @@ function main(args: string[]): number {
   }
 
   const failures = numberedFailures(index, turns, trips);
+  const audited = new Map<string, AuditedTurn | AuditedTrip>([...turns, ...trips].map((item) => [item.key, item]));
+  const verdict = (f: NumberedFailure) => verdictText(f, audited, VERDICTS[id] ?? []);
   console.log(`\n${failures.length} failures:\n`);
-  console.log('| # | What | Class | Where | Say | Answer | Expected / got |');
-  console.log('|---|---|---|---|---|---|---|');
-  for (const f of failures) console.log(`| ${[f.number, f.title, CLASS_TEXT[f.class], f.start, `\`${f.command}\``, f.answer, metres(f)].join(' | ')} |`);
+  console.log('| # | What | Verdict | Class | Where | Say | Answer | Expected / got |');
+  console.log('|---|---|---|---|---|---|---|---|');
+  for (const f of failures) console.log(`| ${[f.number, f.title, verdict(f), CLASS_TEXT[f.class], f.start, `\`${f.command}\``, f.answer, metres(f)].join(' | ')} |`);
 
   const sheet = writeSheet(
     id,
     `${id}-audit`,
     source,
-    failures.map((f) => ({ number: f.number, node: f.node, edges: f.edges, title: f.title, lines: [CLASS_TEXT[f.class] ?? f.class, f.start, `› ${f.command}`, f.answer, metres(f)] })),
+    failures.map((f) => ({ number: f.number, node: f.node, edges: f.edges, title: f.title, lines: [verdict(f), CLASS_TEXT[f.class] ?? f.class, f.start, `› ${f.command}`, f.answer, metres(f)] })),
   );
   console.log(`\nwrote ${sheet.path}`);
   return classified === turns.length ? 0 : 1;
+}
+
+/** "fix in 1.3 (#23)", "accepted (#1)", or "none yet"; several where the turns under one number differ. */
+function verdictText(f: NumberedFailure, audited: Map<string, AuditedTurn | AuditedTrip>, groups: VerdictGroup[]): string {
+  const texts = f.keys.map((key) => {
+    const item = audited.get(key);
+    if (!item) throw new Error(`failure ${f.number}: ${key} wasn't audited`);
+    const ruled = verdictOn(item, groups);
+    if (ruled === null) return 'none yet';
+    return `${ruled.group.verdict === 'fix' ? `fix in ${ruled.group.task}` : 'accepted'} (#${ruled.number})`;
+  });
+  return [...new Set(texts)].join('; ');
 }
 
 function metres(f: NumberedFailure): string {

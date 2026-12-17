@@ -105,22 +105,46 @@ through the full soak, with every failure fixed, accepted or logged.
   - Acceptance: every failure has Q's verdict. A test in `npm test` fails on any failing turn that is
     neither accepted nor marked to fix, shown by removing one entry and watching it fail.
 
-- [ ] **1.3 — Fix the routing-rule failures**
-  - Scope: the 1.2 fixes whose cause is in `src/sim/route.ts`, one rule at a time, each starting from a
-    failing test in `route-kjfk.test.ts`.
-  - Depends on: 1.2
-  - Acceptance: those entries pass and leave the list. Every bot route in the 31s and 4s is identical
-    before and after (the P.6 check in `playtest-junctions.md`), or each change is listed and approved
-    by Q.
-  - Context: 1.3 and 1.4 are placeholders until the triage. If the fixes have several unrelated causes,
-    add tasks from 1.5 on instead of stretching these two.
+_1.3 to 1.6 were set by the triage (Q, 2026-12-16). Failure numbers are 1.1's, in
+`src/sim/test/kjfk-route-verdicts.ts`; causes and trials in `investigations/junction-audit.md`, "Verdicts"._
 
-- [ ] **1.4 — Fix the map-data failures**
-  - Scope: the 1.2 fixes whose cause is missing or wrong geometry, in `KJFK.overrides.json`, each with
-    its source in `KJFK-notes.md`.
+- [ ] **1.3 — A sharp turn after a fork**
+  - Scope: in `src/sim/route.ts`, a direct turn up to 120° is allowed after the taxiway has forked
+    (`sidedWays`; 90° today). Clears #23–27, 32–34, 40, 49, 50, 56 and T7 VA's long trips (#63).
   - Depends on: 1.2
-  - Acceptance: those entries pass and leave the list; `npm run validate-airport -- KJFK` gives 0
-    errors and 0 warnings; the 31s soak is 10 of 10.
+  - Acceptance: starts from a failing test in `route-kjfk.test.ts`. Those entries work and leave the
+    verdicts file. Every bot route in the 31s and 4s is identical before and after (the P.6 check in
+    `playtest-junctions.md`), or each change is listed and approved by Q.
+  - Context: tried in memory, it also makes 3 turns from SA to B ask which way, until 1.5. They need a
+    verdict of their own in between, or do 1.5 straight after.
+
+- [ ] **1.4 — Name the HB, C5 and C6 links**
+  - Scope: in `KJFK.overrides.json`, the unnamed edges that carry these taxiways straight on take their
+    names: HB from A to B (`w403521117-n4057398094-n4057398092`), C5 to B
+    (`w1380633255-n12782406400-n45299585`), C6 toward W (`w448170248-n4452051911-n46558969`). Reasons in
+    `KJFK-notes.md`. Clears #2, 4, 9, 11, 15, 22, 29, 55, 57, 58.
+  - Depends on: 1.2
+  - Acceptance: `A HB B`, `B HB`, `V C5 B` and `W C6` work; those entries leave the verdicts file;
+    `npm run validate-airport -- KJFK` gives 0 errors and 0 warnings; bot routes as in 1.3; the 31s soak
+    is 10 of 10.
+  - Context: plain `via A B` at HB is then refused, as elsewhere between A and B (Q accepted this). The
+    W/C6 test in `route-audit.test.ts` changes, and BACKLOG's "north side of 31R" entry is answered.
+
+- [ ] **1.5 — A taxiway that splits on its way to the place named**
+  - Scope: in `route.ts`, when a taxiway splits and both halves reach the same limit (`via B U hs A`,
+    `via A SA hs B`), the pilot takes the shorter instead of asking. Clears #7, 8, 16–19, 46–48, 51–54.
+  - Depends on: 1.3 (#48 needs both)
+  - Acceptance: starts from a failing test. Those entries leave the verdicts file. The pilot still asks
+    where the two ways really differ: a test for one that does. Bot routes as in 1.3.
+
+- [ ] **1.6 — Look past an earlier fillet**
+  - Scope: in `route.ts`, a rule that reaches the junction when an earlier fillet or side branch leads
+    nowhere useful, past today's 60 m look-ahead. Clears #5, 6, 13, 14, 20, 21, 28, 30, 60–62.
+  - Depends on: 1.2
+  - Acceptance: those entries leave the verdicts file, trips to T1's NA still work, and bot routes as in
+    1.3. If no rule does all that, stop and take the 11 back to Q.
+  - Context: simply looking 100 m ahead broke 4 trips to NA and changed 139. `route-kjfk.test.ts` pins B
+    to G's refusal at 76 m (2.13); that expectation changes here.
 
 ### Phase 2: Groundwork
 
@@ -215,7 +239,7 @@ no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind t
 - [ ] **4.1 — The full soak, all eight**
   - Scope: 10 seeds × 180 min at each configuration's peak, through `soak-sweep --config`. Sort every
     failure into fix, accept or log, with Q. Settle what the routine smoke run covers from here on.
-  - Depends on: 1.3, 1.4, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6
+  - Depends on: 1.3, 1.4, 1.5, 1.6, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6
   - Acceptance: a table in STATUS by configuration (seeds passed, takeoffs, landings, collisions,
     gridlocks, zaps). No failure is left unsorted, and `31s` is 10 of 10.
   - Context: about 20 minutes per configuration going by the 31s' soak, so roughly 2 h 40 min of
@@ -229,10 +253,11 @@ no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind t
 
 ## Parallelizable Tracks
 
-- 1.1, 2.1, 2.2 and 2.3 depend on nothing. 2.2 and 1.3 touch different files.
+- 1.1, 2.1, 2.2 and 2.3 depend on nothing. 2.2 and 1.3 touch different files; 1.3, 1.5 and 1.6 all edit
+  `route.ts`.
 - After 2.1, tasks 3.1, 3.3 and 3.5 are independent, but all edit `KJFK.overrides.json` and the bot's
   tables, so expect merge conflicts.
-- Preferably do 1.3 and 1.4 before Phase 3. The new configurations use parts of the airport no soak has
+- Preferably do 1.3 to 1.6 before Phase 3. The new configurations use parts of the airport no soak has
   tried.
 - The 22s come first because 3.2 and 3.4 reuse their data. 3.3 or 3.5 can go first if Q would rather
   play the 13s or 4s sooner.

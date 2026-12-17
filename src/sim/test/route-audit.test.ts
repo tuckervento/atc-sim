@@ -6,7 +6,8 @@ import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import { indexAirport } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
-import { auditTrips, auditTurns, joinedBy, TURN_CLASSES } from './route-audit.ts';
+import { KJFK_ROUTE_VERDICTS } from './kjfk-route-verdicts.ts';
+import { auditTrips, auditTurns, checkVerdicts, joinedBy, TURN_CLASSES } from './route-audit.ts';
 
 const AIRPORT = loadAirport(kjfkBase, kjfkOverrides);
 const KJFK = indexAirport(AIRPORT);
@@ -92,4 +93,27 @@ describe('the KJFK junction audit: trips', () => {
     },
     60_000,
   );
+});
+
+describe("the KJFK junction audit: Q's verdicts (1.2)", () => {
+  const trips = () => AIRPORT.configurations.flatMap((c) => auditTrips(AIRPORT, c.id).trips);
+
+  it('every failing turn and trip, in every configuration, is accepted or marked to fix, fails as it did then, and still fails', () => {
+    expect(checkVerdicts(TURNS, trips(), KJFK_ROUTE_VERDICTS)).toEqual({ unsorted: [], changed: [], stale: [] });
+  }, 60_000);
+
+  it('a failure with no verdict is caught, accepted (#1) or to fix (#14) alike; so is one that fails another way, and one that works now', () => {
+    const without = KJFK_ROUTE_VERDICTS.map((g) => ({ ...g, turns: g.turns.filter((t) => t.number !== 1 && t.number !== 14), trips: [] }));
+    const { unsorted, changed, stale } = checkVerdicts(TURNS, [], without);
+    expect(unsorted.map((u) => u.split('|')[0]).sort()).toEqual(['A>B', 'B>G']);
+    expect(changed).toEqual([]);
+    expect(stale).toEqual([]);
+
+    const bToG = KJFK_ROUTE_VERDICTS.flatMap((g) => g.turns).find((t) => t.number === 14);
+    const [key = ''] = Object.keys(bToG?.keys ?? {});
+    const as = (c: 'plain' | 'long') => TURNS.map((t) => (t.key === key ? { ...t, class: c } : t));
+    const noTrips = KJFK_ROUTE_VERDICTS.map((g) => ({ ...g, trips: [] }));
+    expect(checkVerdicts(as('long'), [], noTrips).changed).toEqual([expect.stringMatching(/^#14 was refused, now B>G.*\(long\)/)]);
+    expect(checkVerdicts(as('plain'), [], noTrips).stale).toEqual([expect.stringMatching(/^#14 B to G/)]);
+  });
 });
