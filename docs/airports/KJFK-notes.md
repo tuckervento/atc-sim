@@ -304,6 +304,133 @@ the geometry, checked with Q on the map sheet.
 - **The approach holds beyond 31R** h5607488397/98/99 are kind `approach` (Q): they bind as runway
   holds only in a configuration landing on 13L/31R (the 31s), not in the 4s.
 
+### The six new configurations (runway-configs 2.1, 2026-12-17)
+
+**Approved by Q on 2026-12-17 for all six runways: 22L, 22R, 13L, 4L, 13R and 31L.** Tasks 3.1–3.6 add this to the
+airport data; nothing here is in it yet. Q ruled from a numbered map sheet, and `#` is the number on it. The ids of the
+lines are proposals.
+
+Times are threshold to clear, from the sim's own rollout (`tower.ts` `rolloutOccupancy`). An unnamed exit is called by its
+distance from the start of its runway's pavement. The order is the one tower tries (`exitOrder`). 4R keeps the 4s' exits.
+
+Checked on an in-memory copy of the airport: all six configurations validate with 0 errors and 0 warnings; every trip of
+the junction audit's kind, from each exit to each terminal entrance and from each ramp to each line, works said plainly;
+and a lone B77W takes off from every line.
+
+#### Landing 22L (`22L-22R`, `22s`, `13L-22L`)
+
+| Order | # | Exit | A320 / B77W, s | Node | Edge |
+|---|---|---|---|---|---|
+| 1 | 1 | H | 50.7 / 53.9 | `n12782080276` | `w632238100-n12213645052-n12782080276` |
+| 2 | 2 | J | 60.0 / 63.4 | `n1702839398` | `w5786911-n12213645054-n1702839398` |
+| 3 | 3 | Z | 69.4 / 72.4 | `n48857274` | `w5938318-n48857210-n48857274` |
+
+Every exit faces 4L/22R, so every arrival crosses it.
+
+#### Landing 22R (`22s`)
+
+| Order | # | Exit | A320 / B77W, s | Node | Edge |
+|---|---|---|---|---|---|
+| 1 | 4 | unnamed, 2204 m | 38.3 / 39.9 | `n4058549619` | `w403505038-n4058549608-n4058549619` |
+| 2 | 5 | J | 59.6 / 67.6 | `n2994352441` | `w5786911-n4058549608-n2994352441` |
+| 3 | 6 | K4 | 51.9 / 54.3 | `n5326590520` | `w551324788-n5326590520-n8025526864` |
+| 4 | 7 | K2 | 67.0 / 70.2 | `n4058549575` | `w403505035-n5969626560-n4058549575` |
+| 5 | 8 | K1 | 68.4 / 71.7 | `n4058549560` | `w551554036-n5969626559-n4058549560` |
+
+- K4, K2 and K1 come off beyond 31L and cross it to get back, so they're the last choices (Q), though K4 is quicker than J.
+- The curves onto H and G can't be used. The threshold is displaced 1,043.6 m and touchdown is 300 m past it: G's curve
+  (`n9328973016`) comes 5 m before touchdown, and H's (`n4057398119`) would take 4.8 m/s², over the 3.5 limit.
+- Left out: K3. A B77W clear of the runway there has no route anywhere, and Q has K3 as narrowbodies only.
+
+#### Landing 13L (`13L-22L`, `13s`)
+
+| Order | # | Exit | A320 / B77W, s | Node | Edge |
+|---|---|---|---|---|---|
+| 1 | 9 | D (first) | 41.4 / 44.1 | `n46582840` | `w162539730-n46582735-n46582840` |
+| 2 | 10 | D (second) | 46.0 / 49.8 | `n13771028760` | `w5824776-n13771028760-n46582735` |
+| 3 | 11 | DB | 49.2 / 52.1 | `n4068921832` | `w404609270-n4068921818-n4068921832` |
+| 4 | 12 | ZA | 50.2 / 51.6 | `n9328972977` | `w5786361-n9328972974-n9328972977` |
+| 5 | 14 | E | 72.6 / 80.6 | `n5326590656` | `w162537464-n9328972987-n5326590656` |
+| 6 | 13 | unnamed, 2565 m | 62.1 / 64.5 | `n8025526884` | `w861079337-n1744026548-n8025526884` |
+
+- The unnamed exit is past the 4L/22R crossing, so its arrivals cross 4L/22R to get back: last (Q), though quicker than E.
+- Left out: Y and YA (89–103 s).
+
+#### Landing 4L (`4s-4L`, `4s-31L`)
+
+| Order | # | Exit | A320 / B77W, s | Node | Edge |
+|---|---|---|---|---|---|
+| 1 | 15 | unnamed, 1298 m | 38.3 / 40.1 | `n4058549598` | `w403505037-n4058549598-n4058549608` |
+| 2 | 16 | unnamed, 1714 m | 46.7 / 48.6 | `n4057398100` | `w403393355-n4057398100-n4057398098` |
+| 3 | 17 | GG | 50.6 / 52.1 | `n4057398119` | `w1356065549-n4057398119-n5326590578` |
+| 4 | 18 | unnamed, 2125 m | 54.3 / 55.6 | `n4058789608` | `w403530909-n4058789602-n4058789608` |
+| 5 | 19 | J | 54.0 / 60.5 | `n2994352441` | `w5786911-n4058549608-n2994352441` |
+| 6 | 27 | unnamed, 2637 m | 65.0 / 66.4 | `n12794286562` | `w403530911-hl1354727179.2-n12794286562` |
+| 7 | 20 | G | 65.6 / 70.5 | `n45356051` | `w1356065550-n45356051-n5326590543` |
+| 8 | 21 | H | 67.2 / 75.1 | `n45361441` | `w5786464-n4057398098-n45361441` |
+
+- The unnamed exit at 2,637 m is Q's addition.
+- Left out: Z, C, F and YA, far down the runway (65–100 s).
+
+#### Departing 22R (`22L-22R`, `22s`)
+
+- **29, `line22R-C`:** C. Hold `h8025526874`.
+  - Edges, back to front: `w5823300-n46568645-n8025526874`
+  - Ways out: E at `n46568645` by `w162537464-n46568645-n5326590764`
+- **28, `line22R-FB`:** FB, near side. Hold `h8025526875`.
+  - Edges, back to front: `w5786535-n8025526875-n5326590764`
+  - Ways out: E at `n5326590764` by `w162537464-n46568645-n5326590764`
+- **22, `line22R`:** E, full length. Hold `h45359194`.
+  - Edges, back to front: `w162537464-n8025526871-n46568645`, `w162537464-n46568645-n5326590764`, `w162537464-n5326590764-n4058589706`, `w162537464-n4058589706-n45359194`
+  - Ways out: C at `n46568645` by `w5823300-n46568654-n46568645`; FB at `n5326590764` by `w5786535-n5326590764-n5287043642`
+- **23, `line22R-EE`:** EE. Hold `h9328929824`.
+  - Edges, back to front: `w551554025-n4058589706-n9328929824`
+  - Ways out: E at `n4058589706` by `w162537464-n5326590764-n4058589706`
+- **30, `line22R-E-east`:** E, far side. Hold `h8025526877`.
+  - Edges, back to front: `w162537464-n8025526877-n45360364`
+  - Ways out: Y at `n45360364` by `w586977161-n45360366-n45360364`
+- **31, `line22R-FB-east`:** FB, far side. Hold `h8025526870`.
+  - Edges, back to front: `w5786535-n45360366-n8025526870`
+  - Ways out: Y at `n45360366` by `w586977161-n45360366-n45360364`
+
+- Every 22R departure crosses 13L/31R (Q: fine). The two far-side lines cross 4L/22R itself as well.
+- **List them in this order, C and FB before E.** Until 2.3's rule is in, the router takes the first line listed that touches
+  a junction, named or not, and E's queue runs through C's and FB's. With E first, `DB FB` ends on E.
+- C has no far side: it ends at the runway.
+
+#### Departing 13R (`13L-22L`, `13s`)
+
+- **24, `line13R`:** PF, full length, queue back along P. Hold `h5969626546`.
+  - Edges, back to front: `w5786157-n2994349332-n14158138013`, `w5786157-n14158138013-n45347345`, `w5786157-n45347345-n45346571`, `w5786138-n5969626546-n45346571`
+  - Ways out: PD at `n14158138013` by `w403551270-n4059010898-n14158138013`; PE at `n45347345` by `w5787234-n45347349-n45347345`; PF at `n45346571` by `w5786138-n45346571-n45345857`
+- **25, `line13R-PE`:** PE. Hold `h5969626545`.
+  - Edges, back to front: `w5787234-n45347345-n5969626545`
+  - Ways out: P at `n45347345` by `w5786157-n45347345-n45346571`
+- **32, `line13R-PD`:** PD. Hold `h5969626544`.
+  - Edges, back to front: `w403551270-n14158138013-n5969626544`
+  - Ways out: P at `n14158138013` by `w5786157-n14158138013-n45347345`
+- **33, `line13R-PC`:** PC. Hold `h5969626547`.
+  - Edges, back to front: `w5786191-n2994349332-n5969626547`
+  - Ways out: P at `n2994349332` by `w5786157-n2994349332-n14158138013`
+
+Every ramp comes in by N and P, passing PC, PD and PE. Plain `taxi 13R via N P` goes to the full-length line.
+
+#### Departing 31L past the 4L crossing (`22s`, `4s-31L` only)
+
+- **26, `line31L-K`:** K. Hold `h45352539`.
+  - Edges, back to front: `w1355659410-n1743802426-n1743722042`, `w1355659410-n1743722042-n45352539`
+  - Ways out: B at `n1743722042` by `w5786355-n45354745-n1743722042`
+- **34, `line31L-KD`:** KD. Hold `h5969626553`.
+  - Edges, back to front: `w162511347-n1743722025-n5969626553`
+  - Ways out: B at `n1743722025` by `w5786355-n1743722025-n45369878`
+- **35, `line31L-KE`:** KE. Hold `h5969626554`.
+  - Edges, back to front: `w5786872-n5969626554-n45369878`
+  - Ways out: B at `n45369878` by `w5786355-n45369878-n45352239`
+
+- These replace 31L's other lines in these two configurations, and must not appear in the 31s or 4s (2.3).
+- A B77W at K's hold is clear of B (78 m). KD and KE have 40 and 37 m, so one waiting there blocks B: the player's to route
+  around (Q). Arrivals off 4 and 5 (22R), 15 and 19 (4L) come in on J, beside K's queue.
+
 ## Validation now (stage b)
 
 `npm run validate-airport -- KJFK`: **OK, 0 errors, 0 warnings** (since 3A.14). Until then, 3

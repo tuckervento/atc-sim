@@ -180,6 +180,9 @@ _1.3 to 1.6 were set by the triage (Q, 2026-12-16). Failure numbers are 1.1's, i
     unlisted one names the runway's lines in use. The validator rejects an unknown id or one for
     another end. KJFK routes are unchanged.
   - Context: without this, adding the 4L-intersection line would change `taxi 31L` in the 31s and 4s.
+  - Also (Q, 2026-12-17, from 2.1): where several lines touch a junction, one on the last taxiway named comes first.
+    Today the router takes the first in the file (`tryWayIn`), named or not, so with 22R's approved lines
+    `taxi 22R via … DB C E` stops at FB instead of E. Test it, failing first. Every KJFK route stays the same.
 
 ### Phase 3: The configurations
 

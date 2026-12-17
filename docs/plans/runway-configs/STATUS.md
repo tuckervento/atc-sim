@@ -1,11 +1,12 @@
 # STATUS
 
-_Last updated: 2026-12-17 (1.6)_
+_Last updated: 2026-12-17 (2.1)_
 
 ## Snapshot
 
-6 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
-accepted. Next is Phase 2, the groundwork for the new configurations, starting with 2.1, the map sheet.
+7 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
+accepted. The exits and departure lines for all six new configurations are approved and recorded, not yet built.
+Next is 2.2, so that a 31L takeoff past the crossing doesn't block 4L/22R.
 
 ## Completed
 
@@ -94,6 +95,17 @@ accepted. Next is Phase 2, the groundwork for the new configurations, starting w
     soak 998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
   - **Not run:** the 4s' long soak.
 
+- [x] 2.1 — The map sheet: exits and lines for all six — done 2026-12-17 — verified:
+  - **Q approved all six runways** (22L, 22R, 13L, 4L, 13R, 31L): 22 exits in order and 13 departure lines, in
+    `docs/airports/KJFK-notes.md`, "The six new configurations".
+  - **Checked on an in-memory copy of the airport:** 0 errors and 0 warnings in all six; every trip works said
+    plainly; a lone B77W takes off from all 13 lines.
+  - **The ids:** all 111 in the notes are in the airport, and the exits and lines match the checked version, by
+    script.
+  - The sheet has all 35 badges and entries in a browser (`dist/maps/KJFK-configs.html`, git-ignored).
+  - typecheck exit 0; `npm test` 1460 of 1460. Nothing under `src/` or `data/` changed.
+  - **Not run:** smoke (in the plan Q approved), since no code or data changed.
+
 ## In Progress
 
 ## Blocked
@@ -157,7 +169,14 @@ accepted. Next is Phase 2, the groundwork for the new configurations, starting w
   lead to T7 from there either way.
 - **Existing tests changed, as the plan named** (1.6): in `route-audit.test.ts`, B to G now works from further
   back, and the test of missing verdicts uses #12 in place of #14.
+- **More than PLAN.md's candidates** (2.1, Q): 4L's unnamed exit at 2,637 m; for 22R, FB, C and the far sides of E
+  and FB; PD and PC for 13R; and for 31L past the crossing all three of K, KD and KE, not one line. So 3.2's and
+  3.6's "intersection line" is three lines.
+- **Accepted by Q** (2.1): every 22R departure crosses 13L/31R; a plane waiting at KD or KE blocks B; K4, K2 and K1
+  off 22R, and 13L's unnamed exit, are last choices.
+- **2.3 gained a router rule** (2.1, Q): a line on the last taxiway named comes first. Until then 22R's lines must be
+  listed with C and FB before E.
 
 ## Next Up
 
-- 2.1 — The map sheet: exits and lines for all six
+- 2.2 — A 31L takeoff past the crossing doesn't block 4L/22R
