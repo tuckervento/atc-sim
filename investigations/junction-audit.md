@@ -7,8 +7,8 @@ changed. Rerun with `npm run audit-routes`; the same numbers are on the map shee
 **Q ruled on all 67 on 2026-12-16 (1.2): 47 to fix, 20 accepted.** The verdicts a test reads are in
 `src/sim/test/kjfk-route-verdicts.ts`. The fixes, by cause, are under "Verdicts" below.
 
-**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3 has landed since, and
-its 13 are gone: 54 failures left ("1.3, as built" below).
+**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3 and 1.4 have landed
+since, and their 23 are gone: 44 failures left ("as built" below).
 
 ## Result
 
@@ -118,6 +118,16 @@ along each branch; 100–300 m gives the same result, 350 m loses #34).
   T5's F by `DB L:A` (60).
 - **#48 is left to 1.5, and may not clear there.** Only `via SA B hs R` still asks: R meets B between SA's two
   branches, so the gentler branch joins B past R.
+
+**1.4, as built** (Q approved the router change, 2026-12-16). With the names alone, `C6 R:C` was refused: C6 forks
+300 m before C, and from the fork C north-west is straight ahead, not right. That also sent four trips (31R's W
+and U1787 to T1's NA) 12.7 km round. So a side that no branch turns from the fork may now be said of a way
+straight ahead from it, by the turn at the branch's end (`turnOnto` in `route.ts`).
+- All 10 clear and nothing new fails. None of 9,189 phrases at KJFK's forks that worked with the names changes.
+- 16 of the bot's 1,102 routes change, all shorter: 31L to T4's HB by `B L:HB` (14, about 370 m), and 31R's D2
+  to T5's D by `W L:C6 L:C R:D` (2, 39 m).
+- **#55 cleared in the audit more than in play.** `V C5 B` and `V L:B` worked before, and plain `V B` toward WW
+  still goes 7.2 km round; the audit now counts that turn as C5's.
 
 **Tried and dropped:** raising the 90° limit on unnamed links to 91°. It clears 15, but 1.3 and 1.4 cover all
 of those except three Quebec lanes (#35, 44, 45).

@@ -243,6 +243,24 @@ describe('a sharp turn after a fork (runway-configs 1.3)', () => {
   });
 });
 
+describe('links that carry a taxiway straight on past its OSM name (runway-configs 1.4)', () => {
+  const names = (path: RoutePath) => path.edges.map((e) => KJFK.edges.get(e)?.name).filter((n, i, all) => n !== all[i - 1]);
+
+  it('HB runs from A to B: "A HB B" crosses by it, and "B HB" reaches T4', () => {
+    const across = pathOf(route('taxi ramp via A HB B F', 'n4057398094', 'n1743802427', 'T5'));
+    expect(names(across)).toEqual(['HB', 'B', 'F']);
+    const in4 = pathOf(route('taxi ramp via B HB', 'n4057398092', 'n5969626565', 'T4'));
+    expect(names(in4)).toEqual(['HB']);
+    expect(in4.destination).toEqual({ kind: 'ramp', terminal: 'T4', rampHandoff: 'rhHB' });
+  });
+
+  it('C6 runs from C toward W: "W C6 R:C" (Q, playtest A), where C6 forks 300 m before C and C north-west is straight ahead from the fork, but right at C', () => {
+    const path = pathOf(route('taxi ramp via W C6 R:C V B KG', 'n46568959', 'n46568719', 'T4'));
+    expect(path.destination).toEqual({ kind: 'ramp', terminal: 'T4', rampHandoff: 'rhKG' });
+    expect(path.lengthM).toBeLessThan(5000);
+  });
+});
+
 describe('a said turn looks past the first node of a multi-node junction (2.13)', () => {
   // ANA7953 at KJFK seed 5, stopped clear of 31R at D: on the edge from n46582784 to n46568719
   // (investigations/2.10-voice-play.md, "The refused turns, investigated").

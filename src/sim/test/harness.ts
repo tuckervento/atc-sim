@@ -10,7 +10,8 @@
 //   only aircraft blocked by each other), such as one held behind an aircraft that's idle.
 //   A departure waiting for its release time or a ground stop (the sim's `rules.cantGo`), or any
 //   stopped behind one, is waiting, not stuck (3B.7): that time counts toward neither of those
-//   two, nor toward its check-in to takeoff. A release can mean a longer wait than the bounds. Not an
+//   two, nor toward its check-in or tower's acceptance to takeoff (tower's since runway-configs 1.4).
+//   A release can mean a longer wait than the bounds. Not an
 //   arrival with no gate, which can't go either: one left at a ramp entrance backs up the taxiways.
 // - Problems: the session ending (a collision), a gridlock (logged; 3A.8, the session runs on),
 //   and any unauthorized crossing.
@@ -118,6 +119,8 @@ interface Life {
   flagged: Set<StuckBound>;
   /** Ticks since its check-in it waited for a release or a ground stop, or was behind one that did. */
   excused: number;
+  /** The part of `excused` since tower accepted it. */
+  excusedWithTower: number;
 }
 
 export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
@@ -222,18 +225,19 @@ export function createHarness(sim: Sim, bounds: StuckBounds): Harness {
       const key = `${ac.track.nodes[0] ?? ''}|${ac.track.lengthM.toFixed(1)}|${ac.s.toFixed(2)}`;
       let life = lives.get(ac.callsign);
       if (!life) {
-        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, pushDeadlock: null, flagged: new Set(), excused: 0 };
+        life = { at: {}, ended: false, holding: false, crossingSince: null, still: { key, since: now }, blocker: null, pushDeadlock: null, flagged: new Set(), excused: 0, excusedWithTower: 0 };
         lives.set(ac.callsign, life);
         counts.seen += 1;
       }
       const state = `${ac.controller}/${ac.status}${ac.blockedBy === null ? '' : ` behind ${ac.blockedBy}`}`;
       const excused = waitsOnRelease(ac);
       if (excused && life.at['check-in'] !== undefined) life.excused += 1;
+      if (excused && life.at['tower-accepted'] !== undefined) life.excusedWithTower += 1;
       const over = (since: number | undefined, limitS: number) => since !== undefined && now - since > limitS * 10;
       const { at } = life;
       if (at['took-off'] === undefined) {
         if (over(at['check-in'] === undefined ? undefined : at['check-in'] + life.excused, bounds.checkInToTakeoffS)) flag(ac.callsign, life, 'check-in to took-off', at['check-in'] ?? now, state);
-        if (over(at['tower-accepted'], bounds.acceptedToTakeoffS)) flag(ac.callsign, life, 'tower-accepted to took-off', at['tower-accepted'] ?? now, state);
+        if (over(at['tower-accepted'] === undefined ? undefined : at['tower-accepted'] + life.excusedWithTower, bounds.acceptedToTakeoffS)) flag(ac.callsign, life, 'tower-accepted to took-off', at['tower-accepted'] ?? now, state);
       }
       if (at['arrived-at-gate'] === undefined) {
         if (over(at['clear-of-runway'], life.holding ? bounds.clearToGateHoldingS : bounds.clearToGateS)) flag(ac.callsign, life, 'clear-of-runway to gate', at['clear-of-runway'] ?? now, state);

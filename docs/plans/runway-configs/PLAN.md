@@ -247,6 +247,12 @@ no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind t
     gridlocks, zaps). No failure is left unsorted, and `31s` is 10 of 10.
   - Context: about 20 minutes per configuration going by the 31s' soak, so roughly 2 h 40 min of
     machine time. The 4s has one known collision (seed 5, Phase 3's 3A.23).
+  - Idea (Q, 2026-12-16): run the soak's seeds in Fly.io containers. Decide when this task is planned; until
+    then one 31s soak per task runs in the background on the laptop (15–16 min on 2026-12-16, an 8-core M3).
+    The seeds are independent, so with a dedicated core each, a pass should take about as long as its slowest
+    seed: alone on the laptop, seed 8 takes 218 s and seed 6 takes 168 s, against 484 and 285 s in a soak on
+    four workers. Four workers are no faster than the default seven (950 s, 901 s). Not measured on a Fly CPU. Use dedicated CPUs: the voice server's shared size is throttled under
+    steady load. It costs money, so it needs Q's go-ahead.
 
 - [ ] **4.2 — Q plays them**
   - Scope: Q plays each new configuration. Notes go to an investigation file, and fixes become new

@@ -15,14 +15,11 @@ const TURNS = auditTurns(KJFK);
 const between = (from: string, to: string) => TURNS.filter((t) => t.turn.from === from && t.turn.to === to);
 
 describe('the KJFK junction audit: turns', () => {
-  it('W to C6 and C6 to W through their unnamed connector are refused, naming C (playtest A)', () => {
+  it('W to C6 and C6 to W work plainly, since C6 is named on toward W (playtest A; refused before runway-configs 1.4)', () => {
     for (const [from, to] of [['W', 'C6'], ['C6', 'W']] as const) {
       const real = between(from, to).filter((t) => t.class !== 'not-real');
       expect(real.length, `${from} to ${to}`).toBeGreaterThan(0);
-      for (const t of real) {
-        expect(t.class).toBe('refused');
-        expect(t.worst?.answer).toBe(`unable: taxiways ${from} and ${to} don't meet: C joins them (via ${from} C ${to})`);
-      }
+      for (const t of real) expect(t.class).toBe('plain');
     }
   });
 

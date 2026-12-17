@@ -164,6 +164,26 @@ describe('the soak harness', () => {
     expect(line({ tick: 20 * 600 })).toEqual([]);
   });
 
+  it("doesn't count a wait for a release toward tower's bound (runway-configs 1.4: soak seed 6, ANA6018, called jammed 1.3 s into its window); with none to wait for, or once its window has long been open, it's jammed", () => {
+    const jammed = (release: { tick: number } | null) => {
+      const sim = createSim(TEST, { seed: 1 });
+      const harness = createHarness(sim, { ...DEFAULT_BOUNDS, acceptedToTakeoffS: 300 });
+      addAircraft(sim, { callsign: 'LEAD1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+      const lead = sim.world.aircraft.find((a) => a.callsign === 'LEAD1');
+      if (!lead) throw new Error('no LEAD1');
+      lead.release = release;
+      for (let t = 0; t < 8 * 60 * 10; t++) {
+        step(sim, 1);
+        const accepted: SimEvent[] = t === 1 ? [{ type: 'tower-accepted', tick: 1, callsign: 'LEAD1', runwayEnd: '27' }] : [];
+        harness.observe([...accepted, ...drainEvents(sim)]);
+      }
+      return harness.report().jammed.map((s) => `${s.callsign} ${s.bound}`);
+    };
+    expect(jammed(null), 'no release').toEqual(['LEAD1 tower-accepted to took-off']);
+    expect(jammed({ tick: 7 * 600 }), 'its window opens 2 minutes in, then 6 minutes go by').toEqual(['LEAD1 tower-accepted to took-off']);
+    expect(jammed({ tick: 20 * 600 }), 'its window opens 15 minutes in').toEqual([]);
+  });
+
   it('still calls an arrival with no gate stuck, and the one behind it (3B.7: soak seed 10, where one left at a ramp entrance backed up to a runway)', () => {
     const sim = createSim(TEST, { seed: 1 });
     const harness = createHarness(sim, { ...DEFAULT_BOUNDS, unmovedS: 120, sameBlockerS: 120 });

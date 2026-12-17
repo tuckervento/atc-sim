@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-16 (1.3)_
+_Last updated: 2026-12-17 (1.4)_
 
 ## Snapshot
 
-3 of 18 tasks done. The first of four junction fixes is in: 54 of the audit's 67 failures are left, 34 of them
-to fix and 20 accepted. Next is 1.4, naming the HB, C5 and C6 links.
+4 of 18 tasks done. Two of the four junction fixes are in: 44 of the audit's 67 failures are left, 24 of them
+to fix and 20 accepted. Next is 1.5, a taxiway that splits on its way to the place named.
 
 ## Completed
 
@@ -55,6 +55,20 @@ to fix and 20 accepted. Next is 1.4, naming the HB, C5 and C6 links.
     the 954 soak has no zap count on record to compare with.
   - **Not run:** the 4s' long soak.
 
+- [x] 1.4 — Name the HB, C5 and C6 links — done 2026-12-17 — verified:
+  - **The 10 are gone** (#2, 4, 9, 11, 15, 22, 29, 55, 57, 58): `npm run audit-routes` exits 0 with 44
+    failures, each with a verdict. `A HB B`, `B HB`, `V C5 B` and `W C6 R:C V B KG` (Q's, playtest A) go.
+  - **Bot routes:** 16 of 1,102 changed, as Q approved: 31L to T4's HB by `B L:HB` (14, about 370 m shorter),
+    31R's D2 to T5's D by `W L:C6 L:C R:D` (2, 39 m shorter). None crosses more runways.
+  - **New tests, each seen failing first:** HB, and C6 (refused with the names alone), in `route-kjfk.test.ts`;
+    a wait for a release and tower's bound, in `harness.test.ts`.
+  - typecheck exit 0; `npm test` **1454 of 1454**; `validate-airport` 0 errors, 0 warnings.
+  - Smoke **6 of 6**, collisions 0, gridlocks 0. Takeoffs, seeds 1–3: 31s 66, 60, 57 → **69, 60, 57**; 4s
+    54, 53, 58 → **51, 53, 58**. These are the new baselines. Run before the harness fix, not since.
+  - The 31s soak **10 of 10**, collisions 0, gridlocks 0, jammed 0, lost 0; takeoffs 987 → **998**: 110, 96,
+    94, 95, 105, 92, 95, 91, 106, 114; zaps 12 → 9. Its first run was 9 of 10: see Deviations.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -94,7 +108,17 @@ to fix and 20 accepted. Next is 1.4, naming the HB, C5 and C6 links.
   fork where two ways share a pick (both go the same way along Q).
 - **Left for later** (1.3): the flow rules' exception for T7's VA (`kjfk-flows.ts`) is now unused and could be
   removed, with the two tests that know of it (`flows.test.ts`, `routes.test.ts`).
+- **1.4 changed the router too** (1.4; in the plan Q approved). With the names alone, `C6 R:C` was refused: C6
+  forks 300 m before C, and C north-west is straight ahead from the fork. A side that no branch turns from the
+  fork may now be said of a way straight ahead from it, by the turn at the branch's end.
+- **The soak's bound on tower now leaves out waits for a release** (1.4; Q, 2026-12-16: yes, as part of 1.4).
+  Seed 6 failed the first soak: ANA6018 was called jammed 1.3 s after its release window opened, 20 minutes
+  after tower took it. The check-in bound has left such waits out since 3B.7. A real jam is still caught.
+- **`kjfk.test.ts`'s unnamed fillet is now B to F** (1.4; in the plan Q approved): its example was the HB link.
+- **Naming C5 changes little in play** (1.4): `V C5 B` and `V L:B` worked before, and plain `V B` toward WW still
+  goes 7.2 km round. #55 cleared because the audit counts that turn as C5's.
+- **The soak on Fly.io is noted under 4.1** (Q, 2026-12-16).
 
 ## Next Up
 
-- 1.4 — Name the HB, C5 and C6 links
+- 1.5 — A taxiway that splits on its way to the place named

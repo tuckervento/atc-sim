@@ -257,17 +257,20 @@ describe('KJFK', () => {
     expect(resolveRoute(INDEX, taxiOf('taxi hangar via S'), { ...onS, airline: 'BAW' })).toEqual({ type: 'unable', reason: 'no company hangar for BAW at KJFK' });
   });
 
-  it('resolves "A, then B" over the unnamed fillet between them (Q6: unnamed connectors count as turns)', () => {
-    // North-east on A at the A/HB junction. A and B share no node here; an 87 m unnamed fillet
-    // joins them, and B lies to the right, so the jog is a right turn onto B.
-    const onA = { node: 'n4057398094', arrivedVia: 'w1356437398-n1743802427-n4057398094', terminal: null };
-    const path = pathOf(resolveRoute(INDEX, taxiOf('taxi ramp T5 via A B F'), onA));
+  it('resolves "B, then F" over the unnamed fillet between them (Q6: unnamed connectors count as turns)', () => {
+    // On B, coming up to F: an unnamed fillet cuts the corner to the right, toward T5.
+    const onB = { node: 'n45298965', arrivedVia: 'w5786355-n5326590639-n45298965', terminal: null };
+    const path = pathOf(resolveRoute(INDEX, taxiOf('taxi ramp T5 via B F'), onB));
     expectConnected(path);
-    expect(path.edges[0]).toBe('w403521117-n4057398094-n4057398092');
-    expect(namesAlong(path.edges)).toEqual(['(connector)', 'B', 'F']);
+    expect(namesAlong(path.edges)).toEqual(['B', '(connector)', 'F']);
     expect(path.destination).toEqual({ kind: 'ramp', terminal: 'T5', rampHandoff: 'rhF' });
-    expect(pathOf(resolveRoute(INDEX, taxiOf('taxi ramp T5 via A R:B F'), onA)).edges).toEqual(path.edges);
-    expect(resolveRoute(INDEX, taxiOf('taxi ramp T5 via A L:B F'), onA)).toEqual({ type: 'unable', reason: "taxiway B doesn't go left from A/HB" });
+    expect(pathOf(resolveRoute(INDEX, taxiOf('taxi ramp T5 via B R:F'), onB)).edges).toEqual(path.edges);
+    expect(resolveRoute(INDEX, taxiOf('taxi ramp T5 via B L:F'), onB)).toMatchObject({ type: 'unable' });
+  });
+
+  it('refuses "A, then B" at HB: the link between them is HB, so it has to be said (runway-configs 1.4, Q)', () => {
+    const onA = { node: 'n4057398094', arrivedVia: 'w1356437398-n1743802427-n4057398094', terminal: null };
+    expect(resolveRoute(INDEX, taxiOf('taxi ramp T5 via A B F'), onA)).toEqual({ type: 'unable', reason: "taxiways A and B don't meet" });
   });
 
   it('has the Kilo and Zulu pads and the penalty box by their spoken names (Q3–Q5)', () => {

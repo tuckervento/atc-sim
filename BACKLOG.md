@@ -183,7 +183,8 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
   - The pad is across 31L from the J line, and Z meets 31L 16–53 m from its end node: a line on
     Z's side would be a full-length 31L departure. The turn from Z onto 31L isn't measured yet.
 
-- **Routing on the north side of 31R** (Q, playtest A, 2026-12-09: "issues with routing on the
+- **Done 2026-12-16 (runway-configs 1.4: C6 is named on toward W, so `W C6 R:C V B KG` goes).**
+  **Routing on the north side of 31R** (Q, playtest A, 2026-12-09: "issues with routing on the
   north side of 31R"). Example: `KLM9993 taxi ramp via W C6 R:C V B KG` → "unable (taxi):
   taxiways W and C6 don't meet: C joins them (via W C C6)". That's correct for our data. 3A.13's
   south-side default exits should send fewer arrivals there. If Q thinks the data is wrong around

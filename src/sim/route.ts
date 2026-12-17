@@ -504,7 +504,13 @@ function turnOnto(ctx: Context, j: number, node: NodeId, arrived: Edge | null, u
     // Left and right are relative to a heading. With none, the turn can't be followed, and
     // guessing would be a silent fallback.
     if (arrived === null) return failed(j, used, `can't turn ${turn} onto ${item.taxiway} at ${junctionName(ctx.index, node)} with no heading`);
-    ways = ways.filter((way) => side(way) === turn);
+    const said = ways.filter((way) => side(way) === turn);
+    // Straight ahead from the fork can still be a turn where the branch ends ("C6 R:C"), if no
+    // branch turns that side from the fork (`Fork`).
+    ways =
+      said.length > 0 || fork === null || gentleSides(ctx.index, fork, arrived, item.taxiway).has(turn)
+        ? said
+        : ways.filter((way) => side(way) === null && waySide(ctx.index, node, arrived, way) === turn);
     if (ways.length === 0) return failed(j, used, `taxiway ${item.taxiway} doesn't go ${turn} from ${junctionName(ctx.index, node)}`);
   } else if (arrived !== null) {
     // No turn said: straight on, if that completes the route, over any turn.
@@ -804,7 +810,9 @@ function walkItem(
  * A pilot at a Y picks the branch for the turn ahead (Q's run: U forks into two branches onto
  * A, one built for each way along A). So after a fork, the turn onto the next item:
  * - takes its side from the heading at the fork, not at the branch's end, where the branch
- *   built for that way along the next taxiway meets it almost straight on;
+ *   built for that way along the next taxiway meets it almost straight on. A side no branch turns
+ *   from the fork may be said of a way straight ahead from it, by the turn at the branch's end (C6
+ *   bends left 300 m before C, so C north-west is straight ahead from the fork, and a right at C);
  * - is no way on when sharper than CONNECTOR_MAX_TURN_DEG at the branch's end, if another branch
  *   turns that side more gently: this is the branch built for the other way. Where none does (D
  *   onto A), it's the only way round, and is taken up to FORK_MAX_TURN_DEG.
