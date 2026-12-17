@@ -162,9 +162,12 @@ function forkPicks(fork: boolean): { at: string; picks: string[] }[] {
 }
 
 describe('every KJFK fork: each way onto the next taxiway can be picked', () => {
-  it('no two ways onto a taxiway after a fork share a pick, over all its branches', () => {
+  it('no two ways onto a taxiway after a fork share a pick, over all its branches, but for Q1 onto Q', () => {
+    // Q1's two branches both turn left onto Q, south-east: one 51 m on, where it ends square on Q
+    // (90.02°), one 306 m round, past gentleSides' reach. No route has to tell them apart: both go
+    // the same way along Q, and the near one is clearly shorter (runway-configs 1.3).
     const clashes = forkPicks(true).filter(({ picks }) => new Set(picks).size < picks.length);
-    expect(clashes.map(({ at, picks }) => `${at}: ${picks.join(', ')}`)).toEqual([]);
+    expect(clashes.map(({ at, picks }) => `${at}: ${picks.join(', ')}`)).toEqual(['n5324436599 along Q1 (x14-Q1-n5324436599-x14-qJ954) onto Q: left, right, left']);
   });
 });
 
@@ -220,6 +223,23 @@ describe('a turn after a fork that no branch allows (1.14 F5)', () => {
       const result = route(`taxi ${runway} via VA A U U2`, 'n9328838863', 'x13b-g1011144695-j', 'T7');
       expect(result).toMatchObject({ type: 'unable' });
     }
+  });
+});
+
+describe('a sharp turn after a fork (runway-configs 1.3)', () => {
+  it("from T7's VA, where no branch of VA turns right onto A any gentler (90.3°): right onto A, not round the ring", () => {
+    const path = pathOf(route('taxi 31L via VA A F Z', 'n9328838863', 'x13b-g1011144695-j', 'T7'));
+    expect(path.lengthM).toBeLessThan(3500);
+  });
+
+  it('from D coming south-west, where D forks before A and no branch turns left gently (99°): left onto A, not 6.7 km round the ring', () => {
+    const path = pathOf(route('taxi via D A hs DA', 'n46575776', 'n46582735', 'T4'));
+    expect(path.lengthM).toBeLessThan(400);
+  });
+
+  it("from SA coming west, where one branch is built for each way along B: takes it, and doesn't ask about the other's sharp turn the same way (113°)", () => {
+    const path = pathOf(route('taxi via SA B hs S', 'n4057425333', 'n4057425340', 'T8'));
+    expect(path.lengthM).toBeLessThan(200);
   });
 });
 

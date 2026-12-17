@@ -148,14 +148,14 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(events.find((e) => e.type === 'took-off')?.tick).toBeGreaterThanOrEqual(until);
   });
 
-  it("a T7 departure out by VA: the flows' one exception (21 m of A the wrong way), then off", () => {
+  it('a T7 departure out by VA: right onto A, with its flow (runway-configs 1.3; 21 m of A the wrong way before), then off', () => {
     const sim = createSim(KJFK, { seed: 1 });
     addAircraft(sim, { callsign: 'ANA2', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T7', 'A320', 'rhVA') } });
     const bot = createBot(sim, { flows: RULES });
     const events = play(sim, bot, (e) => e.type === 'took-off', 25);
     console.info('T7 VA departure:', bot.said.join(' | '));
     expect(events.find((e) => e.type === 'check-in')).toMatchObject({ callsign: 'ANA2', taxilane: 'VA' });
-    expect(bot.said[0]).toMatch(/^ANA2 taxi 31[LR] via VA L:A R:VA L:B /);
+    expect(bot.said[0]).toMatch(/^ANA2 taxi 31[LR] via VA R:A /);
     expect(typesOf(events, 'ANA2')).toContain('took-off');
     expect(sim.world.session).toEqual({ state: 'running' });
     expect(sim.world.rules.gridlocks).toEqual([]);

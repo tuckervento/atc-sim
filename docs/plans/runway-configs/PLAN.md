@@ -136,6 +136,9 @@ _1.3 to 1.6 were set by the triage (Q, 2026-12-16). Failure numbers are 1.1's, i
   - Depends on: 1.3 (#48 needs both)
   - Acceptance: starts from a failing test. Those entries leave the verdicts file. The pilot still asks
     where the two ways really differ: a test for one that does. Bot routes as in 1.3.
+  - Context: 1.3 landed with a narrower rule than its scope says (STATUS, Deviations), so #48 may not clear
+    here. Only `via SA B hs R` still asks, because the branch SA now takes joins B past R. If no rule for
+    splits settles it, take it back to Q.
 
 - [ ] **1.6 — Look past an earlier fillet**
   - Scope: in `route.ts`, a rule that reaches the junction when an earlier fillet or side branch leads

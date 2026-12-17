@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-16 (1.2)_
+_Last updated: 2026-12-16 (1.3)_
 
 ## Snapshot
 
-2 of 18 tasks done. All 67 junction failures have Q's verdict, and a test holds them. Next is 1.3, the first
-of four fixes.
+3 of 18 tasks done. The first of four junction fixes is in: 54 of the audit's 67 failures are left, 34 of them
+to fix and 20 accepted. Next is 1.4, naming the HB, C5 and C6 links.
 
 ## Completed
 
@@ -39,6 +39,22 @@ of four fixes.
   - typecheck exit 0; `npm test` **1447 of 1447**; smoke **6 of 6**, takeoffs as at 1.1.
   - **Not run:** the long soak; no sim code or airport data changed.
 
+- [x] 1.3 — A sharp turn after a fork — done 2026-12-16 — verified:
+  - **The 13 are gone** (#23–27, 32–34, 40, 49, 50, 56, 63): `npm run audit-routes` exits 0 with 54 failures
+    (67 before), each with a verdict. #31, accepted, now needs a side said instead of going the long way.
+  - **Bot routes:** 68 of 1,102 changed, as Q approved: T7's VA (8; 2.3–4.8 km shorter in the 31s, 0.5 km in
+    the 4s), and 31R's W, U1787, U2, U3 and C3 to T4 and T5's F (60; 20–25 m shorter). None is longer or
+    crosses more runways.
+  - **Three new tests** in `route-kjfk.test.ts`: VA onto A and D onto A fail on the old router (7,381 m and
+    6,660 m); SA onto B fails under a flat 120° rule.
+  - typecheck exit 0; `npm test` **1450 of 1450**; `validate-airport` 0 errors, 0 warnings.
+  - Smoke **6 of 6**, collisions 0, gridlocks 0. Takeoffs, seeds 1–3: 31s 72, 52, 60 → **66, 60, 57**; 4s
+    52, 50, 56 → **54, 53, 58**. These are the new baselines.
+  - The 31s soak **10 of 10**, collisions 0, gridlocks 0, jammed 0, lost 0; takeoffs 954 → **987**: 97, 96,
+    96, 95, 105, 93, 95, 90, 106, 114. 12 zaps, one for a ground gridlock (seed 3, ITY4258 with JBU4744);
+    the 954 soak has no zap count on record to compare with.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -68,7 +84,17 @@ of four fixes.
   a plane parked there, no other can be picked.
 - **Accepted trips hold for every configuration** (1.2): matched by place, so `line31L-Z` and the C5, U2311 and
   U3 exits need no new verdict in Phase 3.
+- **1.3's rule is narrower than PLAN.md's** (1.3; in the plan Q approved). A flat 120° lets the pilot onto the
+  branch built for the other way, so SA to B would ask which way and T8's S would go 122 m further. Instead, a
+  turn of 90–120° after a fork is taken only where no branch turns that side at 90° or less.
+- **#48 may not clear in 1.5** (1.3; Q approved the cost). Only `via SA B hs R` still asks. If 1.5 can't settle
+  it, it goes back to Q.
+- **The 31s and 4s smoke takeoffs changed** (1.3; in the plan Q approved), from the new routes out of VA.
+- **Existing tests changed, as the plan named** (1.3): the bot's route out of T7's VA, and Q1 onto Q as the one
+  fork where two ways share a pick (both go the same way along Q).
+- **Left for later** (1.3): the flow rules' exception for T7's VA (`kjfk-flows.ts`) is now unused and could be
+  removed, with the two tests that know of it (`flows.test.ts`, `routes.test.ts`).
 
 ## Next Up
 
-- 1.3 — A sharp turn after a fork
+- 1.4 — Name the HB, C5 and C6 links

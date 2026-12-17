@@ -89,105 +89,10 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
     trips: [],
   },
   {
-    // A turn over 90° after the taxiway forks
-    verdict: 'fix',
-    task: '1.3',
-    reason: 'After a fork the router takes no direct turn over 90°. Allow up to 120°.',
-    turns: [
-      {
-        number: 23,
-        title: 'D to A (south-east) at A/D',
-        keys: {
-          'D>A|w162539727-n45369035-n45369037|w1356437398-n45368787-n45369035': 'long',
-        },
-      },
-      {
-        number: 24,
-        title: 'D to B (south-east) at B/D',
-        keys: {
-          'D>B|w162539730-n45369037-n8025529400|w5786355-n45369037-n45368790': 'long',
-        },
-      },
-      {
-        number: 25,
-        title: 'DB to A (south) at A/DB',
-        keys: {
-          'DB>A|w5786554-n45302204-n45359555|w1356437398-n4058589573-n45302204': 'long',
-        },
-      },
-      {
-        number: 26,
-        title: 'DB to B (south-east) at B/DB',
-        keys: {
-          'DB>B|w5786554-n45359555-n8025529399|w5786355-n45359555-n45298960': 'refused',
-        },
-      },
-      {
-        number: 27,
-        title: 'DB to ZA (north-west) at DB/ZA',
-        keys: {
-          'DB>ZA|w5786554-n4068921818-n9328972974|w5786361-n9328972974-n9328972977': 'refused',
-        },
-      },
-      {
-        number: 32,
-        title: 'MB to B (south-east) at B/MB/P',
-        keys: {
-          'MB>B|w5786235-n5969626551-n45349123|w5786355-n4057465067-n45349123': 'long',
-        },
-      },
-      {
-        number: 33,
-        title: 'Q1 to Q (north) at Q/Q1',
-        keys: {
-          'Q1>Q|w1354939268-n5324436600-n457149836|w5786123-n5324436600-n45345572': 'refused',
-        },
-      },
-      {
-        number: 34,
-        title: 'Q1 to Q (south-east) at Q/Q1',
-        keys: {
-          'Q1>Q|w1354939268-n5324436600-n457149836|w5786123-n45362248-n5324436600': 'long',
-        },
-      },
-      {
-        number: 40,
-        title: 'Q2 to Q (north-west) at Q/Q2',
-        keys: {
-          'Q2>Q|w1354939267-n45362248-n457149740|w5786123-n45362248-n5324436600': 'refused',
-        },
-      },
-      {
-        number: 49,
-        title: 'SA to S (north-west) at S/SA',
-        keys: {
-          'SA>S|w162541294-n2994349330-n9332675184|w1355659388-n9332675184-n45300031': 'refused',
-        },
-      },
-      {
-        number: 50,
-        title: 'U to B (south-west) at B/U',
-        keys: {
-          'U>B|w5784731-n45294124-n9328929590|w5786355-n9328929601-n45294124': 'long',
-        },
-      },
-      {
-        number: 56,
-        title: 'VA to A (south-east) at A/VA',
-        keys: {
-          'VA>A|w551554017-n6242188066-n5326590474|w1356437398-n2994352435-n5326590474': 'long',
-        },
-      },
-    ],
-    trips: [
-      { number: 63, title: 'T7 VA to line31L, line31L-JA, line31L-JB, line31R', from: 'T7 VA', to: ['line31L', 'line31L-JA', 'line31L-JB', 'line31R'], class: 'long' },
-    ],
-  },
-  {
     // The taxiway splits, and both halves reach the place named
     verdict: 'fix',
     task: '1.5',
-    reason: 'The pilot asks which way, and no side settles it. Take the shorter half. #48 needs 1.3 too.',
+    reason: 'The pilot asks which way, and no side settles it. Take the shorter half. #48 may need more: since 1.3, SA B goes by the branch that joins B past R.',
     turns: [
       {
         number: 7,
@@ -408,13 +313,13 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
     // MB to A
     verdict: 'accept',
     say: 'MB R:A.',
-    reason: 'Straight on wins when no side is said, and goes 6 km round. From further back, R:A works once 1.3 lands.',
+    reason: 'Straight on wins when no side is said, and goes 6 km round. Since 1.3, R:A works from further back too.',
     turns: [
       {
         number: 31,
         title: 'MB to A (south-east) at A/MB/Q',
         keys: {
-          'MB>A|w1356437397-n4057465074-n1743999301|w1356437398-n1743999301-n1743722044': 'long',
+          'MB>A|w1356437397-n4057465074-n1743999301|w1356437398-n1743999301-n1743722044': 'side',
         },
       },
     ],

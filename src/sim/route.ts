@@ -520,13 +520,49 @@ function turnOnto(ctx: Context, j: number, node: NodeId, arrived: Edge | null, u
 /**
  * The ways onto taxiway `name` at `node` (`waysOnto`), each with the side it turns (null: straight
  * on, or no heading). After a fork (`Fork`), sides are from the heading at the fork, and a direct
- * turn sharper than CONNECTOR_MAX_TURN_DEG is no way on.
+ * turn sharper than CONNECTOR_MAX_TURN_DEG is a way on only up to FORK_MAX_TURN_DEG, and only where
+ * no branch turns that side more gently (`gentleSides`).
  */
 function sidedWays(index: AirportIndex, node: NodeId, arrived: Edge | null, used: EdgeId[], name: string, fork: Fork | null): { way: Way; side: Turn | null }[] {
   let ways = waysOnto(index, node, arrived, used, name);
   if (arrived === null) return ways.map((way) => ({ way, side: null }));
-  if (fork !== null) ways = ways.filter((way) => way.steps.length > 0 || Math.abs(turnAngle(index, node, arrived, way.onto)) <= CONNECTOR_MAX_TURN_DEG);
+  if (fork !== null) {
+    const gentle = gentleSides(index, fork, arrived, name);
+    ways = ways.filter((way) => {
+      if (isGentle(index, node, arrived, way)) return true;
+      return Math.abs(turnAngle(index, node, arrived, way.onto)) <= FORK_MAX_TURN_DEG && !gentle.has(forkSide(index, fork, way));
+    });
+  }
   return ways.map((way) => ({ way, side: fork === null ? waySide(index, node, arrived, way) : forkSide(index, fork, way) }));
+}
+
+/** Whether no turn of `way` is sharper than CONNECTOR_MAX_TURN_DEG: a connector's never are (`connectorWays`). */
+function isGentle(index: AirportIndex, node: NodeId, arrived: Edge, way: Way): boolean {
+  return way.steps.length > 0 || Math.abs(turnAngle(index, node, arrived, way.onto)) <= CONNECTOR_MAX_TURN_DEG;
+}
+
+/**
+ * The sides taxiway `name` can be turned onto gently (`isGentle`) after `fork`, over all the branches
+ * of the taxiway `branch` is on, each at its first junction with `name` within CONNECTOR_MAX_M. A
+ * sharper turn to one of these sides is off the branch built for the other way.
+ */
+function gentleSides(index: AirportIndex, fork: Fork, branch: Edge, name: string): Set<Turn | null> {
+  const sides = new Set<Turn | null>();
+  const onward = (at: NodeId, last: Edge) => edgesAt(index, at).filter((e) => e.kind === 'taxiway' && e.name === branch.name && e.id !== last.id);
+  for (const first of onward(fork.node, fork.arrived)) {
+    let [at, last] = [otherEnd(first, fork.node), first];
+    let m = edgeLength(index, first);
+    while (m <= CONNECTOR_MAX_M) {
+      const ways = waysOnto(index, at, last, [], name);
+      for (const way of ways) if (isGentle(index, at, last, way)) sides.add(forkSide(index, fork, way));
+      const [next, ...others] = onward(at, last);
+      // The branch ends at its first junction with `name`, at its own end, or where it forks again.
+      if (ways.length > 0 || !next || others.length > 0) break;
+      m += edgeLength(index, next);
+      [at, last] = [otherEnd(next, at), next];
+    }
+  }
+  return sides;
 }
 
 /** Onto route item `j`'s taxiway at `node`, by any of `ways` that completes the route. */
@@ -601,6 +637,11 @@ function travelSteps(index: AirportIndex, node: NodeId, steps: Step[], used: Edg
 export const CONNECTOR_MAX_M = 250;
 /** No turn onto, along or off a connector may be sharper than this (degrees): no hairpins. */
 export const CONNECTOR_MAX_TURN_DEG = 90;
+/**
+ * After a fork, the sharpest direct turn onto the next taxiway (degrees), where no branch is gentler
+ * (runway-configs 1.3, Q). Tower's own limit for a turn off a runway (tower.ts WALK_MAX_TURN_DEG).
+ */
+export const FORK_MAX_TURN_DEG = 120;
 /** Through a connector, a total turn smaller than this (degrees) is a jog: its side is the first turn's. */
 export const CONNECTOR_JOG_DEG = 30;
 
@@ -764,8 +805,9 @@ function walkItem(
  * A, one built for each way along A). So after a fork, the turn onto the next item:
  * - takes its side from the heading at the fork, not at the branch's end, where the branch
  *   built for that way along the next taxiway meets it almost straight on;
- * - is no way on when sharper than CONNECTOR_MAX_TURN_DEG at the branch's end: that's the
- *   branch built for the other way, as for unnamed connectors.
+ * - is no way on when sharper than CONNECTOR_MAX_TURN_DEG at the branch's end, if another branch
+ *   turns that side more gently: this is the branch built for the other way. Where none does (D
+ *   onto A), it's the only way round, and is taken up to FORK_MAX_TURN_DEG.
  */
 interface Fork {
   node: NodeId;

@@ -13,7 +13,8 @@ export const KJFK_FLOWS: FlowSpec = {
     {
       // A/VA to A/VA, 21 m. T7's VA stub forks onto A only at an angle built for going
       // counter-clockwise, and VA continues across A: "VA L:A VA …" takes this piece of A the
-      // wrong way. No other route out of VA keeps the flows (Q, 2026-11-17).
+      // wrong way. No other route out of VA kept the flows (Q, 2026-11-17). Since runway-configs 1.3
+      // "VA R:A" does, 90.3° onto A, and the bot's routes don't use this.
       edge: 'w1356437398-n5326590474-n1744034741',
       from: 'n5326590474',
       reason: "T7's VA stub (Q, 2026-11-17)",

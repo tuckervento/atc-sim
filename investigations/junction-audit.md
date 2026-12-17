@@ -7,6 +7,9 @@ changed. Rerun with `npm run audit-routes`; the same numbers are on the map shee
 **Q ruled on all 67 on 2026-12-16 (1.2): 47 to fix, 20 accepted.** The verdicts a test reads are in
 `src/sim/test/kjfk-route-verdicts.ts`. The fixes, by cause, are under "Verdicts" below.
 
+**The counts and the table are as the audit stood on 2026-12-16, before any fix.** 1.3 has landed since, and
+its 13 are gone: 54 failures left ("1.3, as built" below).
+
 ## Result
 
 | | |
@@ -104,6 +107,17 @@ included). No file was changed. The tasks still have to make them, and run the b
 | **Accepted:** Quebec's other stand lanes | #35–39, 41–45 (10) | Along Q, `Q Q1 Q2` and `Q Q2 Q1` already go through the pad, by the nearest lane. If a plane is parked on it, no other lane can be picked. |
 | **Accepted:** Zulu's 31L line, straight from a ramp | #64 | `taxi pad ZULU via … Z`, then `taxi 31L via Z`, routes from all 34 ramp starts. Flown in the sim from NA (A320 and B77W, the 31s and the 4s): takes off on 31L from the pad's side. |
 | **Accepted:** 31R exits C5, U2311 and U3 | #65–67 | They go round by C1 and U1. |
+
+**1.3, as built** (Q approved the narrower rule, 2026-12-16). A flat 120° lets the pilot onto the branch
+built for the other way along the next taxiway, which is what the 90° limit was for: SA to B then asks which
+way (3 turns), and the bot's route from T8's S gets 122 m longer. So a turn of 90–120° after a fork is taken
+only where no branch of the fork turns that side at 90° or less (`gentleSides` in `route.ts`, looking 250 m
+along each branch; 100–300 m gives the same result, 350 m loses #34).
+- All 13 clear and nothing new fails. #31 (accepted) now needs a side said instead of going the long way.
+- 68 of the bot's 1,102 routes change, all shorter: T7's VA (8), and 31R's W, U1787, U2, U3 and C3 to T4 and
+  T5's F by `DB L:A` (60).
+- **#48 is left to 1.5, and may not clear there.** Only `via SA B hs R` still asks: R meets B between SA's two
+  branches, so the gentler branch joins B past R.
 
 **Tried and dropped:** raising the 90° limit on unnamed links to 91°. It clears 15, but 1.3 and 1.4 cover all
 of those except three Quebec lanes (#35, 44, 45).
