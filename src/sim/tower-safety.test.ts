@@ -16,6 +16,7 @@ import type { RunwayId } from '../airport/types.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, removeAircraft, stateHash, step, type ArrivalStream, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { seeds } from './test/deep.ts';
+import { FROM_K, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
@@ -73,11 +74,20 @@ const KJFK_31S: Scenario = {
   ],
 };
 
+/** 4L arrivals, over 31L's crossing, and 31L departures from K, past it (runway-configs 2.2). */
+const KJFK_PAST: Scenario = {
+  airport: KJFK_PAST_CROSSING,
+  streams: [arrivals('4L', 30, 'AAL', ['A321', 'B77W', 'B738', 'A388'])],
+  flows: [{ prefix: 'JBU', type: 'B77W', at: FROM_K.at, clearance: FROM_K.clearance, everyS: 100 }],
+};
+
 interface Stats {
   landed: number;
   tookOff: number;
   approved: number;
   goArounds: number;
+  /** Takeoff rolls begun with an arrival landing on another runway, cleared and not yet clear. */
+  rolledWithLanding: number;
   /** Every runway conflict and overlap seen, as text. */
   conflicts: string[];
 }
@@ -92,7 +102,7 @@ function hash01(...xs: number[]): number {
 /** Runs one session of `ticks` ticks. `check` turns on the per-tick conflict checks. */
 function run(scenario: Scenario, seed: number, ticks: number, check: boolean): { sim: Sim; stats: Stats } {
   const sim = createSim(scenario.airport, { seed, arrivals: scenario.streams });
-  const stats: Stats = { landed: 0, tookOff: 0, approved: 0, goArounds: 0, conflicts: [] };
+  const stats: Stats = { landed: 0, tookOff: 0, approved: 0, goArounds: 0, rolledWithLanding: 0, conflicts: [] };
   const next = scenario.flows.map((_, i) => Math.round(hash01(seed, i) * 600));
   const count = scenario.flows.map(() => 0);
   const removeAt = new Map<string, number>();
@@ -136,6 +146,7 @@ function run(scenario: Scenario, seed: number, ticks: number, check: boolean): {
       if (e.type === 'landed') stats.landed++;
       if (e.type === 'took-off') stats.tookOff++;
       if (e.type === 'go-around') stats.goArounds++;
+      if (e.type === 'takeoff-roll' && sim.world.tower.arrivals.some((x) => x.committed && !x.clear && x.runwayEnd !== e.runwayEnd)) stats.rolledWithLanding++;
       if (e.type === 'clear-of-runway') removeAt.set(e.callsign, sim.world.tick + 30 + Math.round(hash01(seed, sim.world.tick) * 400));
       if (e.type === 'holding-short' && e.runways.length > 0) toAsk.add(e.callsign);
       if (e.type === 'crossing-cancelled') toAsk.add(e.callsign);
@@ -165,7 +176,8 @@ function run(scenario: Scenario, seed: number, ticks: number, check: boolean): {
  * 3-9-4c2(b), at a facility with safety logic in full core alert). The waiting one may roll only
  * once a departure ahead is airborne 6,000 ft ahead (3-9-6a, `rollConflicts`) or an arrival ahead
  * is clear (3-9-6b); if it rolled sooner, it would be 'taking-off' on the runway with the other,
- * which this flags.
+ * which this flags. Nor is a takeoff that starts past a crossing runway, and tower's traffic on that
+ * runway rolling over the crossing behind it (`startsPast`). Overlaps are checked for every pair.
  */
 function conflicts(sim: Sim): string[] {
   const found: string[] = [];
@@ -174,7 +186,7 @@ function conflicts(sim: Sim): string[] {
     if (!['landing', 'lining-up', 'lined-up', 'taking-off'].includes(ac.status)) continue;
     const runway = towerRunway(sim, ac.callsign);
     for (const other of ground) {
-      if (other === ac || !other.runways.includes(runway) || luawBehind(sim, ac, other) || luawBehind(sim, other, ac)) continue;
+      if (other === ac || !other.runways.includes(runway) || luawBehind(sim, ac, other) || luawBehind(sim, other, ac) || startsPast(sim, ac, other)) continue;
       found.push(`${sim.world.tick}: ${ac.callsign} (${ac.status}) and ${other.callsign} (${other.status}) on ${runway}`);
     }
   }
@@ -200,6 +212,13 @@ function luawBehind(sim: Sim, follower: Aircraft, leader: Aircraft): boolean {
   const arrival = sim.world.tower.arrivals.find((a) => a.callsign === leader.callsign);
   if (!arrival || arrival.runwayEnd !== f.runwayEnd || leader.status !== 'landing') return false;
   return centerlineOfArrival(leader) - leader.lengthM > centerlineOfDeparture(sim, f.runwayEnd, follower);
+}
+
+/** `ac` is a departure, `other` tower's on another runway, and none of `ac`'s way touches that runway's area (runway-configs 2.2). */
+function startsPast(sim: Sim, ac: Aircraft, other: Aircraft): boolean {
+  if (!departureOf(sim, ac.callsign) || (!departureOf(sim, other.callsign) && !sim.world.tower.arrivals.some((a) => a.callsign === other.callsign))) return false;
+  const runway = towerRunway(sim, other.callsign);
+  return runway !== towerRunway(sim, ac.callsign) && !ac.track.edges.some((e) => sim.runwayAreas.get(e)?.includes(runway));
 }
 
 /**
@@ -322,6 +341,19 @@ describe('runway safety', () => {
       console.info(`${name}: ${all.length} × 20 min in ${((Date.now() - started) / 1000).toFixed(1)} s;`, JSON.stringify(totals));
     }, 60_000);
   }
+});
+
+describe('runway safety past a crossing (runway-configs 2.2)', () => {
+  it('KJFK, 4L arrivals and 31L departures from K: across 10 seeds no conflict, overlap, collision or gridlock, and departures roll while one lands', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const { sim, stats } = run(KJFK_PAST, seed, SESSION_TICKS, true);
+      expect(stats.conflicts, `seed ${seed}`).toEqual([]);
+      expect(sim.world.session, `seed ${seed}`).toEqual({ state: 'running' });
+      expect(sim.world.rules.gridlocks, `seed ${seed}`).toEqual([]);
+      expect(stats.landed, `seed ${seed} landings`).toBeGreaterThan(0);
+      expect(stats.rolledWithLanding, `seed ${seed} rolls with one landing`).toBeGreaterThan(0);
+    }
+  }, 60_000);
 });
 
 describe('determinism', () => {

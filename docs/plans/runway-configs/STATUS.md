@@ -1,12 +1,13 @@
 # STATUS
 
-_Last updated: 2026-12-17 (2.1)_
+_Last updated: 2026-12-17 (2.2)_
 
 ## Snapshot
 
-7 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
+8 of 18 tasks done. The junction work (Phase 1) is finished: 20 of the audit's 67 failures are left, all
 accepted. The exits and departure lines for all six new configurations are approved and recorded, not yet built.
-Next is 2.2, so that a 31L takeoff past the crossing doesn't block 4L/22R.
+A 31L takeoff from past the 4L crossing no longer waits for 4L/22R. Next is 2.3, the last of the groundwork:
+departure lines chosen per configuration.
 
 ## Completed
 
@@ -106,6 +107,19 @@ Next is 2.2, so that a 31L takeoff past the crossing doesn't block 4L/22R.
   - typecheck exit 0; `npm test` 1460 of 1460. Nothing under `src/` or `data/` changed.
   - **Not run:** smoke (in the plan Q approved), since no code or data changed.
 
+- [x] 2.2 — A 31L takeoff past the crossing doesn't block 4L/22R — done 2026-12-17 — verified:
+  - **The rule** (`dependent` in `tower.ts`): a takeoff none of whose way touches another runway's area doesn't
+    depend on traffic there.
+  - **Three new tests.** With a 4L arrival on short final, 31L from K lines up and rolls (fails on the old tower);
+    from Z it still waits (fails if every departure is exempt). In `tower-safety.test.ts`, 4L arrivals with K
+    departures over 10 seeds: no conflict, overlap, collision or gridlock (fails on the old tower).
+  - **Busy traffic, in-memory configurations, 8 seeds × 60 min:** `4s-31L` takes 346 off 31L (52 before), `22s` 156
+    off 22R (0 before). No overlaps, collisions or go-arounds.
+  - typecheck exit 0; `npm test` **1463 of 1463**.
+  - Smoke **6 of 6** and the 31s soak **10 of 10**, every seed's line the same as at 1.6 but for wall time: soak
+    998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -176,7 +190,16 @@ Next is 2.2, so that a 31L takeoff past the crossing doesn't block 4L/22R.
   off 22R, and 13L's unnamed exit, are last choices.
 - **2.3 gained a router rule** (2.1, Q): a line on the last taxiway named comes first. Until then 22R's lines must be
   listed with C and FB before E.
+- **Only takeoffs that start past the crossing are exempt** (2.2; in the plan Q approved), not any two paths that
+  miss each other there: that would let a 4L takeoff line up as soon as a 31L departure had rolled through, and
+  change the 4s.
+- **A short wait is left** (2.2; in the plan Q approved): while a 4L/22R plane's body is on the crossing, 31L counts
+  as occupied, about 2 s per departure in busy traffic.
+- **`tower-safety.test.ts`'s conflict check has a new exception** (2.2; in the plan Q approved), for such a takeoff
+  and traffic on the crossing behind it. The two older scenarios pass without it.
+- **`src/sim/test/kjfk-past-crossing.ts` holds K's line and two 4L exits in memory** (2.2). Once 3.2 and 3.5 add them
+  to the airport data, it can use those.
 
 ## Next Up
 
-- 2.2 — A 31L takeoff past the crossing doesn't block 4L/22R
+- 2.3 — Departure lines chosen per configuration

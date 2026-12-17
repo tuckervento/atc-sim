@@ -12,6 +12,7 @@ import { parseTerse } from './terse.ts';
 import { nodeAt } from './stops.ts';
 import { placeOf } from './track.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
+import { FROM_K, FROM_Z, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
 import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
 import { DECEL_MPS2, KNOT_MPS, TICK_HZ } from './movement.ts';
 import { RELEASE_LATE_GRACE_S, RELEASE_RETIME_S, RELEASE_RETIME_SHORT_S, RELEASE_WINDOW_S, type MissedWindows } from './release.ts';
@@ -493,6 +494,40 @@ describe('release windows, missed anywhere (3B.2; PRD §4.3: always detected)', 
     const events = runUntil(sim, (e) => e.type === 'took-off', 3000);
     expect(events.filter((e) => e.type === 'release-missed')).toEqual([]);
     expect(getMissedReleases(sim)).toHaveLength(1);
+  });
+});
+
+describe('a takeoff that starts past a crossing runway (runway-configs 2.2)', () => {
+  /** DEP1 handed to tower at its line's front, then ARR1 put 2,400 m out on 4L: every event until DEP1 is off and ARR1 clear. */
+  function withLandingOn4L(from: typeof FROM_K | typeof FROM_Z): SimEvent[] {
+    const sim = createSim(KJFK_PAST_CROSSING, { seed: 1 });
+    addAircraft(sim, { callsign: 'DEP1', type: 'A320', role: 'departure', at: from.at });
+    transmit(sim, `DEP1 ${from.clearance}`);
+    runUntil(sim, (e) => e.type === 'arrived' && e.callsign === 'DEP1', 1500);
+    addAircraft(sim, { callsign: 'ARR1', type: 'A320', at: { kind: 'final', runwayEnd: '4L', distanceM: 2400 } });
+    const left = new Set(['took-off', 'clear-of-runway']);
+    return runUntil(sim, (e) => left.delete(e.type) && left.size === 0, 3000);
+  }
+
+  function tickOf(events: SimEvent[], callsign: string, type: SimEvent['type']): number {
+    const event = events.find((e) => e.callsign === callsign && e.type === type);
+    if (!event) throw new Error(`no ${type} for ${callsign}; events: ${events.map((e) => e.type).join(', ')}`);
+    return event.tick;
+  }
+
+  it("31L from K, with a 4L arrival on short final: it lines up before the arrival lands and rolls before it's clear, and the arrival lands", () => {
+    const events = withLandingOn4L(FROM_K);
+    const landed = tickOf(events, 'ARR1', 'landed');
+    expect(tickOf(events, 'DEP1', 'lining-up')).toBeLessThan(landed);
+    expect(tickOf(events, 'DEP1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'ARR1', 'clear-of-runway'));
+    expect(events.filter((e) => e.type === 'go-around')).toEqual([]);
+  });
+
+  it('31L from Z, the crossing still ahead of it: it waits for the 4L arrival to land and pass the crossing, as before', () => {
+    const events = withLandingOn4L(FROM_Z);
+    const passed = events.find((e) => e.type === 'crossed-runway' && e.callsign === 'ARR1' && e.runway === '13R/31L');
+    if (!passed) throw new Error('ARR1 never passed the crossing');
+    expect(tickOf(events, 'DEP1', 'lining-up')).toBeGreaterThan(passed.tick);
   });
 });
 

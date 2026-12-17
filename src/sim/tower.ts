@@ -16,7 +16,9 @@
 // is clear of the runway, and a departure from line-up until lift-off. A movement starts only
 // when no other ground aircraft is in its runway's area (occupancy.ts) and no other movement
 // depends on it: they share a runway, or one's path passes through the other's runway's area
-// (an intersection). No crossing downfield behind a landing aircraft.
+// (an intersection). A takeoff that starts past the intersection, so that none of its path touches
+// the other runway's area (KJFK's 31L from K, with 4L/22R), doesn't depend on it (runway-configs
+// 2.2). No crossing downfield behind a landing aircraft.
 //
 // The exceptions are same-runway separation from FAA Order JO 7110.65BB (faa.gov's HTML
 // edition, chapter 3 sections 9 and 10, read 2026-11-15; which change it carries wasn't
@@ -602,7 +604,7 @@ function landingBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup): string | n
   if (onRunway) return `${onRunway} on the runway`;
   const crossing = sim.world.tower.approvals.find((a) => a.entered && a.areas.includes(end.runway));
   if (crossing) return `${crossing.callsign} crossing`;
-  const movement = activeMovements(sim).find((m) => m.callsign !== ac.callsign && !ahead.includes(m.callsign) && dependent(end.runway, end.areas, m.runway, m.areas));
+  const movement = activeMovements(sim).find((m) => m.callsign !== ac.callsign && !ahead.includes(m.callsign) && dependent({ runway: end.runway, areas: end.areas, takeoffAreas: null }, m));
   if (movement) return `${movement.callsign} on the runway`;
   return null;
 }
@@ -694,28 +696,29 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const entry = end.nodes.indexOf(onto.nodes.at(-1) ?? '');
   if (entry < 0) throw new Error(`${ac.callsign}: hold ${hold.id} leads onto runway ${end.runway} away from its centerline`);
   const pathEdges = [...onto.edges, ...end.edges.slice(entry)];
-  const areas = new Set<RunwayId>(pathEdges.flatMap((e) => sim.runwayAreas.get(e) ?? []));
   // Line up and wait behind traffic from this end that is past the spot (7110.65 3-9-4): a
   // departure on its takeoff roll, or a landed arrival rolling out.
   const lineupCenterlineAt = (end.nodeAt[entry] ?? NaN) + ac.lengthM + LINEUP_MARGIN_M;
   // (An arrival's track starts at the runway end's node, so its `s` is its centerline distance.)
+  const place = placeOf(ac.track, ac.s);
+  if (place.kind !== 'node') throw new Error(`${ac.callsign}: a waiting departure isn't on a node`);
+  const t0 = Math.min(placeOf(ac.track, Math.max(0, ac.s - ac.lengthM)).i, place.i);
+  const trackEdges = [...ac.track.edges.slice(t0, place.i), ...pathEdges];
+  const path: RunwayPath = { runway: end.runway, areas: areasOf(sim, pathEdges), takeoffAreas: areasOf(sim, trackEdges) };
   const passed = [
     ...rollingAhead(sim, d).filter((a) => centerlineAt(end, a) - a.lengthM >= lineupCenterlineAt),
     ...rollingOut(sim, d.runwayEnd).filter((a) => a.s - a.lengthM >= lineupCenterlineAt),
   ].map((a) => a.callsign);
-  const blocked = departureBlocked(sim, ac, end, [...areas], 'line-up', passed);
+  const blocked = departureBlocked(sim, ac, end, path, 'line-up', passed);
   if (blocked !== null) {
     d.hold = blocked;
     return;
   }
 
-  const place = placeOf(ac.track, ac.s);
-  if (place.kind !== 'node') throw new Error(`${ac.callsign}: a waiting departure isn't on a node`);
-  const t0 = Math.min(placeOf(ac.track, Math.max(0, ac.s - ac.lengthM)).i, place.i);
   const track = buildTrack(
     sim.index,
     [...ac.track.nodes.slice(t0, place.i + 1), ...onto.nodes.slice(1), ...end.nodes.slice(entry + 1)],
-    [...ac.track.edges.slice(t0, place.i), ...pathEdges],
+    trackEdges,
   );
   const s = nodeAt(track, place.i - t0);
   const lineupAt = nodeAt(track, place.i - t0 + onto.edges.length) + ac.lengthM + LINEUP_MARGIN_M;
@@ -746,7 +749,7 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
     }
   }
   for (const a of sim.world.tower.arrivals) {
-    if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, [...areas], rollStart, airborneBy, clearBy)) {
+    if (!a.committed && !departureFits(sim, a, d.runwayEnd, path, rollStart, airborneBy, clearBy)) {
       d.hold = { kind: 'arrival', callsign: a.callsign };
       return;
     }
@@ -765,14 +768,14 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   emit(sim, { type: 'lining-up', tick: sim.world.tick, callsign: ac.callsign, runwayEnd: d.runwayEnd });
 }
 
-/** Why a departure can't line up or roll now (its path passes the `areas`), or null. */
-function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, areas: RunwayId[], start: 'line-up' | 'roll', passed: readonly string[] = []): DepartureHold | null {
+/** Why a departure can't line up or roll now, along `path`, or null. */
+function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, path: RunwayPath, start: 'line-up' | 'roll', passed: readonly string[] = []): DepartureHold | null {
   // `passed`: traffic ahead it may line up and wait behind (lineUp). Rolling, nothing is passed:
   // a departure ahead is in the way until airborne (3-9-6a), an arrival until clear (3-9-6b).
   const d = sim.world.tower.departures.find((x) => x.callsign === ac.callsign);
   const onRunway = groundAircraftOn(sim, end.runway, ac.callsign, passed);
   if (onRunway) return { kind: 'runway-occupied', callsign: onRunway };
-  const movement = activeMovements(sim).find((m) => m.callsign !== ac.callsign && !passed.includes(m.callsign) && dependent(end.runway, areas, m.runway, m.areas));
+  const movement = activeMovements(sim).find((m) => m.callsign !== ac.callsign && !passed.includes(m.callsign) && dependent(path, m));
   if (movement) return { kind: 'runway-occupied', callsign: movement.callsign };
   if (start === 'roll' && d) {
     // Airborne ahead: at least the Category III distance (7110.65 3-9-6a).
@@ -807,8 +810,8 @@ function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
     d.hold = { kind: 'release', opensTick: opens };
     return;
   }
-  const areas = movementAreas(sim, ac);
-  const blocked = departureBlocked(sim, ac, end, areas, 'roll');
+  const path: RunwayPath = { runway: end.runway, areas: movementAreas(sim, ac), takeoffAreas: areasOf(sim, ac.track.edges) };
+  const blocked = departureBlocked(sim, ac, end, path, 'roll');
   if (blocked !== null) {
     d.hold = blocked;
     return;
@@ -819,7 +822,7 @@ function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
   const airborneTick = sim.world.tick + (perf.liftoffMps / perf.accelMps2) * TICK_HZ;
   const clearTick = sim.world.tick + thresholdClearS(end, ac) * TICK_HZ;
   for (const a of sim.world.tower.arrivals) {
-    if (!a.committed && !departureFits(sim, a, d.runwayEnd, end.runway, areas, sim.world.tick, airborneTick, clearTick, 0)) {
+    if (!a.committed && !departureFits(sim, a, d.runwayEnd, path, sim.world.tick, airborneTick, clearTick, 0)) {
       d.hold = { kind: 'arrival', callsign: a.callsign };
       return;
     }
@@ -838,7 +841,7 @@ function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
 }
 
 /**
- * Whether a departure from `runwayEnd` (on `runway`, its path through `areas`) rolling at tick
+ * Whether a departure from `runwayEnd` (along `path`) rolling at tick
  * `rollStart`, airborne by `airborneBy` and 6,000 ft past the threshold by `clearBy`, leaves
  * arrival `a` its separation, with `marginS` to spare on tower's estimates:
  * - Landing on the same end: rolling before its landing clearance (7110.65 3-10-5e1), and
@@ -847,15 +850,13 @@ function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
  * - Landing on another runway it depends on (an intersection): airborne before its decision
  *   point. The intersecting-runway rules (3-10-4) aren't modelled, so this stays conservative.
  */
-function departureFits(sim: Sim, a: TowerArrival, runwayEnd: RunwayEndDesignator, runway: RunwayId, areas: RunwayId[], rollStart: number, airborneBy: number, clearBy: number, marginS = DEPARTURE_MARGIN_S): boolean {
+function departureFits(sim: Sim, a: TowerArrival, runwayEnd: RunwayEndDesignator, path: RunwayPath, rollStart: number, airborneBy: number, clearBy: number, marginS = DEPARTURE_MARGIN_S): boolean {
   const thresholdTick = sim.world.tick + (toThreshold(sim, a) / APPROACH_MPS) * TICK_HZ;
-  return fits(sim, a.runwayEnd, thresholdTick, { runwayEnd, runway, areas, rollStart, airborneBy, clearBy }, marginS);
+  return fits(sim, a.runwayEnd, thresholdTick, { runwayEnd, ...path, rollStart, airborneBy, clearBy }, marginS);
 }
 
-interface DepartureTimes {
+interface DepartureTimes extends RunwayPath {
   runwayEnd: RunwayEndDesignator;
-  runway: RunwayId;
-  areas: RunwayId[];
   /** Ticks: the roll starts, it lifts off, it's 6,000 ft past the threshold (thresholdClearS). */
   rollStart: number;
   airborneBy: number;
@@ -865,7 +866,7 @@ interface DepartureTimes {
 /** departureFits, for an arrival on `arrivalEnd` crossing its threshold at `thresholdTick`. */
 function fits(sim: Sim, arrivalEnd: RunwayEndDesignator, thresholdTick: number, dep: DepartureTimes, marginS: number): boolean {
   const ae = setupOf(sim, arrivalEnd);
-  if (!dependent(dep.runway, dep.areas, ae.runway, ae.areas)) return true;
+  if (!dependent(dep, { runway: ae.runway, areas: ae.areas, takeoffAreas: null })) return true;
   const decisionTick = thresholdTick - DECISION_S * TICK_HZ;
   const margin = marginS * TICK_HZ;
   if (arrivalEnd === dep.runwayEnd) return dep.rollStart + margin <= decisionTick && dep.clearBy + margin <= thresholdTick;
@@ -878,7 +879,7 @@ function departureTimes(sim: Sim, d: TowerDeparture): DepartureTimes {
   const end = setupOf(sim, d.runwayEnd);
   const perf = takeoffOf(ac);
   if (d.airborneByTick === null || d.lineupAt === null) throw new Error(`${d.callsign}: no line-up estimate`);
-  const base = { runwayEnd: d.runwayEnd, runway: end.runway, areas: end.areas };
+  const base = { runwayEnd: d.runwayEnd, runway: end.runway, areas: end.areas, takeoffAreas: areasOf(sim, ac.track.edges) };
   if (ac.status === 'taking-off' || ac.status === 'airborne') {
     const now = sim.world.tick;
     return { ...base, rollStart: now, airborneBy: now + Math.max(0, (perf.liftoffMps - ac.v) / perf.accelMps2) * TICK_HZ, clearBy: now + thresholdClearS(end, ac) * TICK_HZ };
@@ -1302,12 +1303,18 @@ export function finalOfArrival(sim: Sim, callsign: string): { runwayEnd: RunwayE
 // ---------------------------------------------------------------------------------------------
 // Movements and runways
 
-interface Movement {
-  callsign: string;
-  kind: 'arrival' | 'departure';
+/** A movement's way along its runway, for what it depends on (`dependent`). */
+interface RunwayPath {
   runway: RunwayId;
   /** Every runway whose area the rest of its runway path passes through. */
   areas: RunwayId[];
+  /** A departure's: every runway whose area any of its way touches, from its tail at the hold line to the far end. null: an arrival. */
+  takeoffAreas: RunwayId[] | null;
+}
+
+interface Movement extends RunwayPath {
+  callsign: string;
+  kind: 'arrival' | 'departure';
 }
 
 /** Tower's movements now: arrivals cleared to land and not yet clear, departures from line-up to lift-off. */
@@ -1315,12 +1322,12 @@ function activeMovements(sim: Sim): Movement[] {
   const movements: Movement[] = [];
   for (const a of sim.world.tower.arrivals) {
     if (!a.committed || a.clear) continue;
-    movements.push({ callsign: a.callsign, kind: 'arrival', runway: setupOf(sim, a.runwayEnd).runway, areas: movementAreas(sim, aircraftOf(sim, a.callsign)) });
+    movements.push({ callsign: a.callsign, kind: 'arrival', runway: setupOf(sim, a.runwayEnd).runway, areas: movementAreas(sim, aircraftOf(sim, a.callsign)), takeoffAreas: null });
   }
   for (const d of sim.world.tower.departures) {
     const ac = aircraftOf(sim, d.callsign);
     if (!['lining-up', 'lined-up', 'taking-off'].includes(ac.status)) continue;
-    movements.push({ callsign: d.callsign, kind: 'departure', runway: setupOf(sim, d.runwayEnd).runway, areas: movementAreas(sim, ac) });
+    movements.push({ callsign: d.callsign, kind: 'departure', runway: setupOf(sim, d.runwayEnd).runway, areas: movementAreas(sim, ac), takeoffAreas: areasOf(sim, ac.track.edges) });
   }
   return movements;
 }
@@ -1328,14 +1335,29 @@ function activeMovements(sim: Sim): Movement[] {
 /** The runways whose areas the rest of an aircraft's track passes through, from its tail. */
 function movementAreas(sim: Sim, ac: Aircraft): RunwayId[] {
   const first = bodySpans(ac)[0]?.i ?? placeOf(ac.track, Math.max(ac.s, 0)).i;
-  const areas = new Set<RunwayId>();
-  for (const e of ac.track.edges.slice(first)) (sim.runwayAreas.get(e) ?? []).forEach((r) => areas.add(r));
-  return [...areas].sort();
+  return areasOf(sim, ac.track.edges.slice(first));
 }
 
-/** Two movements depend on each other: one runway, or one's path through the other's runway's area. */
-function dependent(runwayA: RunwayId, areasA: RunwayId[], runwayB: RunwayId, areasB: RunwayId[]): boolean {
-  return runwayA === runwayB || areasA.includes(runwayB) || areasB.includes(runwayA);
+/** The runways whose areas `edges` are in, sorted. */
+function areasOf(sim: Sim, edges: readonly EdgeId[]): RunwayId[] {
+  return [...new Set(edges.flatMap((e) => sim.runwayAreas.get(e) ?? []))].sort();
+}
+
+/**
+ * Two movements depend on each other: one runway, or one's path through the other's runway's area,
+ * unless one is a takeoff that starts past where the runways meet (runway-configs 2.2). It's judged on
+ * the takeoff's whole way, not what's left of it: one that has rolled through the intersection still
+ * counts until it lifts off.
+ */
+function dependent(a: RunwayPath, b: RunwayPath): boolean {
+  if (a.runway === b.runway) return true;
+  if (startsPast(a, b.runway) || startsPast(b, a.runway)) return false;
+  return a.areas.includes(b.runway) || b.areas.includes(a.runway);
+}
+
+/** `path` is a takeoff none of whose way touches `runway`'s area. */
+function startsPast(path: RunwayPath, runway: RunwayId): boolean {
+  return path.takeoffAreas !== null && !path.takeoffAreas.includes(runway);
 }
 
 /** A ground aircraft (other than `except` and `ignore`) whose body is in `runway`'s area, or null. */
