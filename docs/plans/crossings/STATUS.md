@@ -1,11 +1,12 @@
 # STATUS
 
-_Last updated: 2026-12-18 (1)_
+_Last updated: 2026-12-18 (2)_
 
 ## Snapshot
 
-1 of 5 tasks done. 3.6's partial work is in, with the 4s-31L repro confirmed (seeds 1 and 2 strand at K, as the
-investigation found). Next is 2, pilots stop short of an approved crosser's room; 3 is also eligible.
+2 of 5 tasks done. Pilots stop short of an approved crosser's room: the 4s-31L strand at K is fixed, and the soak has
+no sim faults (993 takeoffs, HEAD 998; seed 9's 91 accepted and watched). Next is 3, unused runways are ground's to
+cross; 4 is also eligible.
 
 ## Completed
 
@@ -21,6 +22,25 @@ investigation found). Next is 2, pilots stop short of an approved crosser's room
     AIC5335 behind EIN953, the investigation's ticks. Seed 2 has JBU2077 (the K4 line's front), TAP5972 and JBU1590
     unmoved since t20399 and zapped at 44 min. Both sort as no failure.
   - Committed as A (3.6's files) and B (this plan): see the commits' own `git show --stat`.
+
+- [x] 2 — Pilots stop short of an approved crosser's room — done 2026-12-18 — verified:
+  - Built: `crossing-room.ts` (new); `traffic.ts` (rooms as occupants); `tower.ts` (`roomBeyond` by see-and-avoid,
+    `overrunsRoom`, turn-taking by `onlyRunwayTraffic`); `waiting.ts` and `card.ts` ("holding for X's crossing"); the
+    bot's shared-lane check, (a) and (b) (Deviations); headers, PRD §4.5, the investigation, BACKLOG.
+  - Tests, each seen red first: 6 in `tower.test.ts`, 1 row in `card.test.ts`, 4 in `bot.test.ts`. typecheck exit 0;
+    `npm test` 1513 of 1513.
+  - The 4s-31L repro (the sweep, seeds 1 and 2): 55 and 55 takeoffs (task 1's runs strand at 108 and 44 min); the K4
+    line never zapped; seed 1's 2 zaps (JBU1116, DAL1278, 49–50 min) are a K queue behind arrivals.
+  - `npm run test:smoke` 8 of 9: the failure is the K/J/A collision, 4s-4L seed 2 at t58275, accepted as known (Q;
+    BACKLOG). Takeoffs (task 1's): 31s 69, 61, 57 (69, 60, 57); 4s 53, 53, 56 (51, 53, 58); 4s-4L 37, —, 39 (38, 34,
+    39). Each run first differs from HEAD 81172eb at a crossing decision (the turn-taking or a room).
+  - `npm run test:soak`: 10 seeds 180 min, no sim faults; 993 takeoffs, 12 zaps (HEAD 998, 9). By seed, tree/HEAD:
+    106/110, 103/96, 94/94, 99/95, 103/105, 92/92, 103/95, 87/91, 91/106, 115/114. 19 of 20: `ramp-safety`'s T4
+    alley test timed out at 121.5 s under the soak's load; alone, 3 of 3 in 65 s.
+  - Every new zap read (`investigations/crossing-room.md`, "The soak's new zaps"): none has a room or the turn-taking
+    in it; EIN3547 was the bot's (a) and is fixed; the rest are in BACKLOG. Seed 9's drop: Q accepted it, logged to
+    watch (BACKLOG, "Watch: soak seed 9's takeoffs").
+  - P.18's "a departure can wait out a crossing that's waiting on it" (BACKLOG) is cleared by the turn-taking change.
 
 ## In Progress
 
@@ -38,7 +58,15 @@ investigation found). Next is 2, pilots stop short of an approved crosser's room
 - **Two commits** (1): A holds only 3.6's files (the acceptance's "`git show --stat HEAD`"); B holds this plan.
 - **BACKLOG's new entry is uncommitted** (1): BACKLOG also holds another session's uncommitted edits (3C.4's card, the
   Zulu pad), which aren't this task's to commit or split.
+- **The bot's shared-lane check changed in task 2** (2; PLAN said "bot only if it now meets something new"). The smoke
+  found two bot gaps the change exposed, and Q chose to fix them in the task: (a) on a crossing's way an opposite use
+  counts farther than the meeting distance, (b) a re-route checks its first edge. (a) was first built unbounded and
+  then narrowed (Q, 2026-12-18) after it held EIN3547 for traffic 2.2 km off. CROSSING_HOLD_S = 110 s is mine (just
+  over the 4s' held-crossing p90): a hold longer than that can still bring a far user to the same crossing.
+- **A crossing held for room or crossing traffic doesn't take a turn from departures** (2; Q at plan approval). It's
+  where seed 9 first differs from HEAD (t21216). Q (2026-12-18): "seed 9 stands", logged to watch in later soaks.
 
 ## Next Up
 
-- 2 — Pilots stop short of an approved crosser's room (3 — unused runways — is independent and also eligible)
+- 3 — Unused runways are ground's to cross (4, requesting a crossing for several aircraft, is eligible too: it waited
+  on 2)

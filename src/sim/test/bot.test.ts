@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
+import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { edgeLength, indexAirport, withConfiguration, type AirportIndex } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
@@ -450,6 +451,66 @@ describe("the bot's opposing-use check (Q's decision 3)", () => {
     const e = edges[0];
     if (a === undefined || b === undefined || e === undefined) throw new Error('short track');
     expect(opposedBy(sim, 'ME', { nodes: [a, b], edges: [e] })).toBe(false);
+  });
+
+  it('re-routing, holds the edge the way starts on too: the aircraft is at its start, not yet on it (crossings 2: 4s-4L seed 3, WJA1662 at B/K)', () => {
+    const { sim, nodes, edges } = withTraffic();
+    const [a, b] = [nodes[1], nodes[0]];
+    const e = edges[0];
+    if (a === undefined || b === undefined || e === undefined) throw new Error('short track');
+    expect(opposedBy(sim, 'ME', { nodes: [a, b], edges: [e] }, null, { firstEdge: true })).toBe(true);
+  });
+
+  it('holds a way across a runway against a user crossing it the other way, beyond the meeting distance (crossings 2: 4s seed 3, ICE688 and JBU362 at F)', () => {
+    // TEST: OPP1 cleared south down D across 27 from aK, about 1,010 m from 27's hold: beyond the meeting distance for a
+    // way north up D across it. Both could be held at that crossing, and then they meet there.
+    const sim = createSim(indexAirport(loadAirport(testAirport)), { seed: 1 });
+    addAircraft(sim, { callsign: 'OPP1', type: 'A320', at: { kind: 'node', node: 'aK', arrivedVia: 'aW-aK' } });
+    const parsed = parseTerse('OPP1 taxi hardstand via A D B G');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    const opp = sim.world.aircraft.find((x) => x.callsign === 'OPP1');
+    if (!opp?.clearance) throw new Error('OPP1 has no clearance');
+    expect((opp.track.nodeAt[opp.track.nodes.indexOf('dHN')] ?? 0) - opp.s).toBeGreaterThan(1000);
+    expect(opposedBy(sim, 'ME', { nodes: ['dHS', 'r1D', 'dHN', 'dI'], edges: ['r1D-dHS', 'dHN-r1D', 'dI-dHN'] })).toBe(true);
+  });
+
+  it("counts a crossing's whole way, from its hold line, not only the runway's area (crossings 2: 4s seed 3, at F)", () => {
+    // KJFK 4s, as in the smoke: OPP1 where ICE688 was, cleared to 31L across 4L on F (its hold n45355718, 1.3 km on).
+    // ME's way is JBU362's, off 4R north across 4L on F: it meets OPP1's between that hold line and the area, which most
+    // of JFK's hold lines stand short of.
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s')), { seed: 1 });
+    addAircraft(sim, { callsign: 'OPP1', type: 'A320', at: { kind: 'node', node: 'n2994352435', arrivedVia: 'w1256904562-n9328549521-n2994352435' } });
+    const parsed = parseTerse('OPP1 taxi 31L via W R:A L:F R:Z');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    const opp = sim.world.aircraft.find((x) => x.callsign === 'OPP1');
+    if (!opp?.clearance) throw new Error('OPP1 has no clearance');
+    expect((opp.track.nodeAt[opp.track.nodes.indexOf('n45355718')] ?? 0) - opp.s).toBeGreaterThan(1000);
+    const way = {
+      nodes: ['n460010260', 'n460010256', 'n8025529395', 'n45357550', 'n5326590825', 'n45355718', 'n4058789617'],
+      edges: ['w5786512-n460010256-n460010260', 'w5786477-n8025529395-n460010256', 'w5786477-n45357550-n8025529395', 'w5786477-n5326590825-n45357550', 'w5786477-n45355718-n5326590825', 'w5786477-n4058789617-n45355718'],
+    };
+    expect(opposedBy(sim, 'ME', way)).toBe(true);
+  });
+
+  it("doesn't hold a way across a runway for a user farther off than a crossing hold could bring it (crossings 2: 4s seed 1, EIN3547 and CPA9068 at F)", () => {
+    // KJFK 4s, as in the smoke: OPP1 where CPA9068 was, on its way from T7 to 31L across 4L on F, about 2.2 km from the
+    // hold line (n45355718). ME's way is EIN3547's, off 4R north across 4L on F: ME is across long before OPP1 gets there,
+    // even if tower holds ME at the crossing for CROSSING_HOLD_S. Held for it, EIN3547 sat on F 10 min and was zapped.
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s')), { seed: 1 });
+    addAircraft(sim, { callsign: 'OPP1', type: 'A320', at: { kind: 'node', node: 'n45368021', arrivedVia: 'w5786797-n9332675149-n45368021' } });
+    const parsed = parseTerse('OPP1 taxi 31L via TA R:A L:F R:Z');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    const opp = sim.world.aircraft.find((x) => x.callsign === 'OPP1');
+    if (!opp?.clearance) throw new Error('OPP1 has no clearance');
+    expect((opp.track.nodeAt[opp.track.nodes.indexOf('n45355718')] ?? 0) - opp.s).toBeGreaterThan(2100);
+    const way = {
+      nodes: ['n460010260', 'n460010256', 'n8025529395', 'n45357550', 'n5326590825', 'n45355718', 'n4058789617'],
+      edges: ['w5786512-n460010256-n460010260', 'w5786477-n8025529395-n460010256', 'w5786477-n45357550-n8025529395', 'w5786477-n5326590825-n45357550', 'w5786477-n45355718-n5326590825', 'w5786477-n4058789617-n45355718'],
+    };
+    expect(opposedBy(sim, 'ME', way)).toBe(false);
   });
 
   it('holds a way through an aircraft standing with no clearance, either way', () => {

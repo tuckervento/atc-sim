@@ -11,6 +11,7 @@ import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getA
 import { parseTerse } from './terse.ts';
 import { nodeAt } from './stops.ts';
 import { placeOf } from './track.ts';
+import { waitingOf } from './waiting.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { FROM_K, FROM_Z, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
 import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
@@ -803,6 +804,155 @@ describe('crossing requests', () => {
     expect(events.at(-1)).toMatchObject(approved);
     const clear = events.find((e) => e.callsign === 'AAL100' && e.type === 'crossed-runway' && e.runway === '13R/31L');
     expect(clear && clear.tick <= (events.at(-1)?.tick ?? 0)).toBe(true);
+  });
+});
+
+describe("an approved crossing's room (crossings 2; Q, 2026-12-18: pilots stop short of it)", () => {
+  const tickOf = (events: SimEvent[], callsign: string, type: SimEvent['type']) => events.find((e) => e.callsign === callsign && e.type === type)?.tick ?? Infinity;
+
+  /** The aircraft itself (not the view getAircraft gives), which must be there. */
+  function aircraftOf(sim: Sim, callsign: string) {
+    const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
+    if (!ac) throw new Error(`no aircraft ${callsign}`);
+    return ac;
+  }
+
+  /** DAL4, a B77W, southbound on D to the hardstand, holding short of 27 at hDN. Its room runs down D to B/D, 110 m past the area. */
+  function atTheHold(): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B77W', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    runUntil(sim, (e) => e.type === 'holding-short', 600);
+    return sim;
+  }
+
+  it("is held when see-and-avoid would stop the crosser short of clear, for a body beside the room, not on it (4s-31L seeds 1 and 2: a K4 plane by K/K4)", () => {
+    const sim = atTheHold();
+    // On B east of B/D, nose 10 m short of it: off DAL4's route (it turns west), but within its own half-span of the
+    // junction, so DAL4 would stop a half-span and the spacing short of B/D, its tail still on 27.
+    addAircraft(sim, { callsign: 'GND1', type: 'A320', at: { kind: 'edge', edge: 'bE1-bD', from: 'bE1', distanceM: 790 } });
+    transmit(sim, 'DAL4 request-crossing');
+    drainEvents(sim);
+    const answer = runUntil(sim, (e) => e.type === 'crossing-held' || e.type === 'crossing-approved', 100);
+    expect(answer.filter((e) => e.type === 'crossing-approved')).toEqual([]);
+    expect(answer).toContainEqual(expect.objectContaining({ type: 'crossing-held', callsign: 'DAL4', reason: 'no room beyond the runway' }));
+    removeAircraft(sim, 'GND1');
+    expect(runUntil(sim, (e) => e.type === 'crossing-approved', 100).at(-1)).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4', holdShort: 'hDN' });
+  });
+
+  /** GND2, an A320, taxiing west along B through B/D to the hardstand: into DAL4's room, from the side DAL4 doesn't come from. */
+  function withGnd2Coming(sim: Sim): void {
+    addAircraft(sim, { callsign: 'GND2', type: 'A320', at: { kind: 'node', node: 'bE1', arrivedVia: 'bE1-eW' } });
+    transmit(sim, 'GND2 taxi hardstand via B G');
+    // B/D is about 1,020 m along its track (the arrival edge, E1, counts) at about 9.3 m/s: it comes up to the room a
+    // few seconds after the approval, well inside the approval's minute.
+    step(sim, 600);
+    transmit(sim, 'DAL4 request-crossing');
+    drainEvents(sim);
+    expect(runUntil(sim, (e) => e.type === 'crossing-approved' || e.type === 'crossing-held', 100).at(-1)).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4' });
+  }
+
+  /** Steps until GND2 has stopped for traffic, at most `maxTicks`; its aircraft then. */
+  function untilGnd2Stops(sim: Sim, maxTicks: number) {
+    for (let t = 0; t < maxTicks; t++) {
+      step(sim, 1);
+      const gnd2 = aircraftOf(sim, 'GND2');
+      if (gnd2.v === 0 && gnd2.status === 'stopped-for-traffic') return gnd2;
+    }
+    throw new Error(`GND2 never stopped in ${maxTicks} ticks`);
+  }
+
+  it('keeps a queue out: one taxiing into the room stops short of it, behind the crosser, until the crosser is clear', () => {
+    const sim = atTheHold();
+    withGnd2Coming(sim);
+    const gnd2 = untilGnd2Stops(sim, 500);
+    const bD = gnd2.track.nodes.indexOf('bD');
+    expect(gnd2.blockedBy).toBe('DAL4');
+    expect(gnd2.s).toBeLessThan(nodeAt(gnd2.track, bD));
+    expect(waitingOf(sim, 'GND2')).toMatchObject({ kind: 'traffic', behind: 'DAL4', crossing: true });
+    expect(sim.world.tower.approvals.map((a) => a.callsign)).toEqual(['DAL4']);
+    transmit(sim, 'DAL4 cross 27');
+    let strandedAt: number | null = null;
+    for (let t = 0; t < 1500 && sim.world.tower.approvals.length > 0; t++) {
+      step(sim, 1);
+      const dal4 = aircraftOf(sim, 'DAL4');
+      if (dal4.runways.length > 0 && dal4.v === 0 && strandedAt === null) strandedAt = sim.world.tick;
+    }
+    expect(strandedAt).toBeNull();
+    expect(sim.world.tower.approvals).toEqual([]);
+    const stoppedAt = aircraftOf(sim, 'GND2').s;
+    step(sim, 300);
+    expect(aircraftOf(sim, 'GND2').s).toBeGreaterThan(stoppedAt);
+  });
+
+  it('is released when the approval lapses unused: the one held short of it goes on', () => {
+    const sim = atTheHold();
+    withGnd2Coming(sim);
+    const stoppedAt = untilGnd2Stops(sim, 500).s;
+    const cancelled = runUntil(sim, (e) => e.type === 'crossing-cancelled', APPROVAL_TIMEOUT_S * TICK_HZ + 10);
+    expect(cancelled.at(-1)).toMatchObject({ type: 'crossing-cancelled', callsign: 'DAL4', reason: 'not used' });
+    // Stopped for traffic, it may creep a little (waiting.ts), not go on.
+    expect(aircraftOf(sim, 'GND2').s).toBeLessThan(stoppedAt + 1);
+    step(sim, 100);
+    expect(aircraftOf(sim, 'GND2').s).toBeGreaterThan(stoppedAt + 5);
+    expect(aircraftOf(sim, 'GND2').blockedBy).not.toBe('DAL4');
+  });
+
+  it("is held while a taxiing aircraft couldn't stop short of it, then approved once that one is past", () => {
+    const sim = atTheHold();
+    addAircraft(sim, { callsign: 'GND2', type: 'A320', at: { kind: 'node', node: 'bE1', arrivedVia: 'bE1-eW' } });
+    transmit(sim, 'GND2 taxi hardstand via B G');
+    const gnd2 = aircraftOf(sim, 'GND2');
+    const bD = nodeAt(gnd2.track, gnd2.track.nodes.indexOf('bD'));
+    // 140 m short of B/D at cruise: by the answer, a beat later, about 112 m. The room would stop it a half-span and the
+    // spacing (52 m) short of B/D, nearer than it can stop at DECEL_MPS2 (about 72 m at 9.3 m/s).
+    while (aircraftOf(sim, 'GND2').s < bD - 140) step(sim, 1);
+    transmit(sim, 'DAL4 request-crossing');
+    drainEvents(sim);
+    const first = runUntil(sim, (e) => e.type === 'crossing-held' || e.type === 'crossing-approved', 100).at(-1);
+    expect(first).toMatchObject({ type: 'crossing-held', callsign: 'DAL4', reason: 'no room beyond the runway' });
+    const approved = runUntil(sim, (e) => e.type === 'crossing-approved', 600).at(-1);
+    expect(approved).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4' });
+    expect(aircraftOf(sim, 'GND2').s).toBeGreaterThan(bD);
+  });
+
+  it('a stop for a room is in the gridlock graph: head-on beyond it, the pair is logged with the crosser off the runway', () => {
+    const sim = atTheHold();
+    // GND3 east along B from bC, then north up D: head-on into DAL4's way, held short of its room.
+    addAircraft(sim, { callsign: 'GND3', type: 'A320', at: { kind: 'node', node: 'bC', arrivedVia: 'bC-bE2' } });
+    transmit(sim, 'GND3 taxi via B D hs 27');
+    transmit(sim, 'DAL4 request-crossing');
+    drainEvents(sim);
+    expect(runUntil(sim, (e) => e.type === 'crossing-approved' || e.type === 'crossing-held', 100).at(-1)).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4' });
+    for (let t = 0; t < 500 && !(aircraftOf(sim, 'GND3').v === 0 && aircraftOf(sim, 'GND3').status === 'stopped-for-traffic'); t++) step(sim, 1);
+    expect(aircraftOf(sim, 'GND3').blockedBy).toBe('DAL4');
+    transmit(sim, 'DAL4 cross 27');
+    runUntil(sim, (e) => e.type === 'gridlock', 3000);
+    expect(sim.world.rules.gridlocks.map((g) => g.aircraft.map((a) => a.callsign).sort())).toEqual([['DAL4', 'GND3']]);
+    expect(aircraftOf(sim, 'DAL4').runways).toEqual([]);
+  });
+
+  it("doesn't take a turn from the departures while it's held for room, not runway traffic (Q, 2026-12-18; 1.14's turns otherwise)", () => {
+    // takingTurns (above), but DAL4's crossing is held for want of room (GND1 on D past 27, as in "are held while
+    // there's no room"), not for an arrival. DAL1 and DAL2 both go: DAL2 doesn't wait for a crossing that's waiting on room.
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    addAircraft(sim, { callsign: 'DAL1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'DAL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    transmit(sim, 'DAL1 taxi 27 via A');
+    transmit(sim, 'DAL2 taxi 27 via A');
+    const events = runUntil(sim, (e) => e.type === 'holding-short' && e.callsign === 'DAL4', 600);
+    addAircraft(sim, { callsign: 'GND1', type: 'A320', at: { kind: 'edge', edge: 'dHS-bD', from: 'dHS', distanceM: 45 } });
+    transmit(sim, 'DAL4 request-crossing');
+    events.push(...runUntil(sim, (e) => e.type === 'crossing-held', 100));
+    expect(events.find((e) => e.type === 'crossing-held')).toMatchObject({ callsign: 'DAL4', reason: 'no room beyond the runway' });
+    transmit(sim, 'DAL1 monitor tower');
+    transmit(sim, 'DAL2 monitor tower');
+    events.push(...runUntil(sim, (e) => e.type === 'takeoff-roll' && e.callsign === 'DAL2', 6000));
+    expect(tickOf(events, 'DAL1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'DAL2', 'takeoff-roll'));
+    expect(tickOf(events, 'DAL2', 'takeoff-roll')).toBeLessThan(Infinity);
+    expect(events.filter((e) => e.type === 'crossing-approved')).toEqual([]);
   });
 });
 

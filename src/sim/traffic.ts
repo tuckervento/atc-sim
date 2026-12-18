@@ -121,6 +121,17 @@
 //   - One already in that ground when the turn-in starts isn't stopped for it (already overlapping,
 //     above), and drives on out. So what ramp has granted counts by itself too: it keeps that one off
 //     the part the turning aircraft may enter.
+// - The crossing room (crossings 2; Q, 2026-12-18; crossing-room.ts): from tower's approval of a runway crossing until
+//   the crosser is clear, its room beyond the runway counts as an occupant with its callsign and wingspan, in line and at
+//   nodes (not a footprint). Others stop short of it, blocked by the crosser (so the gridlock graph and delay.ts follow
+//   it); the crosser doesn't stop for its own. Without it, a queue closing up into the room left the crosser stopped on
+//   the runway, holding its takeoffs (4s-31L at the peak). It's a rule for pilots about something only tower knows, the
+//   kind Q dropped for arrivals' ways out (exit-guards.ts, rule 7); Q chose it here knowing that.
+//   - Tower's own movements and the reservations' don't stop for a room: an arrival would sit on its runway, and the
+//     reservations promise see-and-avoid never stops one for what they don't know. Tower's approval check (tower.ts,
+//     `roomBeyond`) holds a crossing while one taxiing couldn't stop short of the room.
+//   - Not handled: a body beside the room that only the footprint rule sees, arriving after the approval (the check
+//     sees it before); a reroute that moves the room onto a body (that one stops where it is until the crosser is clear).
 // It plans to stop there at the planned braking rate. A body ahead never moves back (no
 // reversing), except a pushback or a tow, and a turn-in's tail, which the rules above cover, so
 // planning against where it is now is safe. (An aircraft turning elsewhere swings its tail too:
@@ -146,6 +157,7 @@ import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '
 import type { Edge, EdgeId, NodeId, Point } from '../airport/types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { footprintOf, polygonsOverlap, shapeOf, sweptStretches, type FootprintShape } from './footprint.ts';
+import { crossingRooms, type Room } from './crossing-room.ts';
 import { bodySpans } from './occupancy.ts';
 import { heldGround } from './reservations.ts';
 import { nextStop } from './stops.ts';
@@ -180,6 +192,8 @@ interface Occupant {
   u1: number;
   /** The edge's length, as the occupant's track measures it. */
   edgeLengthM: number;
+  /** An approved crosser's room (crossing-room.ts), not a body: `callsign` and `wingspanM` are the crosser's. */
+  room?: true;
 }
 
 /** A body's footprint (footprint.ts) and its bounding box: min x, min y, max x, max y. */
@@ -271,10 +285,29 @@ export function occupancyOf(sim: Sim): Occupancy {
       else approaches.set(node, [approach]);
     }
   }
+  // Approved crossers' rooms (the header's "The crossing room"): in line and at nodes, as if the crosser were there.
+  for (const room of crossingRooms(sim, SPACING_M)) addRoom(byEdge, room);
   const movements = sim.world.reservations.movements;
   const reserved = new Set(movements.map((m) => m.id));
   const reservedMoving = new Set(movements.filter((m) => !m.done).map((m) => m.id));
   return { byEdge, byNode, bodies, reserved, reservedMoving, approaches, goingOn };
+}
+
+/** `room`'s spans as occupants of `byEdge`, with the crosser's callsign and wingspan. */
+function addRoom(byEdge: Map<EdgeId, Occupant[]>, room: Room): void {
+  for (const sp of room.spans) {
+    const o: Occupant = { callsign: room.callsign, wingspanM: room.wingspanM, u0: sp.u0, u1: sp.u1, edgeLengthM: sp.edgeLengthM, room: true };
+    const list = byEdge.get(sp.edge);
+    if (list) list.push(o);
+    else byEdge.set(sp.edge, [o]);
+  }
+}
+
+/** `occupancy` with `room` added, as if tower had approved it (tower.ts asks what it would stop). */
+export function withRoom(occupancy: Occupancy, room: Room): Occupancy {
+  const byEdge = new Map([...occupancy.byEdge].map(([id, list]) => [id, [...list]]));
+  addRoom(byEdge, room);
+  return { ...occupancy, byEdge };
 }
 
 /**
@@ -393,6 +426,9 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
   const consider = (at: number, behind: string) => {
     if (best === null || at < best.at) best = { at, behind };
   };
+  // Tower's own movements and the reservations' don't stop for a crossing's room (the header).
+  const seesRooms = !(ac.controller === 'tower' && ac.motion === 'controller') && !occupancy.reserved.has(ac.callsign);
+  const counts = (o: Occupant) => o.callsign !== ac.callsign && (seesRooms || o.room !== true);
   const considerGraph = (at: number, behind: string) => {
     graphStops.set(behind, Math.min(at, graphStops.get(behind) ?? Infinity));
     consider(at, behind);
@@ -407,7 +443,7 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
     if (!edge) throw new Error(`${ac.callsign}: unknown edge "${id}"`);
     const len = end - start;
     for (const o of occupancy.byEdge.get(id) ?? []) {
-      if (o.callsign === ac.callsign) continue;
+      if (!counts(o)) continue;
       const [t0, t1] = edge.from === from ? [start + o.u0, start + o.u1] : [start + len - o.u1, start + len - o.u0];
       if (t1 <= ac.s) continue; // behind the nose
       considerGraph(Math.max(t0, ac.s) - SPACING_M, o.callsign);
@@ -430,7 +466,7 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
       }
     }
     for (const o of near) {
-      if (o.callsign === ac.callsign) continue;
+      if (!counts(o)) continue;
       considerGraph(clearOfGoingOn(index, occupancy, ac, at - (o.wingspanM / 2 + SPACING_M), node, o.callsign, edges[j - 1]), o.callsign);
     }
   }

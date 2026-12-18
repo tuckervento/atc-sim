@@ -29,6 +29,88 @@ releases 0.4, traffic manager peak, 36 arrivals (4R 24, 4L 12) and 30 departures
 - The bot's overflow (3.6, uncommitted: K4's line, then KD, then KE, by length) leaves seed 1 the same tick for tick.
   The K4 line wasn't over-full there.
 
+- **The cause, both seeds (crossings task 2, 2026-12-18; probe replaying the soak's run, the same zaps, to each
+  approval): theory 3, not theory 1.** At the approval the blocker was already there, beside the room, not on it:
+  - seed 1, t57679: EIN953 on K4, 8.3 m from K/K4 (n4057398142), inside its 30.1 m half-span. `roomBeyond` looked only
+    at bodies on the route's own edges (K south of 31L) and parked on its nodes, and approved. See-and-avoid from the
+    hold would stop AIC5335 at s 815.1, behind EIN953, against 938.6 to be clear of 13R/31L. Nobody entered the room
+    after the approval; AIC5335 stopped at exactly s 815.1.
+  - seed 2, t19332: AAL6621 on K4, 19.9 m from K/K4 (outside its 17.9 m half-span, so a footprint or junction-box stop,
+    not the occupied-node rule). See-and-avoid from the hold: s 3377.8 behind AAL6621, against 3466.6. ANA3862 stopped
+    there.
+  - Theory 2 holds no surprise: a stopped follower keeps SPACING_M (traffic.ts's in-line rule), the room's own figure.
+- **The fix (crossings task 2):** tower's room check is see-and-avoid itself, run for the crosser set at its hold line;
+  the room is kept until the crosser is clear (crossing-room.ts, traffic.ts); a crossing held for room doesn't take a
+  turn from departures. Rerun at the soak's settings (`soak-sweep --loads 1 --seeds 1-2 --config 4s-31L --minutes 120
+  --releases 0.4 --traffic-manager peak`): seed 1, 55 takeoffs (47 before), zaps only JBU1116 and DAL1278 at 49–50
+  min, the same ticks as before (a ground queue, not at K); seed 2, 55 takeoffs (53 before), no zaps (3 before).
+
+## The smoke after the fix (crossings task 2, 2026-12-18): 8 of 9, three new failures
+
+The smoke at the soak's settings, against task 1's run (9 of 9). Each probed by replaying the run (throwaway scripts,
+the same zaps).
+
+- **Where each run first differs from HEAD (81172eb), stepping both side by side and comparing `stateHash`:** a
+  crossing decision, about 12.5 min in. 4s-4L seed 2, t7559, and seed 3, t7568: a 4L departure lines up on the tree
+  where HEAD waited (the turn-taking change: a crossing held for room no longer takes a turn). 4s seed 3, t7474: an
+  aircraft stopped behind WJA6044's crossing. Everything below happens long after, in traffic that has moved.
+- **Stops behind a crosser are rare:** 32 and 36 aircraft-seconds in 4s-4L seeds 2 and 3 (97 and 120 min). The rooms
+  don't pile traffic up.
+1. **4s-4L seed 2, collision at t58275 (97 min), origin player.** ANA2888 (B77W) came down J from B/J and turned
+   south onto K at J/K (n1743802426), its body trailing back up J. WJA6295 (B738) on A at 10.6 m/s, by A/K
+   (n1743802427, 116.5 m up K), saw it only at t58250 and hit it braking from 9.1 m/s. No room or approval anywhere
+   in its last 5.5 s, so main's see-and-avoid. This is the K/J/A triangle: traffic.ts's unhandled "lanes within a
+   wingspan, no shared junction" (3A.20 notes K/B/J's tails swinging over the next taxiway).
+2. **4s seed 3, ICE688 zapped at 58 min.** A head-on at F across 4L. ICE688 was cleared to 31L via W A F Z at t26929;
+   JBU362, off 4R, was cleared to T5 via FA F B at t27337, crossing 4L on F the other way. The bot's shared-lane
+   check (bot.ts `opposed`) counts the other way only within `MEET_FACTOR × distance + MEET_MARGIN_M`. ICE688 was far
+   off then, and both were later held at the crossing, which the check's own note names as its limit. JBU362 crossed
+   first (t28887) and stopped nose to nose with ICE688 on F's south side. Tower then held ICE688 "no room", correctly:
+   see-and-avoid from its hold stops it 11 m on, behind JBU362. On HEAD the old check, looking only past the runway,
+   would have approved it into the same nose-to-nose stop.
+3. **4s-4L seed 3, JBU3285 and WJA1662 zapped as a gridlock at 23 min.** A head-on on K between J/K and B/K
+   (`w1355659410-n1743802426-n1743722042`, 51 m): JBU3285 from A south down K, WJA1662 from B north up K. The same
+   shared-lane check didn't hold either.
+
+## The soak's new zaps (crossings task 2, 2026-12-18)
+
+After the bot's two fixes (Q's (a), widened to `crossingEdges`, and (b), a re-route's first edge), the soak's 10 seeds
+ran clean with 12 zaps (HEAD 81172eb: 9) and 993 takeoffs (998), and the 4s smoke had two zaps HEAD didn't. Each was
+replayed tick for tick (run.ts's loop with zaps; the same zap ticks as the runs) and compared with HEAD's own replay.
+For each, whose, and whether a crossing room or the turn-taking was in it:
+
+1. **31s seed 2, SWR8403 (140.2 min, clear-of-runway to gate): T1 short of gates.** `gatesFor` empty for T1 at
+   t66000, t72000, t80000 and t84000, waiting at QUEBEC. It had a gate at t53745 and lost it while tower held it 4.7
+   min at 31L/K for landing and departing traffic (no room hold). Seed 2's THY7916 (142.9 min) isn't new: HEAD zaps it
+   at the same tick, also short of a T1 gate, at ZULU. No room or turn-taking. BACKLOG.
+2. **31s seed 5, JAL5514 (178.6 min, unmoved): at a closed ramp entrance.** Ramp closed T8's NB (`ramp-entrance-
+   closed`, others TA) 16 ticks before it arrived; T8 had 5 to 7 gates free, all by TA. The bot re-routes only while
+   REROUTE_MIN_M is left, and from the entrance `findRoute` finds no way to any T8 entrance. The bot's. BACKLOG.
+3. **31s seed 9, ANA5762 (145.9 min, clear-of-runway to gate): the ZULU pad's trap.** Sent to ZULU for want of a T7
+   gate. When gates freed (t62000, t80000, t87000) every way out went back along Z against departures standing there
+   (distance 0: the old meeting distance holds them too, not only (a)). HEAD's THY7916 is the same. BACKLOG.
+4. **4s seed 1, EIN3547 (94.2 min, unmoved): caused by (a).** Off 4R onto F with T7 gates free, it was held by (a)
+   for CPA9068, a T7 departure 2,086 m off on its way to cross 4L south on F (the old distance: 958 m). A replay with
+   only EIN3547 exempt from (a) is the same until t50520, then clears it at once (T7 via F B); it crosses 4L at t51360,
+   before CPA9068 reaches the hold line (t52815). That run: no zaps, 53 takeoffs (51). CPA9068 was held only for
+   departing traffic, never for room: no deadlock with tower. After CPA9068 passed (t54476) EIN3547 still waited
+   3.4 min, likely A1 'busy' (not checked). Fixed: (a) now adds CROSSING_HOLD_S (110 s, the 4s' held-crossing p90)
+   at TAXI_MPS to the meeting distance instead of counting any distance (Q, 2026-12-18: "narrow rule (a)").
+5. **4s seed 2, JBU2888 (73.4 min, same blocker): the 4L line crawling.** In line on K behind EIN5647, behind
+   ETD129, which stood 6 min behind ICE8893 at the line's front. HEAD's BAW5322 in the same run is the same kind.
+   No room: aircraft stopped for a crosser or its room 80 s in the whole run (HEAD 174). The turn-taking helped 4L:
+   `runway-occupied` holds 847 s fewer, `crossing-waiting` 268 s fewer than HEAD. BACKLOG.
+6. **31s seed 9's 91 takeoffs (HEAD 106): not explained.** Level to 40 min (23 each), then about 1.3 fewer per 10 min
+   from 50 to 150. The loss is at the gates: 101 pushbacks (116), metering gate holds 1,518 min (556), 18 missed
+   release windows (10). Not crossings: crossing holds 716 s (HEAD 1,153), stops for a room or crosser 69 s (75),
+   `crossing-waiting` 133 s (214). Not (a): with it off for everyone the run is identical to the number. Not tested:
+   (b), and tower's changes. The change goes both ways across seeds (seed 2: 103 against 96).
+
+How the probes worked: as "The smoke after the fix" says, plus a tally each second of every tower departure's
+`hold` and every crossing request's reason, and event counts; a check at chosen ticks of `gatesFor` and of each
+entrance's route against a copy of the bot's `usesBy`/`opposed` (which edge, whose use, its distance, and whether the
+old distance alone would count it); and experiments in a copy of the tree with (a) exempt for one callsign or all.
+
 ## THEORIES (unverified)
 
 1. Room is checked at approval and nobody keeps it: traffic already cleared into that space fills it while the crosser

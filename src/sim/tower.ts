@@ -6,9 +6,12 @@
 // - Departures: taken at the departure line's front hold once handed off ("monitor tower"),
 //   lined up, launched with spacing, and removed once past the runway's far end.
 // - Crossing requests: answered after a beat, approved if the crossing is clear, else held,
-//   with a callback when it clears. Current approvals are kept for 1.12's checks. A held crossing
-//   and the runway's departures take turns (1.14): one departure may still line up after the
-//   crossing is held; once one has rolled, the next waits until the crossing is done.
+//   with a callback when it clears. Current approvals are kept for 1.12's checks, and each keeps
+//   its crosser's room beyond the runway until the crosser is clear (crossing-room.ts; crossings 2,
+//   Q 2026-12-18). A crossing held only for runway traffic and the runway's departures take turns
+//   (1.14): one departure may still line up after the crossing is held; once one has rolled, the
+//   next waits until the crossing is done. One held for room or crossing traffic doesn't (it may be
+//   waiting on those departures).
 // It decides at the start of each tick and moves its own aircraft after movement.ts has moved
 // the taxiing ones (sim.ts, `advance`; world.ts, "Controllers").
 //
@@ -135,10 +138,11 @@ import { missIsPlayers } from './delay.ts';
 import { RELEASE_LATE_GRACE_S, releaseWindow, retimeRelease } from './release.ts';
 import { groundStopOf } from './traffic-manager.ts';
 import { bodySpans } from './occupancy.ts';
+import { roomOf, type Room } from './crossing-room.ts';
 import { nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
-import { occupancyOf, SPACING_M, trafficStop, type Occupancy } from './traffic.ts';
+import { occupancyOf, SPACING_M, trafficStop, withRoom, type Occupancy } from './traffic.ts';
 import { wakeMinimumM } from './wake.ts';
 import {
   emit,
@@ -788,9 +792,21 @@ function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, path: Run
   // departure that hasn't started to line up once one has rolled on this runway since it was held,
   // and not before. Otherwise each could wait out the other: at JFK's peak, 31R's gaps are too few
   // for crossings that always come first or always come last. One already on the runway goes first.
+  // Only a crossing that runway traffic alone holds takes a turn (crossings 2; Q, 2026-12-18): one with no room beyond,
+  // or crossing traffic, can be waiting on these very departures (4s-31L's K4 line, moving up only as 31L's go).
   const lastRoll = sim.world.tower.rolls.find((r) => r.runway === end.runway)?.tick ?? -1;
-  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick)) return { kind: 'crossing-waiting' };
+  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick && onlyRunwayTraffic(sim, r.target, r.callsign))) return { kind: 'crossing-waiting' };
   return null;
+}
+
+/** Whether only runway traffic holds the crossing of `target` (crossingBlocked's later checks pass): room beyond, no crossing traffic. */
+function onlyRunwayTraffic(sim: Sim, target: CrossingTarget, callsign: string): boolean {
+  return !crossingTraffic(sim, target, callsign) && roomBeyond(sim, target, callsign);
+}
+
+/** Another aircraft approved to cross at the same runway node from another hold line: head-on there. */
+function crossingTraffic(sim: Sim, target: CrossingTarget, callsign: string): boolean {
+  return sim.world.tower.approvals.some((a) => a.callsign !== callsign && a.runwayNode === target.runwayNode && a.holdShort !== target.holdShort);
 }
 
 function startRoll(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
@@ -1002,17 +1018,21 @@ function crossingBlocked(sim: Sim, target: CrossingTarget, callsign: string): st
     if (a.committed) continue;
     if (target.areas.includes(setupOf(sim, a.runwayEnd).runway) && toThreshold(sim, a) / APPROACH_MPS <= CROSSING_WINDOW_S) return 'traffic on final';
   }
-  if (sim.world.tower.approvals.some((a) => a.callsign !== callsign && a.runwayNode === target.runwayNode && a.holdShort !== target.holdShort)) return 'crossing traffic';
+  if (crossingTraffic(sim, target, callsign)) return 'crossing traffic';
   if (!roomBeyond(sim, target, callsign)) return 'no room beyond the runway';
   return null;
 }
 
 /**
- * Whether the crossing aircraft has somewhere to stop once across (1.10's question 5): on its
- * route past the runways' protected areas, for its length plus SPACING_M, no other aircraft's
- * body, and no committed arrival's way out it would meet with its body still on the runway
- * (exit-guards.ts, 1.14a). Otherwise it could cross and stop on the runway, which jams it (safe,
- * but stuck). With no route there's nothing to look along, so it's true.
+ * Whether the crossing aircraft has somewhere to stop once across (1.10's question 5), and tower can
+ * keep it (crossings 2): see-and-avoid (traffic.ts), with it set at its hold line, wouldn't stop it
+ * before its tail is clear of the runways' protected areas, against every body and the other approved
+ * crossings' rooms; no committed arrival's way out it would meet with its body still on the runway
+ * (exit-guards.ts, 1.14a); and no one taxiing couldn't stop short of its room (`overrunsRoom`).
+ * Otherwise it could cross and stop on the runway, which jams it (safe, but stuck). Until 2026-12-18
+ * it looked only at bodies on the route's own edges and nodes, and missed ones beside them that
+ * see-and-avoid stops for (4s-31L seeds 1 and 2: a K4-line plane by K/K4; investigations/crossing-room.md).
+ * With no route there's nothing to look along, so it's true.
  */
 function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean {
   const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
@@ -1030,20 +1050,51 @@ function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean
   if (!inside) return true;
   // Nor meet a committed arrival's way out so soon that it would stop on the runway (exit-guards.ts).
   if (!roomBeforeGuards(sim, ac, path, hold.index, j)) return false;
+  const room = roomOf(sim.index, sim.runwayAreas, ac, target.holdShort, SPACING_M);
+  if (!room) return true;
+  // What see-and-avoid would stop it for, set at its hold line: every rule it would cross under (crossings 2; the
+  // 4s-31L strands were bodies beside the room, by K/K4, that a look along the route's own edges missed).
+  if (!ac.clearance) throw new Error(`${callsign}: a route with no clearance`);
+  const holdS = nodeAt(ac.track, hold.index + ac.clearance.pathOffset);
+  const placed = { ...ac, s: Math.max(ac.s, holdS), v: 0 };
   const occupancy = occupancyOf(sim);
-  let need = ac.lengthM + SPACING_M;
-  for (; j < path.edges.length && need > 0; j++) {
-    const [id, from] = [path.edges[j], path.nodes[j]];
-    const edge = id === undefined ? undefined : sim.index.edges.get(id);
-    if (!edge || from === undefined) throw new Error(`${callsign}: route edge ${j} is missing`);
-    const len = edgeLength(sim.index, edge);
-    const take = Math.min(len, need);
-    const [lo, hi] = edge.from === from ? [0, take] : [len - take, len];
-    if ((occupancy.byEdge.get(edge.id) ?? []).some((o) => o.callsign !== callsign && o.u0 < hi && lo < o.u1)) return false;
-    if ((occupancy.byNode.get(from) ?? []).some((o) => o.callsign !== callsign)) return false;
-    need -= take;
+  const stop = trafficStop(sim.index, occupancy, placed, room.endS + SPACING_M - placed.s);
+  if (stop !== null && stop.at < room.clearAtS) return false;
+  return !overrunsRoom(sim, occupancy, room);
+}
+
+/**
+ * Whether an aircraft taxiing now couldn't stop for `room` if tower approved it (crossings 2): see-and-avoid, with the
+ * room added, would stop it nearer than it can stop braking at DECEL_MPS2. It would run on into the room. Only those
+ * whose track ahead (within LOOKAHEAD_M) touches the room are asked; tower's own movements and the reservations'
+ * don't stop for rooms (traffic.ts).
+ */
+function overrunsRoom(sim: Sim, occupancy: Occupancy, room: Room): boolean {
+  const edges = new Set(room.spans.map((sp) => sp.edge));
+  const nodes = new Set(room.spans.flatMap((sp) => {
+    const edge = sim.index.edges.get(sp.edge);
+    if (!edge) throw new Error(`room of ${room.callsign}: unknown edge "${sp.edge}"`);
+    return [edge.from, edge.to];
+  }));
+  let added: Occupancy | null = null;
+  for (const ac of sim.world.aircraft) {
+    if (ac.callsign === room.callsign || ac.airborne || ac.v === 0 || ac.motion !== 'taxi' || occupancy.reserved.has(ac.callsign)) continue;
+    const { edges: trackEdges, nodes: trackNodes, nodeAt: trackAt } = ac.track;
+    let touches = false;
+    for (let i = placeOf(ac.track, ac.s).i; i < trackEdges.length; i++) {
+      const start = trackAt[i];
+      if (start === undefined || start > ac.s + LOOKAHEAD_M) break;
+      if (edges.has(trackEdges[i] ?? '') || nodes.has(trackNodes[i + 1] ?? '')) {
+        touches = true;
+        break;
+      }
+    }
+    if (!touches) continue;
+    added ??= withRoom(occupancy, room);
+    const stop = trafficStop(sim.index, added, ac, LOOKAHEAD_M);
+    if (stop !== null && stop.behind === room.callsign && stop.at - ac.s < ac.v ** 2 / (2 * DECEL_MPS2)) return true;
   }
-  return true;
+  return false;
 }
 
 /** Where the request is for: the next runway hold line on the route, or straight ahead. */

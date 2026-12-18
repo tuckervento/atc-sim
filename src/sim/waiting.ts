@@ -27,7 +27,8 @@ export type WaitReason =
   /** Told to hold position. */
   | { kind: 'hold-position' }
   /** Stopped for the aircraft ahead or at a junction (traffic.ts). */
-  | { kind: 'traffic'; behind: string }
+  /** `crossing`: `behind` has tower's approval to cross, so this is a wait for its crossing (its room or its body; crossing-room.ts). */
+  | { kind: 'traffic'; behind: string; crossing?: true }
   /** At a runway hold line it has no crossing clearance for: no request, asked, or held by tower (with tower's reason). */
   | { kind: 'crossing'; runways: string[]; state: 'not-requested' | 'requested' | 'held'; reason: string | null }
   /** At one of its clearance's hold-shorts, until "continue". */
@@ -69,7 +70,8 @@ function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
   if (ac.holdPosition) return { kind: 'hold-position' };
   if (ac.status === 'stopped-for-traffic') {
     if (ac.blockedBy === null) throw new Error(`${ac.callsign}: stopped for traffic, but blocked by no one`);
-    return { kind: 'traffic', behind: ac.blockedBy };
+    const behind = ac.blockedBy;
+    return sim.world.tower.approvals.some((a) => a.callsign === behind) ? { kind: 'traffic', behind, crossing: true } : { kind: 'traffic', behind };
   }
   if (ac.status === 'holding-short') {
     const stop = nextStop(sim.index, ac);

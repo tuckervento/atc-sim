@@ -6,7 +6,9 @@
 // It's tower's record, not a rule for pilots. From 1.14a to 2026-11-21, traffic held short of a
 // recorded way out on its own; Q dropped that (investigations/1.14-rules-and-load.md, rule 7): a
 // pilot can't know tower's exit before the arrival is even down, so keeping the way out clear is
-// the player's job, with the exit shown on the map. Who reads the record:
+// the player's job, with the exit shown on the map. (An approved crossing's room is the other way round: pilots stop
+// short of it, though it's tower's too. Q chose that for crossings on 2026-12-18, knowing this; crossing-room.ts.)
+// Who reads the record:
 // - tower, approving a crossing only where the crosser's body is off the runway's area before a
 //   recorded way out beyond it (`roomBeforeGuards`; sweep seed 9: a crosser stopped on 31R). Past
 //   that it's the player's. Tower also checks the whole way out is clear when it commits

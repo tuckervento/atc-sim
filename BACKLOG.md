@@ -190,7 +190,8 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
   south-side default exits should send fewer arrivals there. If Q thinks the data is wrong around
   W/C/C6, check it against the source chart and make it a task.
 
-- **Tower: a departure can wait out a crossing that's waiting on it** (found in playtest P.18's
+- **Done in crossings task 2 (2026-12-18; Q: a crossing held for room or crossing traffic doesn't take a turn).**
+  **Tower: a departure can wait out a crossing that's waiting on it** (found in playtest P.18's
   sweep, seed 3, 2026-11-23; Q: "commit and log it").
   - THY2797 was held at the 31L hold on Z for 10 minutes, behind JAL1822's crossing at Z, under
     1.14's turn-taking.
@@ -200,6 +201,43 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
     crossing's turn while that crossing is held for room or crossing traffic, not runway traffic.
   - The replay script is in `investigations/rollout-model.md`, "Open: seed 3's THY2797".
 
+- **A tail over A at KJFK's K/J/A triangle: a known smoke collision** (crossings task 2, 2026-12-18; Q: accept it as
+  known and log it, as 3A.23's in the 22s). 4s-4L smoke seed 2 ends at t58275 (97 min): ANA2888 (B77W) comes down J
+  from B/J and turns south onto K at J/K (n1743802426), its body trailing back up J; WJA6295 (B738) on A at 10.6 m/s,
+  by A/K (n1743802427, 116.5 m up K), sees it only at t58250 and hits it braking from 9.1 m/s. Origin player, but a
+  pilot drove into a plane it could see. It's traffic.ts's unhandled "lanes within a wingspan, no shared junction";
+  no crossing room was in play (the run first differs from HEAD at a crossing decision, 12.5 min in). Evidence and the
+  probes' method: `investigations/crossing-room.md`, "The smoke after the fix". A fix is a see-and-avoid rule (or a bot
+  flow keeping A traffic clear of a turn off J), planned on its own.
+
+- **Soak zaps that aren't the crossing rules: the bot's and capacity** (read in crossings task 2, 2026-12-18; Q: "log
+  the rest"). Each was replayed and checked for a crossing room or the turn-taking in it: none had either. Evidence:
+  `investigations/crossing-room.md`, "The soak's new zaps".
+  - **T1 short of gates** (31s soak seed 2, SWR8403 at 140.2 min, and THY7916 at 142.9 min, the same tick on HEAD
+    81172eb): `gatesFor` empty for T1 at every check from t66000 to t84000; each waits out the 60 min clear-to-gate
+    bound at a pad. SWR8403 had a T1 gate at t53745, then lost it while tower held it 4.7 min at 31L/K for runway
+    traffic. Capacity, or the bot's choice to send it on before it has a gate.
+  - **No way back from a closed ramp entrance** (31s seed 5, JAL5514 at 178.6 min): ramp closed T8's NB 16 ticks
+    before it got there; T8's free gates (5–7) were all by TA. The bot re-routes only while REROUTE_MIN_M is left
+    (`rerouteArrivals`), and at the entrance it has no route out. The bot's. The same in the 4s smoke seed 2: ASA2399
+    (80.9 min, T8's NB closed 24 s before it got there) and ANA1427 (40 min, T7's VA, 5 s; on HEAD too).
+  - **The Zulu pad traps a waiting arrival in the 31s** (31s seed 9, ANA5762 at 145.9 min; HEAD's THY7916 in seed 2):
+    sent to ZULU for want of a gate, it can't leave once one frees, because every way out goes back along Z against
+    the 31L departures standing there (opposed by the old meeting distance too, not only crossings 2's rule). The
+    bot's choice of pad.
+  - **The 4L line crawls in the 4s** (4s smoke seed 2, JBU2888 at 73.4 min, "same blocker"; HEAD's BAW5322 in the
+    same run is the same kind): in line on K behind EIN5647, behind ETD129, which stood 6 min behind the line's front.
+    Queue capacity at the peak.
+  - Also seen: an arrival with a gate but every route to it opposed waits where it is; the bot doesn't try a holding
+    area, even when those routes are free (4s seed 1, EIN3547 off 4R on F, 2026-12-18).
+
+- **Watch: soak seed 9's takeoffs** (Q, 2026-12-18: "seed 9 stands, log … because i'm curious how it changes in the
+  future"). Crossings task 2 took seed 9 from 106 takeoffs to 91 (the soak's other seeds: −4 to +8; 993 in all
+  against 998). It first differs from HEAD 81172eb at t21216 (35.4 min): ANA2195, held at 31L/K for departing
+  traffic with no room beyond, no longer takes a turn from 31L's departures (PRD §4.5, Q). The loss after is at the
+  gates: 101 pushbacks (116), metering gate holds 1,518 min (556), 18 missed release windows (10). Crossing holds
+  were fewer than HEAD's. Not explained past the first difference: `investigations/crossing-room.md`, "The soak's new
+  zaps", item 6. Each soak from here: note seed 9's count against 91 and 106.
 
 - **Who goes first at a merge: ground's give-way, not the pilots' courtesy** (Q, 2026-12-07,
   during 3A.10's merge fix: "in real life … ground control telling one of those two aircraft to

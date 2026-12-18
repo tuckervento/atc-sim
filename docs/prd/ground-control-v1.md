@@ -152,6 +152,8 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
   - The player then passes the crossing clearance to the pilot by voice. **[Q]**
 - Tower's answers are text in the event log, not voice: tower isn't on the player's frequency. **[Q]** (revised 2026-11-23 from tower speaking in its own voice)
 - An approval lapses if it isn't used within 60 s, or when an arrival commits to landing over it. A crossing on a lapsed approval is unauthorized. **[Q]** (2026-12-05)
+- **Tower keeps an approved crossing's room.** It approves a crossing only where the crosser can stop once across with its tail clear of the runway, and from the approval until the crosser is clear, other taxiing aircraft stop short of that room. Without it, traffic closing up beyond the runway left a crosser stopped on it, holding that runway's takeoffs. **[Q]** (2026-12-18)
+  - A crossing held only for want of room, or for crossing traffic, doesn't take a turn from the runway's departures: it may be waiting on them. One held for runway traffic still does. **[Q]** (2026-12-18)
 - **Unauthorized crossing:** the player tells an aircraft to cross a runway without a current tower approval. It's counted in the stats whether or not anything happens. **[Q]**
 - Pilots obey crossing clearances without second-guessing. That's what lets a collision happen, so the stakes are real. **[Q]** (confirmed 2026-12-05)
   - **Not built this way yet.** Today a crosser stops short for tower's traffic, under the junction rule (§4.8). Phase 3 makes crossers obey, behind a dev switch so Q can play both before the default changes. **[Q]** (2026-12-05)

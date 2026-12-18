@@ -38,12 +38,18 @@
 // - Shared lanes (Q's decision 3): a clearance waits while another aircraft still has to use one
 //   of its edges the other way (its remaining track), a guarded exit way out (outward), or an
 //   aircraft standing with no clearance (either way). Waiting ones are retried every tick, oldest
-//   first. An aircraft already at the start of the contested edge isn't held: it's there.
+//   first. An aircraft already at the start of the contested edge isn't held: it's there. Except
+//   re-routing an arrival: its new way's first edge counts too, since its route so far didn't use
+//   it, and with none free it keeps its route (crossings 2, Q 2026-12-18). A use the other way
+//   counts only if the two could meet (`opposed`). On a crossing's way, from a runway hold line
+//   through the protected area (`crossingEdges`), the meeting distance adds what the other covers
+//   while this one is held at the crossing (CROSSING_HOLD_S): both may be held there (crossings 2,
+//   Q 2026-12-18; at first it counted however far off, which held arrivals for traffic kilometers away).
 //
 // No randomness, and everything in insertion order: the same sim gives the same commands. Any
 // command the sim answers with unable, ambiguous or crossing-unable is a bot bug, and throws.
 
-import { edgeLength, type AirportIndex } from '../../airport/graph.ts';
+import { edgeLength, edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
 import type { DepartureLineId, EdgeId, HoldingArea, HoldingAreaId, NodeId, RampHandoff, RunwayEndDesignator } from '../../airport/types.ts';
 import { applyCommand } from '../apply.ts';
 import { bodySpans } from '../occupancy.ts';
@@ -385,7 +391,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     }
     const nearest = choices[0];
     if (nearest && !parkedAt.has(ac.callsign) && park(ac, sim.world.tick + taxiTicks(nearest.route.lengthM), uses)) return true;
-    const pick = choices.find((c) => !opposed(index, c.route.path, uses));
+    const pick = choices.find((c) => !opposed(sim, c.route.path, uses));
     if (!pick) return false;
     // A release window that opens after it would reach the runway: no handoff yet (3B.2).
     const reachTick = sim.world.tick + taxiTicks(pick.route.lengthM);
@@ -442,7 +448,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       const nearest = Math.min(...back.map((r) => r?.lengthM ?? Infinity));
       if (sim.world.tick + taxiTicks(route.lengthM + nearest) + HANDOFF_LEAD_S * 10 <= go) choices.push({ route, goal, area });
     }
-    const pick = choices.sort((a, b) => a.route.lengthM - b.route.lengthM).find((c) => !opposed(index, c.route.path, uses));
+    const pick = choices.sort((a, b) => a.route.lengthM - b.route.lengthM).find((c) => !opposed(sim, c.route.path, uses));
     if (!pick) return false;
     say(`${ac.callsign} taxi ${goalText(index, pick.goal)} via ${pick.route.via}`);
     parkedAt.set(ac.callsign, pick.area.id);
@@ -489,10 +495,15 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     }
   }
 
-  /** `current`: the entrance it's already heading for, re-routing: no new taxi if that's still the pick. */
+  /**
+   * `current`: the entrance it's already heading for, re-routing: no new taxi if that's still the pick. Re-routing, a
+   * way's first edge counts too (`opposedBy`'s `firstEdge`): it's at that edge's start, its route so far didn't use it
+   * (crossings 2, 4s-4L seed 3: WJA1662 turned at B/K up K into JBU3285 coming down). None free: it keeps its route.
+   */
   function clearArrival(ac: Aircraft, uses: Uses, current: string | null = null): boolean {
-    if (gatesFor(sim, ac.callsign).length === 0) return sendToHolding(ac, uses);
-    const pick = arrivalChoices(ac).find((c) => !opposed(index, c.route.path, uses));
+    const firstEdge = current !== null;
+    if (gatesFor(sim, ac.callsign).length === 0) return sendToHolding(ac, uses, firstEdge);
+    const pick = arrivalChoices(ac).find((c) => !opposed(sim, c.route.path, uses, firstEdge));
     if (!pick || pick.handoff.id === current) return false;
     say(`${ac.callsign} taxi ramp ${ac.terminal} via ${pick.route.via}, contact ramp`);
     arrivalsTo.set(ac.callsign, pick.handoff.id);
@@ -501,7 +512,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
   }
 
   /** No gate yet: to the free holding area with the shortest route (false: it waits where it is). */
-  function sendToHolding(ac: Aircraft, uses: Uses): boolean {
+  function sendToHolding(ac: Aircraft, uses: Uses, firstEdge = false): boolean {
     if (holdingTo.has(ac.callsign)) return false;
     const start = routeStart(ac);
     const choices: { route: FoundRoute; goal: RouteGoal; area: HoldingArea }[] = [];
@@ -511,7 +522,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
       const route = findRoute(index, start, goal, options.flows);
       if (route) choices.push({ route, goal, area });
     }
-    const pick = choices.sort((a, b) => a.route.lengthM - b.route.lengthM).find((c) => !opposed(index, c.route.path, uses));
+    const pick = choices.sort((a, b) => a.route.lengthM - b.route.lengthM).find((c) => !opposed(sim, c.route.path, uses, firstEdge));
     if (pick) {
       say(`${ac.callsign} taxi ${goalText(index, pick.goal)} via ${pick.route.via}`);
       holdingTo.set(ac.callsign, pick.area.id);
@@ -592,10 +603,21 @@ type Uses = Map<string, number>;
  */
 const MEET_FACTOR = 2;
 const MEET_MARGIN_M = 300;
+/**
+ * On a crossing's way (`crossingEdges`) the meeting distance grows by how far the other goes while this one is held at
+ * the crossing for this long: both may be held there, and then they meet there (crossings 2, 4s seed 3: ICE688 and
+ * JBU362 at F). Just over the p90 of held crossings at the peak (4s seed 1: 107 s at 4L, 105 s at 31L; max 179 s).
+ * Unbounded, as first built, it held EIN3547 on F off 4R for CPA9068 2.2 km off, which it would have been long across
+ * before (4s seed 1, zapped). Mine.
+ */
+const CROSSING_HOLD_S = 110;
 
-/** Whether `way`, for `self`, meets traffic using it the other way (`usesBy`), ignoring the edge it starts on: it's already there. */
-export function opposedBy(sim: Sim, self: string, way: Way, flows: FlowRules | null = null): boolean {
-  return opposed(sim.index, way, usesBy(sim, self, flows));
+/**
+ * Whether `way`, for `self`, meets traffic using it the other way (`usesBy`), ignoring the edge it starts on (it's
+ * already there) unless `firstEdge` (a re-route: it's at that edge's start, and its route so far didn't use it).
+ */
+export function opposedBy(sim: Sim, self: string, way: Way, flows: FlowRules | null = null, { firstEdge = false }: { firstEdge?: boolean } = {}): boolean {
+  return opposed(sim, way, usesBy(sim, self, flows), firstEdge);
 }
 
 /**
@@ -634,7 +656,12 @@ function usesBy(sim: Sim, self: string, flows: FlowRules | null): Uses {
   return uses;
 }
 
-function opposed(index: AirportIndex, way: Way, uses: Uses): boolean {
+/**
+ * The test behind `opposedBy`. On a crossing's way (`crossingEdges`) a use the other way counts farther off, by what it
+ * covers in CROSSING_HOLD_S (crossings 2, 4s seed 3 at F): both may be held at the crossing, and then they meet there.
+ */
+function opposed(sim: Sim, way: Way, uses: Uses, firstEdge = false): boolean {
+  const index = sim.index;
   // This one's distance to each edge's far end, from the start of the way.
   let through = 0;
   for (let i = 0; i < way.edges.length; i++) {
@@ -642,11 +669,45 @@ function opposed(index: AirportIndex, way: Way, uses: Uses): boolean {
     const edge = id === undefined ? undefined : index.edges.get(id);
     if (!edge || to === undefined) throw new Error(`bot: way edge ${i} is missing`);
     through += edgeLength(index, edge);
-    if (i === 0) continue;
+    if (i === 0 && !firstEdge) continue;
     const other = uses.get(`${to}>${edge.id}`);
-    if (other !== undefined && other < MEET_FACTOR * through + MEET_MARGIN_M) return true;
+    const reach = MEET_FACTOR * through + MEET_MARGIN_M + (crossingEdges(sim).has(edge.id) ? CROSSING_HOLD_S * TAXI_MPS : 0);
+    if (other !== undefined && other < reach) return true;
   }
   return false;
+}
+
+/** Built once per sim's runway areas: `crossingEdges`. */
+const crossingCache = new WeakMap<ReadonlyMap<EdgeId, unknown>, ReadonlySet<EdgeId>>();
+
+/**
+ * Every edge of a runway crossing's way (crossings 2): inside a runway's protected area, and from each runway hold
+ * line on toward it (its `towardEdge`), up to the area, which most of JFK's hold lines stand a few edges short of (4s
+ * seed 3: ICE688 and JBU362 met on F between ICE688's hold line and 4L's area). The walk goes on through a node with
+ * one way on, and stops at the area or at a junction.
+ */
+function crossingEdges(sim: Sim): ReadonlySet<EdgeId> {
+  const cached = crossingCache.get(sim.runwayAreas);
+  if (cached) return cached;
+  const index = sim.index;
+  const edges = new Set<EdgeId>(sim.runwayAreas.keys());
+  for (const hold of index.airport.holdShorts) {
+    if (hold.kind !== 'runway') continue;
+    let node: NodeId = hold.node;
+    let edge = index.edges.get(hold.towardEdge);
+    if (!edge) throw new Error(`bot: hold ${hold.id} has no edge ${hold.towardEdge}`);
+    while (!sim.runwayAreas.has(edge.id)) {
+      edges.add(edge.id);
+      node = otherEnd(edge, node);
+      const via: string = edge.id;
+      const on = edgesAt(index, node).filter((e) => e.id !== via);
+      const next = on[0];
+      if (on.length !== 1 || next === undefined) break;
+      edge = next;
+    }
+  }
+  crossingCache.set(sim.runwayAreas, edges);
+  return edges;
 }
 
 /** A ramp departure still on its way out of the ramp, whose exit is set. */

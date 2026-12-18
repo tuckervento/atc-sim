@@ -132,7 +132,7 @@ function waitText(w: Waiting, tick: number): string {
   switch (w.kind) {
     case 'tug': return w.phase === 'coming' ? `waiting for its tug, here in ${clock(w.dueTick - tick)}` : 'under tow, waiting for the way behind it to clear';
     case 'hold-position': return 'holding position: say "continue" to move';
-    case 'traffic': return `stopped behind ${w.behind}`;
+    case 'traffic': return w.crossing ? `holding for ${w.behind}'s crossing` : `stopped behind ${w.behind}`;
     case 'crossing': {
       const rw = `runway ${w.runways.join(', ')}`;
       if (w.state === 'not-requested') return `at the hold line for ${rw}, no crossing requested (R asks tower)`;
