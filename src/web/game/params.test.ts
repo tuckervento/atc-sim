@@ -136,7 +136,7 @@ describe('parseSetupParams (3A.4): the setup screen\'s choices from the URL', ()
 
   it('says what a bad value should be', () => {
     expect(parse('?level=huge')).toEqual({ ok: false, message: 'Bad level "huge": use light, moderate, busy or peak, e.g. ?level=busy.' });
-    expect(parse('?config=north')).toEqual({ ok: false, message: 'Bad config "north": TEST has west and east, e.g. ?config=west.' });
+    expect(parse('?config=north')).toEqual({ ok: false, message: 'Bad config "north": TEST has west, east and west-27, e.g. ?config=west.' });
     expect(parse('?errors=lots')).toEqual({ ok: false, message: 'Bad errors "lots": use off, low, medium or high, e.g. ?errors=low.' });
     expect(parse('?groundstops=yes')).toEqual({ ok: false, message: 'Bad groundstops "yes": use on or off, e.g. ?groundstops=on.' });
     expect(parse('?handoffs=on')).toEqual({ ok: false, message: 'Bad handoffs "on": use auto or said, e.g. ?handoffs=auto.' });

@@ -33,11 +33,12 @@ describe('setupChoices', () => {
     expect(c.errors).toEqual(['off', 'low', 'medium', 'high']);
   });
 
-  it('TEST: west has traffic; east has none in its data, so no levels', () => {
+  it('TEST: west has traffic; east and west-27 have none in their data, so no levels', () => {
     const c = setupChoices(loadAirport(testAirport));
     expect(c.configurations.map((x) => [x.id, x.levels === null])).toEqual([
       ['west', false],
       ['east', true],
+      ['west-27', true],
     ]);
   });
 });

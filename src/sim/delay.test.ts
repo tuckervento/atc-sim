@@ -89,6 +89,19 @@ describe('PRD §9.3: what is charged to the player', () => {
     expect(charged(sim, 'DAL1', 30)).toEqual({ player: 0, system: 30 });
   });
 
+  it("waiting at the hold line of a runway the configuration doesn't use is, and so is waiting behind it (TEST west-27, 18/36 on A; crossings 3)", () => {
+    const sim = createSim(TEST, { seed: 1, configuration: 'west-27' });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+    addAircraft(sim, { callsign: 'DAL2', type: 'A320', at: { kind: 'node', node: 'aTB', arrivedVia: 'aD-aTB' } });
+    transmit(sim, 'DAL1 taxi 27 via A');
+    transmit(sim, 'DAL2 taxi 27 via A');
+    runUntil(sim, (e) => e.type === 'holding-short' && e.callsign === 'DAL1');
+    runUntil(sim, (e) => e.type === 'stopped-for-traffic' && e.callsign === 'DAL2');
+    expect(needsPlayer(sim)).toContain('DAL1');
+    expect(charged(sim, 'DAL1', 60)).toEqual(YOURS);
+    expect(charged(sim, 'DAL2', 60)).toEqual(YOURS);
+  });
+
   it('a ground stop is not: at the front, at its own hold, or parked on a pad', () => {
     for (const where of ['27 via A, monitor tower', '27 via A', 'pad via P2']) {
       const sim = createSim(TEST, { seed: 1, trafficManager: QUIET });

@@ -32,7 +32,8 @@
 //   it's there and a gate has freed (checked every GATE_RECHECK_S), on to the gate as above. With
 //   no area free it waits where it is, even in its exit's way out (exit-guards.ts; Q, 2026-11-22:
 //   it used to throw). If nothing frees, it's stuck, and the soak zaps it (1.14).
-// - Crossings: at a runway hold it asks (`request-crossing`), and crosses once tower approves.
+// - Crossings: at a runway hold it asks (`request-crossing`), and crosses once tower approves. At one
+//   for a runway the configuration doesn't use it says `cross` at once: that's ground's (crossings 3).
 //   A route that crosses twice (31R's U2 and U3) asks at each hold in turn. An approval tower
 //   cancels before the aircraft is on the runway: it holds position and asks again.
 // - Shared lanes (Q's decision 3): a clearance waits while another aircraft still has to use one
@@ -50,13 +51,14 @@
 // command the sim answers with unable, ambiguous or crossing-unable is a bot bug, and throws.
 
 import { edgeLength, edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
-import type { DepartureLineId, EdgeId, HoldingArea, HoldingAreaId, NodeId, RampHandoff, RunwayEndDesignator } from '../../airport/types.ts';
+import type { DepartureLineId, EdgeId, HoldingArea, HoldingAreaId, HoldShortId, NodeId, RampHandoff, RunwayEndDesignator, RunwayId } from '../../airport/types.ts';
 import { applyCommand } from '../apply.ts';
 import { bodySpans } from '../occupancy.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
 import { releaseWindow } from '../release.ts';
 import { SPACING_M } from '../traffic.ts';
 import { parseTerse } from '../terse.ts';
+import { crossingOnRoute, designators, needsTower } from '../tower.ts';
 import { groundStopOf } from '../traffic-manager.ts';
 import { placeOf, pointOf } from '../track.ts';
 import type { Aircraft, Sim, SimEvent } from '../world.ts';
@@ -164,8 +166,8 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
   const arrivalsTo = new Map<string, string>();
   /** Open crossing requests. */
   const requests = new Map<string, Request>();
-  /** At a runway hold: the runways it protects. */
-  const holdingAt = new Map<string, string[]>();
+  /** At a runway hold: the hold line, and the runways it protects. */
+  const holdingAt = new Map<string, { holdShort: HoldShortId; runways: RunwayId[] }>();
   /** Told to hold position after a cancelled approval: released with the next `cross`. */
   const stopped = new Set<string>();
   /** Arrivals sent to a holding area for want of a gate, until they're sent on to one. */
@@ -203,7 +205,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
         waiting.set(e.callsign, { callsign: e.callsign, role: 'arrival', since: e.tick, heldSince: null });
         return;
       case 'holding-short':
-        if (e.runways.length > 0) holdingAt.set(e.callsign, e.runways);
+        if (e.runways.length > 0 && e.holdShort !== null) holdingAt.set(e.callsign, { holdShort: e.holdShort, runways: e.runways });
         return;
       case 'crossing-held': {
         const r = requests.get(e.callsign);
@@ -250,15 +252,23 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     }
   }
 
-  /** Aircraft stopped at a runway hold with nothing asked: asks for them (two crossings on one route ask in turn). */
+  /**
+   * Aircraft stopped at a runway hold with nothing asked: asks for them (two crossings on one route ask in turn), or,
+   * for a runway the configuration doesn't use, clears them across itself (crossings 3).
+   */
   function sweepHolds(): void {
-    for (const [callsign, runways] of holdingAt) {
+    for (const [callsign, at] of holdingAt) {
       const ac = aircraft(callsign);
       if (!ac || ac.status !== 'holding-short') {
         holdingAt.delete(callsign);
         continue;
       }
-      if (!requests.has(callsign)) ask(callsign, runways);
+      if (!needsTower(sim, crossingOnRoute(sim, ac, at.holdShort))) {
+        holdingAt.delete(callsign);
+        say(`${callsign} cross ${designators(sim, at.runways).join(' ')}${stopped.delete(callsign) ? ', continue' : ''}`);
+        continue;
+      }
+      if (!requests.has(callsign)) ask(callsign, at.runways);
     }
   }
 

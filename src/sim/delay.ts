@@ -14,7 +14,7 @@
 // - One that couldn't go yet whatever the player did (`cantGo`): the system's, wherever it waits.
 //   But not if it waits for a new release time the player's own miss brought: that's theirs.
 // - Its own wait: the player's for an answer, a handoff, a hold, a crossing tower hasn't been asked
-//   for, a tug; the system's for tower (its line, a crossing it holds), a gate, a ground stop; a gate
+//   for or that's theirs alone (a runway not in use; crossings 3), a tug; the system's for tower (its line, a crossing it holds), a gate, a ground stop; a gate
 //   hold's by its recorded cause.
 // - Stuck behind another: by whoever is at the head of that line (`behind`).
 //
@@ -85,7 +85,7 @@ function behind(sim: Sim, ahead: string, callsign: string): Charge | null {
     if (w?.kind === 'traffic') at = w.behind;
     else if (queued?.kind === 'behind') at = queued.callsign;
     else if (w === null) return x.controller === 'tower' ? SYSTEM : null;
-    else if (w.kind === 'crossing' && w.state !== 'not-requested') return SYSTEM;
+    else if (w.kind === 'crossing' && !playersCrossing(w.state)) return SYSTEM;
     else if (cantGo(sim, x) || w.kind === 'gate') return sim.world.rules.trapped.includes(at) ? SYSTEM : yours('line');
     else return x.controller === 'tower' ? SYSTEM : yours('line');
   }
@@ -117,6 +117,11 @@ function toRunwayTicks(sim: Sim, ac: Aircraft): number {
   return way === null ? 0 : ((Math.max(0, (nodeAt[i] ?? lengthM) - ac.s) + way) / TAXI_AVERAGE_MPS) * TICK_HZ;
 }
 
+/** A crossing wait that's the player's: tower not asked, or a runway not in use, which only wants their cross (crossings 3). */
+function playersCrossing(state: Extract<WaitReason, { kind: 'crossing' }>['state']): boolean {
+  return state === 'not-requested' || state === 'unused';
+}
+
 /** Whose a wait is that's the aircraft's own. */
 function ownCharge(w: WaitReason): Charge | null {
   switch (w.kind) {
@@ -130,7 +135,7 @@ function ownCharge(w: WaitReason): Charge | null {
     case 'tug':
       return yours('tug');
     case 'crossing':
-      return w.state === 'not-requested' ? yours('crossing') : SYSTEM;
+      return playersCrossing(w.state) ? yours('crossing') : SYSTEM;
     case 'gate-hold':
       return w.cause === 'player' ? yours('gate-hold') : SYSTEM;
     case 'gate':

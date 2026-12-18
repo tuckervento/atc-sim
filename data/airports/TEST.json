@@ -281,6 +281,13 @@
         { "end": "9", "roles": ["departures"] },
         { "end": "18", "roles": ["arrivals"] }
       ]
+    },
+    {
+      "id": "west-27",
+      "name": "Land and depart 27, 18/36 not in use",
+      "runways": [
+        { "end": "27", "roles": ["arrivals", "departures"], "arrivalExits": ["x27C", "x27DN", "x27DS"] }
+      ]
     }
   ],
   "towerPositions": [

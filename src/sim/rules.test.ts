@@ -177,6 +177,23 @@ describe('unauthorized crossing', () => {
     expect(getSession(sim)).toEqual({ state: 'running' });
   });
 
+  it("is not counted for a runway the configuration doesn't use; still counted for one it uses (TEST west-27; crossings 3)", () => {
+    // 18/36 isn't in west-27: the player's "cross" is all it needs (Q, 2026-12-18).
+    const unused = createSim(TEST, { seed: 1, configuration: 'west-27' });
+    addAircraft(unused, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+    transmit(unused, 'DAL4 taxi 27 via A, cross 18');
+    const events = runUntil(unused, (e) => e.type === 'crossed-runway' && e.callsign === 'DAL4', 1200);
+    expect(events.filter((e) => e.type === 'entered-runway')).toEqual([expect.objectContaining({ callsign: 'DAL4', holdShort: 'hAW', runways: ['18/36'], cleared: true })]);
+    expect(getUnauthorizedCrossings(unused)).toEqual([]);
+    expect(events.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
+    // 27 is: as in the acceptance test above.
+    const used = createSim(TEST, { seed: 1, configuration: 'west-27' });
+    addAircraft(used, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'cHS', arrivedVia: 'cHS-bC' } });
+    transmit(used, 'JBU11 taxi ramp T2 via C A TC, cross 27');
+    runUntil(used, (e) => e.type === 'crossed-runway' && e.callsign === 'JBU11', 3000);
+    expect(getUnauthorizedCrossings(used)).toEqual([expect.objectContaining({ callsign: 'JBU11', holdShort: 'hCS', runways: ['9/27'] })]);
+  });
+
   it('is not counted when tower approved that crossing and the approval is current', () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'JBU11', type: 'A320', at: { kind: 'node', node: 'cHS', arrivedVia: 'cHS-bC' } });

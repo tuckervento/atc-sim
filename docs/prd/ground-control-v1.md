@@ -142,12 +142,13 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
 - **v1 reports delays but doesn't take points away for them.** Folding delay into the score comes later. **[Q]**
 
 ### 4.5 Runway crossings
-- The simulated tower owns every runway. **[Proposal]**
+- The simulated tower owns the runways the session's configuration uses. A crossing is tower's if its way across passes through one of their areas. **[Q]** (2026-12-18; was "every runway", [Proposal])
+  - A runway the configuration doesn't use is ground's: pilots still stop at its hold line and need the player's `cross` (7110.65 ¶3-7-2), but no tower request is needed, and crossing it is never unauthorized. **[Q]** (2026-12-18)
 - The game follows the real U.S. rule that a taxiing aircraft stops before every runway on its route unless explicitly told to cross that specific runway. **[Proposal]** **[Unverified]**: I believe this is current FAA practice; confirm the exact rule.
 - **To get permission (Q picked option B):**
   - There's one request key, not one per runway. **[Proposal]**
   - The player selects an aircraft with the mouse (its strip or its label on the map) and presses the key. **[Proposal]**
-  - The request is for the next runway crossing on that aircraft's route. If it has no route yet, it's for the next runway ahead of it. **[Proposal]**
+  - The request is for the next runway crossing on that aircraft's route that tower owns. If it has no route yet, it's for the next runway ahead of it. Asked only for crossings that are ground's, tower says no approval is needed. **[Proposal]** (tower-owned: crossings 3, 2026-12-18)
   - After a short pause, tower answers: approved ("cross four left at Juliet approved"), or held, with the reason, and a callback once it's clear. **[Q]** for "tower answers after a beat."
   - The player then passes the crossing clearance to the pilot by voice. **[Q]**
 - Tower's answers are text in the event log, not voice: tower isn't on the player's frequency. **[Q]** (revised 2026-11-23 from tower speaking in its own voice)

@@ -59,15 +59,18 @@ function only31RExit(exit: string): AirportIndex {
 }
 
 describe('the bot at KJFK, one flight at a time', () => {
-  it('a T4 departure: pushed back by ramp, taxied by the bot across 4L/22R to a 31s line, off within 15 min', () => {
+  it("a T4 departure: pushed back by ramp, taxied by the bot across 4L/22R to a 31s line, off within 15 min; 4L/22R isn't in use, so it crosses with no request (crossings 3)", () => {
     const sim = createSim(KJFK, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: gateAt(KJFK, sim, 'T4', 'A320') } });
     const bot = createBot(sim, { flows: RULES });
     const events = play(sim, bot, (e) => e.type === 'took-off', 15);
     const types = typesOf(events, 'DAL1');
     console.info('T4 departure:', bot.said.join(' | '));
-    for (const t of ['check-in', 'crossing-requested', 'crossing-approved', 'tower-accepted', 'took-off'] as const) expect(types).toContain(t);
-    expect(events.filter((e) => e.type === 'crossing-approved').flatMap((e) => (e.type === 'crossing-approved' ? e.runways : []))).toEqual(['4L/22R']);
+    for (const t of ['check-in', 'tower-accepted', 'took-off'] as const) expect(types).toContain(t);
+    expect(types).not.toContain('crossing-requested');
+    expect(bot.said).toContain('DAL1 cross 4L');
+    expect(events.filter((e) => e.type === 'entered-runway')).toEqual([expect.objectContaining({ callsign: 'DAL1', runways: ['4L/22R'], cleared: true })]);
+    expect(sim.world.rules.unauthorizedCrossings).toEqual([]);
     expect(sim.world.session).toEqual({ state: 'running' });
     expect(sim.world.rules.gridlocks).toEqual([]);
   });

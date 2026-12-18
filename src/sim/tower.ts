@@ -1,5 +1,7 @@
 // The simulated tower (PLAN 1.10, PRD §8.4, §4.2–4.5). It owns the runways in the session's
-// configuration:
+// configuration. Crossings of the others are ground's: the player's `cross` alone, no request and
+// never unauthorized (`needsTower`; crossings 3, Q 2026-12-18), unless the way across passes
+// through the area of one it owns.
 // - Arrivals: spawned on final (SimOptions.arrivals, or addAircraft at a 'final' position),
 //   cleared to land at the decision point if the runway is clear (else they go around), sent
 //   to a configured exit, and handed to ground with "clear of … at …" once stopped clear.
@@ -129,7 +131,7 @@
 //   can no longer stop short of its hold line (3A.14). Past the line, it's used. Mine.
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../airport/graph.ts';
-import type { ConfigurationId, Edge, EdgeId, HoldShort, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayExitId, RunwayId } from '../airport/types.ts';
+import type { ConfigurationId, Edge, EdgeId, HoldShort, HoldShortId, NodeId, Point, RunwayConfiguration, RunwayEndDesignator, RunwayExit, RunwayExitId, RunwayId } from '../airport/types.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { MAX_DECEL_MPS2 } from './braking.ts';
 import { guardWayOut, roomBeforeGuards, updateExitGuards, wayOutEnding } from './exit-guards.ts';
@@ -1097,7 +1099,10 @@ function overrunsRoom(sim: Sim, occupancy: Occupancy, room: Room): boolean {
   return false;
 }
 
-/** Where the request is for: the next runway hold line on the route, or straight ahead. */
+/**
+ * Where the request is for: the next runway hold line on the route whose crossing tower owns (`needsTower`), or
+ * straight ahead. A request for only crossings that are ground's is unable, and says so.
+ */
 function crossingTarget(sim: Sim, ac: Aircraft, runway: string | null): CrossingTarget | { unable: string } {
   if (ac.controller !== 'ground') return { unable: `${ac.callsign} isn't on ground's frequency` };
   let only: RunwayId | null = null;
@@ -1108,17 +1113,20 @@ function crossingTarget(sim: Sim, ac: Aircraft, runway: string | null): Crossing
   }
   const wanted = (h: HoldShort) => h.kind === 'runway' && (only === null || h.runways.includes(only));
   const what = only === null ? 'runway crossing' : `crossing of runway ${runway}`;
-  // Along the route: its runway hold lines at or ahead of the nose.
+  // Along the route: its runway hold lines at or ahead of the nose, but only crossings tower owns (crossings 3).
   const clearance = ac.clearance;
   if (clearance) {
     const { path, pathOffset } = clearance;
+    let unused: CrossingTarget | null = null;
     for (const passed of path.holdShorts) {
       if (passed.kind !== 'runway' || nodeAt(ac.track, passed.index + pathOffset) < ac.s) continue;
       const hold = sim.index.airport.holdShorts.find((h) => h.id === passed.id);
       if (!hold || !wanted(hold)) continue;
-      return targetAt(sim, hold, path.nodes.slice(passed.index), path.edges.slice(passed.index));
+      const target = targetAt(sim, hold, path.nodes.slice(passed.index), path.edges.slice(passed.index));
+      if (needsTower(sim, target)) return target;
+      unused ??= target;
     }
-    return { unable: `no ${what} on ${ac.callsign}'s route` };
+    return { unable: unused === null ? `no ${what} on ${ac.callsign}'s route` : notInUse(sim, unused) };
   }
   // No route: straight ahead from the node at (or ahead of) the nose.
   const place = placeOf(ac.track, ac.s);
@@ -1130,7 +1138,39 @@ function crossingTarget(sim: Sim, ac: Aircraft, runway: string | null): Crossing
   if (ahead === null) return { unable: `no ${what} ahead of ${ac.callsign}` };
   const hold = sim.index.airport.holdShorts.find((h) => h.node === ahead.nodes[0] && h.towardEdge === ahead.edges[0] && wanted(h));
   if (!hold) throw new Error('walkAhead stopped at no hold');
-  return targetAt(sim, hold, ahead.nodes, ahead.edges);
+  // With no route to follow, it doesn't look past the first one.
+  const target = targetAt(sim, hold, ahead.nodes, ahead.edges);
+  return needsTower(sim, target) ? target : { unable: notInUse(sim, target) };
+}
+
+/** Tower's unable for a crossing that's ground's (crossings 3). */
+function notInUse(sim: Sim, target: CrossingTarget): string {
+  const names = designators(sim, target.runways);
+  return names.length === 1 ? `runway ${names[0]} isn't in use: no approval needed` : `runways ${names.join(', ')} aren't in use: no approval needed`;
+}
+
+/**
+ * Whether a crossing is tower's to approve (crossings 3; Q, 2026-12-18): its way across passes through the area of a
+ * runway the session's configuration uses. Tower owns those; the rest are ground's, so the player's `cross` is all a
+ * pilot needs there (it still stops at the hold line for one: 7110.65 3-7-2). With no configuration, none is used.
+ */
+export function needsTower(sim: Sim, target: CrossingTarget): boolean {
+  return target.areas.some((r) => [...sim.tower.ends.values()].some((e) => e.runway === r));
+}
+
+/**
+ * The crossing at runway hold line `holdShort` on `ac`'s route: the last time the route passes it at or behind the
+ * nose, so it's the one the aircraft is at (waiting.ts) or has just passed (rules.ts, the same tick). Throws if it has
+ * no route, or the route has no such hold there.
+ */
+export function crossingOnRoute(sim: Sim, ac: Aircraft, holdShort: HoldShortId): CrossingTarget {
+  const clearance = ac.clearance;
+  if (!clearance) throw new Error(`${ac.callsign}: no route, so no crossing at ${holdShort} on it`);
+  const { path, pathOffset } = clearance;
+  const passed = path.holdShorts.filter((h) => h.id === holdShort && nodeAt(ac.track, h.index + pathOffset) <= ac.s).at(-1);
+  const hold = sim.index.airport.holdShorts.find((h) => h.id === holdShort);
+  if (!passed || !hold) throw new Error(`${ac.callsign}: its route doesn't reach hold line ${holdShort} by its nose`);
+  return targetAt(sim, hold, path.nodes.slice(passed.index), path.edges.slice(passed.index));
 }
 
 /** The target for `hold`, given the way on from it (nodes[0] is the hold's node). */

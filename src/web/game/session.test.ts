@@ -52,7 +52,7 @@ describe('a session', () => {
     expect(texts.some((t) => / clear of 31[LR]/.test(t))).toBe(false);
   }, 30_000);
 
-  it('runs KJFK on 22L-22R (runway-configs 3.1): arrivals land 22L and call clear of it; a departure crosses 13L/31R when approved and takes off from 22R', () => {
+  it("runs KJFK on 22L-22R (runway-configs 3.1): arrivals land 22L and call clear of it; a departure crosses 13L/31R, not in use, on the player's clearance alone and takes off from 22R; an arrival crosses 22R, in use, when approved (crossings 3)", () => {
     const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22L-22R'), { seed: 1 });
     expect(session.sim.tower.configuration?.id).toBe('22L-22R');
     expect(startupLines(session).map((l) => l.text)).toEqual([]);
@@ -76,13 +76,29 @@ describe('a session', () => {
       }
       throw new Error(`DAL1: no ${type} in ${seconds} s (${seen.map((e) => e.type).join(', ')})`);
     };
+    // Not tower's (crossings 3): R gets tower's unable, and the player's cross is all it needs.
     expect(until('holding-short', 300).at(-1)).toMatchObject({ runways: ['13L/31R'] });
     requestCrossing(session, 'DAL1');
-    until('crossing-approved', 120);
+    expect(until('crossing-unable', 120).at(-1)).toMatchObject({ reason: "runway 13L isn't in use: no approval needed" });
     expect(submit(session, 'DAL1 cross 31R').ok).toBe(true);
     const out = until('took-off', 900);
     expect(out.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
     expect(out.find((e) => e.type === 'took-off')).toMatchObject({ runwayEnd: '22R' });
+    // An arrival off 22L on H, short of 22R (in use) on its way to T1, as the bot's arrivals go: R, tower's approval, the cross.
+    addAircraft(session.sim, { callsign: 'DAL9', type: 'A320', role: 'arrival', terminal: 'T1', at: { kind: 'node', node: 'n45361442', arrivedVia: 'w5786464-n45361442-n4057398125' } });
+    drainEvents(session.sim);
+    expect(submit(session, 'DAL9 taxi ramp T1 via H L:A R:M').ok).toBe(true);
+    const across: SimEvent[] = [];
+    for (let i = 0; i < 10 * 600 && !across.some((e) => e.type === 'crossed-runway'); i++) {
+      step(session.sim, 1);
+      const events = drainEvents(session.sim).filter((e) => e.callsign === 'DAL9');
+      across.push(...events);
+      if (events.some((e) => e.type === 'holding-short')) requestCrossing(session, 'DAL9');
+      if (events.some((e) => e.type === 'crossing-approved')) expect(submit(session, 'DAL9 cross 22R').ok).toBe(true);
+    }
+    expect(across.filter((e) => e.type === 'crossing-approved')).toEqual([expect.objectContaining({ runways: ['4L/22R'], holdShort: 'h8025526867' })]);
+    expect(across.filter((e) => e.type === 'crossed-runway')).toEqual([expect.objectContaining({ runway: '4L/22R' })]);
+    expect(across.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
   }, 60_000);
 
   it('runs KJFK on the 13s (runway-configs 3.3): arrivals land 13L and call clear; a departure from the NA ramp exit taxis via N P to 13R and takes off', () => {
@@ -142,7 +158,7 @@ describe('a session', () => {
     expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? `${e.callsign} ${e.runwayEnd}` : '')).sort()).toEqual(['DAL1 4L', 'DAL2 31L']);
   }, 120_000);
 
-  it('runs KJFK on 4s-4L (runway-configs 3.5): arrivals land 4R and 4L and call clear; a departure from T4 at KG taxis via B and K, crosses 13R/31L when approved and takes off from 4L', () => {
+  it("runs KJFK on 4s-4L (runway-configs 3.5): arrivals land 4R and 4L and call clear; a departure from T4 at KG taxis via B and K, crosses 13R/31L (not in use) on the player's clearance alone and takes off from 4L", () => {
     const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s-4L'), { seed: 1 });
     expect(session.sim.tower.configuration?.id).toBe('4s-4L');
     expect(startupLines(session).map((l) => l.text)).toEqual([]);
@@ -155,15 +171,15 @@ describe('a session', () => {
     addAircraft(session.sim, { callsign: 'DAL1', type: 'A320', role: 'departure', terminal: 'T4', at: { kind: 'node', node: 'n9316949013', arrivedVia: lane.id } });
     drainEvents(session.sim);
     expect(submit(session, 'DAL1 taxi 4L via KG L:B R:K K1, monitor tower').ok).toBe(true);
-    // K's way to 4L's line crosses 13R/31L, not in use here: it still asks.
+    // K's way to 4L's line crosses 13R/31L, not in use here: it stops, and the player's cross is all it needs (crossings 3).
     const seen: SimEvent[] = [];
     for (let i = 0; i < 15 * 600 && !seen.some((e) => e.type === 'took-off'); i++) {
       step(session.sim, 1);
       const events = drainEvents(session.sim).filter((e) => e.callsign === 'DAL1');
       seen.push(...events);
-      if (events.some((e) => e.type === 'holding-short')) requestCrossing(session, 'DAL1');
-      if (events.some((e) => e.type === 'crossing-approved')) expect(submit(session, 'DAL1 cross 31L').ok).toBe(true);
+      if (events.some((e) => e.type === 'holding-short')) expect(submit(session, 'DAL1 cross 31L').ok).toBe(true);
     }
+    expect(seen.filter((e) => e.type.startsWith('crossing-'))).toEqual([]);
     expect(seen.filter((e) => e.type === 'holding-short').map((e) => (e.type === 'holding-short' ? e.runways : []))).toEqual([['13R/31L']]);
     expect(seen.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
     expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? e.runwayEnd : ''))).toEqual(['4L']);
@@ -192,7 +208,7 @@ describe('a session', () => {
     expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? e.runwayEnd : ''))).toEqual(['13R']);
   }, 90_000);
 
-  it('runs KJFK on the 22s (runway-configs 3.2): arrivals land 22L and 22R and call clear; departures take off from 22R and from 31L at K', () => {
+  it("runs KJFK on the 22s (runway-configs 3.2): arrivals land 22L and 22R and call clear; departures take off from 22R and from 31L at K, the one to 22R across 13L/31R (not in use) on the player's clearance alone", () => {
     const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22s'), { seed: 1 });
     expect(session.sim.tower.configuration?.id).toBe('22s');
     expect(startupLines(session).map((l) => l.text)).toEqual([]);
@@ -205,24 +221,20 @@ describe('a session', () => {
       if (!edge) throw new Error(`no ramp lane at ${node}`);
       return edge.id;
     };
-    // DAL1 from T5's DA to 22R across 13L/31R (not in use); DAL2 from T4's KG to 31L at K.
+    // DAL1 from T5's DA to 22R across 13L/31R (not in use: the player's cross alone, crossings 3); DAL2 from T4's KG to 31L at K.
     addAircraft(session.sim, { callsign: 'DAL1', type: 'A320', role: 'departure', terminal: 'T5', at: { kind: 'node', node: 'n45368785', arrivedVia: lane('n45368785') } });
     addAircraft(session.sim, { callsign: 'DAL2', type: 'A320', role: 'departure', terminal: 'T4', at: { kind: 'node', node: 'n9316949013', arrivedVia: lane('n9316949013') } });
     drainEvents(session.sim);
     expect(submit(session, 'DAL1 taxi 22R via DA R:A L:DB R:C L:E, monitor tower').ok).toBe(true);
     expect(submit(session, 'DAL2 taxi 31L via KG L:A J, monitor tower').ok).toBe(true);
     const seen: SimEvent[] = [];
-    let asked = false;
     for (let i = 0; i < 15 * 600 && seen.filter((e) => e.type === 'took-off').length < 2; i++) {
       step(session.sim, 1);
       const events = drainEvents(session.sim).filter((e) => e.callsign === 'DAL1' || e.callsign === 'DAL2');
       seen.push(...events);
-      if (!asked && events.some((e) => e.type === 'holding-short' && e.callsign === 'DAL1')) {
-        asked = true;
-        requestCrossing(session, 'DAL1');
-      }
-      if (events.some((e) => e.type === 'crossing-approved' && e.callsign === 'DAL1')) expect(submit(session, 'DAL1 cross 31R').ok).toBe(true);
+      if (events.some((e) => e.type === 'holding-short' && e.callsign === 'DAL1' && e.runways.includes('13L/31R'))) expect(submit(session, 'DAL1 cross 31R').ok).toBe(true);
     }
+    expect(seen.filter((e) => e.type.startsWith('crossing-'))).toEqual([]);
     expect(seen.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
     expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? [e.callsign, e.runwayEnd] : [])).sort()).toEqual([['DAL1', '22R'], ['DAL2', '31L']]);
   }, 90_000);

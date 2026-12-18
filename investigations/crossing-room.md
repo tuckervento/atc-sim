@@ -111,6 +111,30 @@ How the probes worked: as "The smoke after the fix" says, plus a tally each seco
 entrance's route against a copy of the bot's `usesBy`/`opposed` (which edge, whose use, its distance, and whether the
 old distance alone would count it); and experiments in a copy of the tree with (a) exempt for one callsign or all.
 
+## Crossings task 3's smoke and soak (2026-12-18): unused runways are ground's
+
+Each run was replayed with run.ts's loop and zaps (a copy with a per-tick hook, outside the project), and HEAD a76d4b2
+was run in a scratch worktree for the baseline.
+
+- **Soak, 10 seeds:** no sim faults. 1,002 takeoffs (HEAD 993): 111/106, 103/103, 91/94, 103/99, 103/103, 92/92,
+  98/103, 95/87, 91/91, 115/115. Seed 9: 91 (the BACKLOG watch: 91, was 106). Tower's crossings: 31L only (HEAD:
+  31L, and 4L 99–121 a seed with waits of 3–32 s). 17 zaps (HEAD 12). The 12 are HEAD's: the same aircraft, at the same
+  minute, except seed 7's ANA1082 (179.4 at HEAD, 178.0 here). The 5 new ones, read:
+  - Seed 8, FIN2547 (104.5, same blocker): in the 31L line at Z behind VIR4170 for 10 min. The line moved about one
+    aircraft every 3 min. Seed 8 took off more from 31L than HEAD (46 against 44). The line crawling, as task 2's item 5.
+  - Seed 8, EIN8225 (141.0, clear-of-runway to gate): no T7 gate, sent to pad ZULU (arrived 98.12), still there at
+    60 min from clear. The ZULU pad's trap, as task 2's item 3 (BACKLOG).
+  - Seed 3, EIN8310 (151.4, unmoved): at T7's ramp entrance from 141.43, no gate. ICE6852 (150.9, same blocker):
+    behind it there from 141.5. T7 short of gates.
+  - Seed 3, AAL1985 (154.0, same blocker): in the 31R line at YA. Its front, ANA9613, waited for its handoff (a
+    release window) from 137 to 143, then the line crawled. Whether ANA9613 was re-timed wasn't checked.
+  - None has a crossing, a room or tower's turn-taking in it. Each seed first differs from HEAD at a direct `cross` of
+    a runway not in use (4L in the 31s), and these come after.
+- **Smoke:** 9 of 9; no zaps HEAD doesn't have (31s seed 3's and 4s seed 2's three each are HEAD's). First
+  differences: 31s seed 3 at t2915 (`JBU3772 cross 4L` with no request); 4s seed 1 at t32135 (`JBU5983 cross 13L`).
+  4s-4L seed 3: 31 takeoffs against 39, from the bot gap logged in BACKLOG ("a departure re-timed near its line's
+  front waits there and holds the line"): JBU3772 and AMX9939, each about 10 min at the front of 4L's one line.
+
 ## THEORIES (unverified)
 
 1. Room is checked at approval and nobody keeps it: traffic already cleared into that space fills it while the crosser

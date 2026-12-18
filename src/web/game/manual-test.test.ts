@@ -18,19 +18,19 @@ import { advance, createSession, endByPlayer, requestCrossing, submit, type Sess
 const SEED = 5;
 const DEP = 'WJA3571';
 const ARR = 'JBU7953';
-/** The doc's times for steps 2–11 (STEPS' order), from its table. */
-const DOC_TIMES = ['4:25', '5:02', '5:05', '5:53', '7:55', '7:51', '7:55', '9:16', '11:07', '11:48'];
+/** The doc's times for steps 2–10 (STEPS' order), from its table. */
+const DOC_TIMES = ['4:25', '5:02', '5:53', '7:51', '7:51', '7:55', '9:13', '11:07', '11:48'];
 
 /**
  * The doc's steps (in the doc's order) and whose each is: the line Q waits for, and what Q then
  * does (a typed command, or 'R': click the aircraft on the map and press R). Each aircraft's steps
- * come in order; the two aircraft's interleave as they happen (the doc: steps 6 and 7 can come
+ * come in order; the two aircraft's interleave as they happen (the doc: steps 5 and 6 can come
  * either way round, a few seconds apart).
  */
 const STEPS: { who: typeof DEP | typeof ARR; cue: RegExp; action: string }[] = [
   { who: DEP, cue: /^WJA3571 taxiing on G$/, action: 'WJA3571 taxi 31L via G' },
-  { who: DEP, cue: /^WJA3571 holding short of 4L at G$/, action: 'R' },
-  { who: DEP, cue: /^TWR: WJA3571 cross 4L at G approved$/, action: 'WJA3571 cross 4L' },
+  // 4L/22R isn't in use on the 31s: the player's cross alone, no request (crossings 3).
+  { who: DEP, cue: /^WJA3571 holding short of 4L at G$/, action: 'WJA3571 cross 4L' },
   { who: ARR, cue: /^JBU7953 clear of 31R at W$/, action: 'JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F' },
   { who: DEP, cue: /^WJA3571 holding short of 31L at Z$/, action: 'WJA3571 monitor tower' },
   { who: ARR, cue: /^JBU7953 holding short of 31R at W$/, action: 'R' },
@@ -84,7 +84,7 @@ function play(): { session: Session; log: LogLine[]; cues: Cue[] } {
 }
 
 describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () => {
-  it('KJFK seed 5: WJA3571 from T4 to takeoff on 31L and JBU7953 from 31R to its T5 gate, each crossing a runway with tower’s approval; the counters show 1 and 1', () => {
+  it('KJFK seed 5: WJA3571 from T4 to takeoff on 31L, across 4L on its own clearance, and JBU7953 from 31R to its T5 gate, across 31R with tower’s approval; the counters show 1 and 1', () => {
     const { session, log, cues } = play();
     // Every step's cue came, each aircraft's in the doc's order, at about the doc's times.
     const text = (c: Cue) => c.line.replace(/^\S+ /, '');
@@ -92,7 +92,6 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
     expect(byStep.map(text)).toEqual([
       expect.stringMatching(/^WJA3571 taxiing on G$/),
       'WJA3571 holding short of 4L at G',
-      'TWR: WJA3571 cross 4L at G approved',
       'JBU7953 clear of 31R at W',
       'WJA3571 holding short of 31L at Z',
       'JBU7953 holding short of 31R at W',
@@ -101,7 +100,7 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
       'JBU7953 at the T5 ramp entrance F',
       expect.stringMatching(/^JBU7953 arrived at T5 gate /),
     ]);
-    // The doc's times (steps 2–11), as "m:ss": each within a minute of what the doc says.
+    // The doc's times (steps 2–10), as "m:ss": each within a minute of what the doc says.
     const doc = DOC_TIMES;
     const seconds = (t: string) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
     byStep.forEach((c) => expect(Math.abs(seconds(c.line.split(' ')[0] ?? '') - seconds(doc[c.step] ?? '')), c.line).toBeLessThanOrEqual(60));
@@ -116,7 +115,7 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
       { label: 'Arrivals', value: '1' },
       { label: 'Total', value: '2' },
     ]);
-    // Both crossings were approved before they were made, and the session is still on.
+    // No crossing was unauthorized (31R's approved first, 4L's not tower's), and the session is still on.
     expect(getUnauthorizedCrossings(session.sim)).toEqual([]);
     expect(getSession(session.sim)).toEqual({ state: 'running' });
     expect(session.sim.world.rules.gridlocks).toEqual([]);

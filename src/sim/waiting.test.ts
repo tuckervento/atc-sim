@@ -115,6 +115,16 @@ describe('waitingOf', () => {
     expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'crossing', runways: ['27'], state: 'held', reason: 'traffic on final', sinceTick: since });
   });
 
+  it("at the hold line of a runway the configuration doesn't use: not tower's, the player's cross (TEST west-27, 18/36 on A; crossings 3)", () => {
+    const sim = createSim(TEST, { seed: 1, configuration: 'west-27' });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+    transmit(sim, 'DAL4 taxi 27 via A');
+    const held = runUntil(sim, (e) => e.type === 'holding-short', 600).at(-1);
+    expect(held).toMatchObject({ holdShort: 'hAW' });
+    step(sim, 10);
+    expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'crossing', runways: ['18'], state: 'unused', reason: null, sinceTick: held?.tick });
+  });
+
   it('cleared to cross while holding short, it waits on nothing, even before the next tick moves it (TEST, 27 on D; Q\'s freeze, 2026-11-23)', () => {
     // Q's session froze: "AIC2376: holding short, but its next stop is end". A command applies
     // at once, but the status is the last tick's: until the next tick the aircraft still reads

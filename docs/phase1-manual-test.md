@@ -27,9 +27,10 @@ the test. (JBU6330, a T5 departure, checks in on D and waits there. JBU7953 goes
 scripted run; 3A.3 found that by entrance A4 ramp's way to its gate was behind JBU6330. Not
 re-checked in 3A.10.)
 
-Both runway crossings need tower's approval first (the R key), then your `cross` instruction.
-4L/22R isn't in use on the 31s, so tower approves that one at once; 31R is landing traffic, so
-tower may hold you (see "If tower holds the crossing").
+The 31R crossing needs tower's approval first (the R key), then your `cross` instruction; 31R is
+landing traffic, so tower may hold you (see "If tower holds the crossing"). 4L/22R isn't in use on
+the 31s, so that crossing is yours alone: WJA3571 still stops at the hold line, but your `cross` is
+all it needs (since crossings 3, 2026-12-18).
 
 ## Before you start
 
@@ -60,22 +61,21 @@ tower may hold you (see "If tower holds the crossing").
 
 Times are the sim clock (m:ss) at the top of the side panel, from the scripted run; yours will be
 within a few seconds, and later if you pause. Each step starts with a line in the log. Each
-aircraft's steps come in order, but the two aircraft's interleave: steps 6 and 7 come a few seconds
-apart, either way round (7 first in the scripted run). Do each as its line comes.
+aircraft's steps come in order, but the two aircraft's interleave: steps 5 and 6 come within a few
+seconds, either way round (together in the scripted run). Do each as its line comes.
 
 | # | ~Time | You see in the log | You do | Then you see |
 |---|---|---|---|---|
 | 1 | 4:19 | `JBU6330 taxiing on DA` (the session's opening call; ignore it). On the map: WJA3571 appeared at T4 gate A12 at 0:34, pushed back from 1:56 and is taxiing out along the ramp lanes. JBU7953 appeared on final for 31R at 2:36 and lands at 4:53. | Type `tower exits 31R W`, then click **4×**, and wait. Tower would otherwise send JBU7953 off on the terminal side (its default since 3A.13), and this test wants its crossing. | `Tower exits 31R: W` |
 | 2 | 4:25 | `WJA3571 taxiing on G` | Type `WJA3571 taxi 31L via G` | Your line echoed (`› WJA3571 taxi …`). WJA3571 taxis out along G. |
-| 3 | 5:02 | `WJA3571 holding short of 4L at G` | Click WJA3571 on the map (Esc first if the cursor is in the console), press **R** | `› WJA3571 request-crossing`, then about 3 s later `TWR: WJA3571 cross 4L at G approved` |
-| 4 | 5:05 | `TWR: WJA3571 cross 4L at G approved` | **Press P to pause**, type `WJA3571 cross 4L`, Enter, then **Esc, P** to resume. Do it within a minute of sim time (15 s of real time at 4×), or tower withdraws the approval. | WJA3571 crosses 4L and taxis on toward 31L. |
-| 5 | 5:53 | `JBU7953 clear of 31R at W` | Type `JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F` | JBU7953 turns back by C6. |
-| 6 | 7:55 | `WJA3571 holding short of 31L at Z` | Type `WJA3571 monitor tower` | Tower lines it up on 31L and clears it. |
-| 7 | 7:51 | `JBU7953 holding short of 31R at W` | Click JBU7953, press **R** | `TWR: JBU7953 cross 31R at W approved` |
-| 8 | 7:55 | `TWR: JBU7953 cross 31R at W approved` | P, type `JBU7953 cross 31R`, Enter, then Esc, P | JBU7953 crosses 31R at W. |
-| 9 | 9:16 | `WJA3571 took off 31L` | Nothing. | **Departures: 1.** |
-| 10 | 11:07 | `JBU7953 at the T5 ramp entrance F` | Type `JBU7953 monitor ramp` | Ramp takes it a moment later and taxis it in. |
-| 11 | 11:48 | `JBU7953 arrived at T5 gate 512` (the gate may differ) | Nothing. | **Arrivals: 1.** |
+| 3 | 5:02 | `WJA3571 holding short of 4L at G` | Type `WJA3571 cross 4L`. No R: 4L/22R isn't in use, so it's not tower's. | WJA3571 crosses 4L and taxis on toward 31L. |
+| 4 | 5:53 | `JBU7953 clear of 31R at W` | Type `JBU7953 taxi ramp T5 via C6 L:C R:W L:B R:DA L:A R:F` | JBU7953 turns back by C6. |
+| 5 | 7:51 | `WJA3571 holding short of 31L at Z` | Type `WJA3571 monitor tower` | Tower lines it up on 31L and clears it. |
+| 6 | 7:51 | `JBU7953 holding short of 31R at W` | Click JBU7953 on the map (Esc first if the cursor is in the console), press **R** | `TWR: JBU7953 cross 31R at W approved` |
+| 7 | 7:55 | `TWR: JBU7953 cross 31R at W approved` | **Press P to pause**, type `JBU7953 cross 31R`, Enter, then **Esc, P** to resume. Do it within a minute of sim time (15 s of real time at 4×), or tower withdraws the approval. | JBU7953 crosses 31R at W. |
+| 8 | 9:13 | `WJA3571 took off 31L` | Nothing. | **Departures: 1.** |
+| 9 | 11:07 | `JBU7953 at the T5 ramp entrance F` | Type `JBU7953 monitor ramp` | Ramp takes it a moment later and taxis it in. |
+| 10 | 11:48 | `JBU7953 arrived at T5 gate 512` (the gate may differ) | Nothing. | **Arrivals: 1.** |
 
 **Done:** the counters show Departures 1, Arrivals 1, Total 2. Note the clock, and anything that
 surprised you.
@@ -85,7 +85,7 @@ surprised you.
 - **If tower holds the crossing:** instead of "approved" you see `TWR: JBU7953 hold short of 31R,
   traffic on final; will call back` (or another reason). Don't cross. Wait at 4×: when it's clear,
   tower calls back, `TWR callback: JBU7953 cross 31R at W approved`. Then pause and type
-  `JBU7953 cross 31R` as in step 8.
+  `JBU7953 cross 31R` as in step 7.
 - **If tower cancels the approval** (`TWR: … crossing 31R cancelled: …`): it wasn't used in time,
   or landing traffic came. Don't cross; select the aircraft and press R again.
 - **If the pilot says unable:** the line is `JBU7953 unable (taxi): <why>`. Nothing changed: check
@@ -105,6 +105,12 @@ surprised you.
 
 ## For the record
 
+- Seed 5, scripted run (re-derived 2026-12-18 for crossings 3: a runway the configuration doesn't use is
+  ground's to cross): WJA3571's 4L crossing at G no longer asks tower, so the old steps 3 and 4 (R, then
+  `cross 4L` on the approval) are one step, and the rest are numbered one lower (the notes below keep
+  their own numbers). WJA3571 is about 3 s earlier from there: at 31L's hold at Z at 7:51, the same
+  second JBU7953 holds short of 31R at W; off at 9:13. JBU7953's times are unchanged. No unauthorized
+  crossings; the session still running.
 - Seed 5, scripted run (re-derived 2026-12-12 for Phase 3's 3A.18 on 3A.19: arrivals to terminals by
   size, shorter turnarounds, the warm start by size): WJA3571 pushes back at 1:56 (was 1:15), so its
   steps are about 42 s later (departure at 9:16); it now reaches 31L at Z 4 s after JBU7953 holds

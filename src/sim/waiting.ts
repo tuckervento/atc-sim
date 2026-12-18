@@ -13,10 +13,10 @@
 // reason at that stop: a crossing requested, then held, is one wait.
 
 import type { HoldShortTarget } from './commands.ts';
-import type { RunwayEndDesignator, TerminalId } from '../airport/types.ts';
+import type { HoldShortId, RunwayEndDesignator, TerminalId } from '../airport/types.ts';
 import { departureHold } from './still-holding.ts';
 import { nextStop, nodeAt } from './stops.ts';
-import { designators } from './tower.ts';
+import { crossingOnRoute, designators, needsTower } from './tower.ts';
 import { groundStopOf } from './traffic-manager.ts';
 import type { Aircraft, DepartureHold, GateHoldCause, Sim } from './world.ts';
 
@@ -29,8 +29,11 @@ export type WaitReason =
   /** Stopped for the aircraft ahead or at a junction (traffic.ts). */
   /** `crossing`: `behind` has tower's approval to cross, so this is a wait for its crossing (its room or its body; crossing-room.ts). */
   | { kind: 'traffic'; behind: string; crossing?: true }
-  /** At a runway hold line it has no crossing clearance for: no request, asked, or held by tower (with tower's reason). */
-  | { kind: 'crossing'; runways: string[]; state: 'not-requested' | 'requested' | 'held'; reason: string | null }
+  /**
+   * At a runway hold line it has no crossing clearance for: no request, asked, or held by tower (with tower's reason);
+   * or `unused`, a runway the configuration doesn't use, so only the player's cross is wanted (crossings 3).
+   */
+  | { kind: 'crossing'; runways: string[]; state: 'not-requested' | 'requested' | 'held' | 'unused'; reason: string | null }
   /** At one of its clearance's hold-shorts, until "continue". */
   | { kind: 'hold-short'; target: HoldShortTarget }
   /** Tower's, at its departure line or lined up, waiting to line up or roll. `hold`: tower's reason; null before tower has looked. */
@@ -79,7 +82,7 @@ function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
     // when the stop it held at is no longer at its nose, it's been released and moves on the next
     // tick, so it waits on nothing (Q's freeze, 2026-11-23: "holding short, but its next stop is end").
     if (stop.at !== ac.s) return null;
-    if (stop.kind === 'runway-hold') return crossingWait(sim, ac, stop.runways);
+    if (stop.kind === 'runway-hold') return crossingWait(sim, ac, stop.holdShort, stop.runways);
     if (stop.kind === 'clearance-hold') return { kind: 'hold-short', target: stop.target };
     throw new Error(`${ac.callsign}: holding short, but its next stop is ${stop.kind}`);
   }
@@ -93,7 +96,8 @@ function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
   return null;
 }
 
-function crossingWait(sim: Sim, ac: Aircraft, runways: Parameters<typeof designators>[1]): WaitReason {
+function crossingWait(sim: Sim, ac: Aircraft, holdShort: HoldShortId, runways: Parameters<typeof designators>[1]): WaitReason {
+  if (!needsTower(sim, crossingOnRoute(sim, ac, holdShort))) return { kind: 'crossing', runways: designators(sim, runways), state: 'unused', reason: null };
   const request = sim.world.tower.requests.find((r) => r.callsign === ac.callsign);
   const state = request === undefined ? 'not-requested' : request.held ? 'held' : 'requested';
   return { kind: 'crossing', runways: designators(sim, runways), state, reason: request?.held ? request.reason : null };

@@ -46,10 +46,13 @@ function leftovers(sim: Sim, callsign: string): string[] {
   });
 }
 
-/** Each phase and how to find an aircraft in it. Two are rare between ticks, so they're set up on their own (below): `called` (ramp almost always takes an arrival in the tick it gives it a gate) and waiting with no gate. */
+/**
+ * Each phase and how to find an aircraft in it. Three are rare in this run, so they're set up on their own (below): `called`
+ * (ramp almost always takes an arrival in the tick it gives it a gate), waiting with no gate, and a crossing asked for (in the
+ * 31s most crossings are of 4L/22R, which is ground's since crossings 3: none asks tower in this run's 40 min).
+ */
 const PHASES: Record<string, (sim: Sim) => string | undefined> = {
   'ground, taxiing': (sim) => sim.world.aircraft.find((a) => a.controller === 'ground' && a.status === 'taxiing' && a.v > 0)?.callsign,
-  'ground, crossing asked for': (sim) => sim.world.tower.requests[0]?.callsign,
   "ramp's, taxiing in": (sim) => sim.world.ramp.aircraft.find((r) => r.phase === 'taxi-in')?.callsign,
   'at its gate, departing': (sim) => sim.world.ramp.aircraft.find((r) => r.phase === 'at-gate' || r.phase === 'ready')?.callsign,
   "ramp's, pushing back": (sim) => sim.world.ramp.aircraft.find((r) => r.phase === 'pushback')?.callsign,
@@ -125,6 +128,21 @@ describe('removeAircraft (1.14 zap)', () => {
     stepUntil(sim, () => sim.world.ramp.aircraft.some((r) => r.callsign === 'DAL1' && r.phase === 'parked'));
     expect(sim.world.session).toEqual({ state: 'running' });
     expect(sim.world.rules.gridlocks).toEqual([]);
+  });
+
+  it('a ground aircraft with a crossing asked for (13R/31L on KE, in use in the 31s) leaves nothing behind', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    // Eastbound on A at the A/KF junction, then right on KE to 13R/31L's hold (tower.test.ts).
+    addAircraft(sim, { callsign: 'DAL4', type: 'B739', at: { kind: 'node', node: 'n13771028754', arrivedVia: 'w1356437398-n13771028753-n13771028754' } });
+    say(sim, 'DAL4 taxi pad KILO via A R:KE K4 K');
+    stepUntil(sim, () => sim.world.aircraft.some((a) => a.callsign === 'DAL4' && a.status === 'holding-short'));
+    say(sim, 'DAL4 request-crossing');
+    step(sim, 1);
+    expect(sim.world.tower.requests.map((r) => r.callsign)).toEqual(['DAL4']);
+    removeAircraft(sim, 'DAL4');
+    expect(leftovers(sim, 'DAL4')).toEqual([]);
+    step(sim, 100);
+    expect(sim.world.session).toEqual({ state: 'running' });
   });
 
   it("an arrival waiting at a ramp entrance with no gate (a B77W at T8's S, its one B77W gate taken) leaves nothing behind", () => {

@@ -1,12 +1,12 @@
 # STATUS
 
-_Last updated: 2026-12-18 (2)_
+_Last updated: 2026-12-18 (3)_
 
 ## Snapshot
 
-2 of 5 tasks done. Pilots stop short of an approved crosser's room: the 4s-31L strand at K is fixed, and the soak has
-no sim faults (993 takeoffs, HEAD 998; seed 9's 91 accepted and watched). Next is 3, unused runways are ground's to
-cross; 4 is also eligible.
+3 of 5 tasks done. Unused runways are ground's to cross: tower now asks only for runways the configuration uses (in
+the 31s soak, 31L only; it was 4L about 100 times a seed). The soak has no sim faults (1,002 takeoffs, task 2's 993;
+17 zaps, 12, the 5 new ones read: gates and slow lines). Next is 4, a crossing request for several aircraft.
 
 ## Completed
 
@@ -42,6 +42,25 @@ cross; 4 is also eligible.
     watch (BACKLOG, "Watch: soak seed 9's takeoffs").
   - P.18's "a departure can wait out a crossing that's waiting on it" (BACKLOG) is cleared by the turn-taking change.
 
+- [x] 3 — Unused runways are ground's to cross — done 2026-12-18 — verified:
+  - Built: `tower.ts` (`needsTower`, `crossingOnRoute`, R skips crossings that are ground's, unable "runway X isn't in
+    use: no approval needed"); `rules.ts` (not unauthorized); `waiting.ts` (`unused`); `delay.ts` (the player's);
+    `card.ts`; the bot crosses them itself; TEST's `west-27`; headers, PRD §4.5, `docs/terse-syntax.md`, the manual
+    test's doc re-derived (one step fewer).
+  - Tests, each seen red first: `rules.test.ts`, `tower.test.ts`, `waiting.test.ts`, `delay.test.ts`, a `card.test.ts`
+    row, the bot's T4 departure (KJFK). Existing tests changed with Q's approval (Deviations). typecheck exit 0; `npm
+    test` 1519 of 1519.
+  - `npm run test:smoke` 9 of 9, no unauthorized crossings; tower's crossings only of runways in use (31s: 31L; 4s: 31L
+    and 4L; 4s-4L: 4L). Takeoffs (task 2's): 31s 69, 61, 61 (69, 61, 57); 4s 52, 53, 56 (53, 53, 56); 4s-4L 37, 32,
+    31 (37, —, 39). 31s seed 3 first differs at t2915, 4s seed 1 at t32135: each a direct `cross` of a runway not in
+    use. 4s-4L seed 2's collision didn't recur. 4s-4L seed 3's drop is a bot gap (BACKLOG, "a departure re-timed near
+    its line's front"). The smoke's zaps are HEAD's (HEAD re-run in a scratch worktree).
+  - `npm run test:soak`: 10 seeds 180 min, no sim faults; 1,002 takeoffs, 17 zaps (HEAD re-run: 993, 12). By seed,
+    tree/HEAD: 111/106, 103/103, 91/94, 103/99, 103/103, 92/92, 98/103, 95/87, 91/91, 115/115. Seed 9: 91. Crossings:
+    31L only (HEAD: 4L 99–121 a seed too). The 5 new zaps (seed 3: EIN8310, ICE6852, AAL1985; seed 8: FIN2547,
+    EIN8225) are gates and slow lines, none with a crossing in it (`investigations/crossing-room.md`, task 3's
+    section). 19 of 20: `ramp-safety`'s T4 alley test timed out at 126 s under the soak's load; alone, 3 of 3.
+
 ## In Progress
 
 ## Blocked
@@ -66,7 +85,23 @@ cross; 4 is also eligible.
 - **A crossing held for room or crossing traffic doesn't take a turn from departures** (2; Q at plan approval). It's
   where seed 9 first differs from HEAD (t21216). Q (2026-12-18): "seed 9 stands", logged to watch in later soaks.
 
+- **Six more existing tests changed than the plan named** (3; Q, 2026-12-18: "pick a crossing that still requires
+  approval in one"). They asserted tower approving crossings of runways not in use: the bot's T4 departure (4L in the
+  31s), the scripted manual test and its doc (WJA3571's 4L at G), and `session.test.ts`'s 22L-22R, 4s-4L and 22s. All
+  now cross directly; 22L-22R also gained an arrival off 22L crossing 22R (in use) with R and tower's approval, the one
+  kept on the approval path. `params.test.ts`'s config list gained `west-27`. `remove-aircraft.test.ts`'s "crossing
+  asked for" phase is set up on its own (Q's pick): the 31s run had no tower requests in 40 min.
+- **In the default 31s, tower is rarely asked** (3; Q, 2026-12-18: "carry on as decided"). A 40-min run at 0.75: no
+  approvals, 19 crossings of 4L the bot gave itself. In the soak, 2–13 crossings a seed still go to tower (31L).
+- **The "still unauthorized" test is at hCS, not hJ** (3). J dead-ends at TEST's runway intersection, so no taxi route
+  crosses at hJ; the case is 27 itself (in use) in `west-27`. TEST has no 18/36-only hold whose way enters 9/27's area.
+- **The bot's test is the KJFK T4 departure, not a new TEST one** (3): the bot has no flows for TEST. That test went
+  red (no request any more) and is now asserted on the direct cross.
+- **With no route, R looks only at the first runway hold ahead** (3, mine): if it's ground's, tower says so; it doesn't
+  walk on past it.
+- **A runway not in use is named by its first end** (3): `designators`, as before, so tower says "runway 13L isn't in
+  use" of 13L/31R even where the pilot was told `cross 31R`.
+
 ## Next Up
 
-- 3 — Unused runways are ground's to cross (4, requesting a crossing for several aircraft, is eligible too: it waited
-  on 2)
+- 4 — Request a crossing for several aircraft at once

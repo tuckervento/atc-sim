@@ -22,8 +22,11 @@
 //     is still there at the end of the tick, and one cancelled first isn't.
 //   - Which approval: tower approves a crossing at one hold line ("cross 27 at C"), so it must
 //     be for that hold line. Crossing elsewhere is unauthorized.
-//   - From events, one per hold line passed, so it doesn't depend on runway areas (occupancy.ts):
-//     a hold line protecting two runways is one crossing.
+//   - From events, one per hold line passed, so a hold line protecting two runways is one crossing.
+//   - Only a crossing tower owns (tower.ts `needsTower`, crossings 3; Q, 2026-12-18): one whose way
+//     across passes through the area of a runway the configuration uses. That one question reads the
+//     runway areas (occupancy.ts), along the route from the hold line just passed. The rest are
+//     ground's: the player's clearance is all they need.
 //   - Not counted: an `entered-runway` without `cleared`. That's no crossing clearance at all
 //     (movement.ts stops at every runway hold line without one), so it isn't "on the player's
 //     instruction" (PRD §8.6).
@@ -55,6 +58,7 @@ import { footprintOf, polygonsOverlap } from './footprint.ts';
 import { countMistakes } from './mistakes.ts';
 import { LOOKAHEAD_M, TICK_HZ } from './movement.ts';
 import { placeOf, pointOf } from './track.ts';
+import { crossingOnRoute, needsTower } from './tower.ts';
 import { occupancyOf, RESTART_M, trafficStop, type Occupancy } from './traffic.ts';
 import type { Point } from '../airport/types.ts';
 import { emit, type Aircraft, type Gridlock, type RuleOrigin, type RuleParty, type RulesState, type SessionEndCause, type Sim, type SimEvent } from './world.ts';
@@ -99,6 +103,10 @@ function checkCrossings(sim: Sim, events: readonly SimEvent[]): void {
     if (e.type !== 'entered-runway' || !e.cleared) continue;
     const approved = sim.world.tower.approvals.some((a) => a.callsign === e.callsign && a.holdShort === e.holdShort);
     if (approved) continue;
+    // A runway the configuration doesn't use is ground's: no approval needed (crossings 3).
+    const ac = sim.world.aircraft.find((a) => a.callsign === e.callsign);
+    if (!ac) throw new Error(`${e.callsign} entered a runway this tick, but isn't here`);
+    if (!needsTower(sim, crossingOnRoute(sim, ac, e.holdShort))) continue;
     const crossing = { tick: e.tick, callsign: e.callsign, holdShort: e.holdShort, runways: [...e.runways] };
     sim.world.rules.unauthorizedCrossings.push(crossing);
     emit(sim, { type: 'unauthorized-crossing', ...crossing, runways: [...e.runways] });

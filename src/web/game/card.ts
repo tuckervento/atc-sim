@@ -136,6 +136,7 @@ function waitText(w: Waiting, tick: number): string {
     case 'crossing': {
       const rw = `runway ${w.runways.join(', ')}`;
       if (w.state === 'not-requested') return `at the hold line for ${rw}, no crossing requested (R asks tower)`;
+      if (w.state === 'unused') return `at the hold line for ${rw} (not in use): say "cross"`;
       if (w.state === 'requested') return `asked tower to cross ${rw}, no answer yet`;
       return `tower is holding its crossing of ${rw}${w.reason === null ? '' : `: ${w.reason}`}`;
     }

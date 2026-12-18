@@ -777,6 +777,28 @@ describe('crossing requests', () => {
     expect(answer(east, [], 'DAL4 request-crossing 4L')).toEqual(unable('no runway 4L at TEST'));
   });
 
+  it("skip runways the configuration doesn't use; for only those, tower says no approval is needed (TEST west-27; crossings 3)", () => {
+    const answer = (spawn: Parameters<typeof addAircraft>[1]['at'], commands: string[], request: string) => {
+      const sim = createSim(TEST, { seed: 1, configuration: 'west-27' });
+      addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: spawn });
+      for (const c of commands) transmit(sim, c);
+      transmit(sim, request);
+      drainEvents(sim);
+      return runUntil(sim, (e) => e.type.startsWith('crossing-'), 100).filter((e) => e.type.startsWith('crossing-'));
+    };
+    const unable = (reason: string) => [{ type: 'crossing-unable', tick: 30, callsign: 'DAL4', reason }];
+    const notInUse = unable("runway 18 isn't in use: no approval needed");
+    // Westbound on A: across 18/36 at hAE (not in use), then 27 at hDN. The request is for 27.
+    const west = { kind: 'node', node: 'aP2', arrivedVia: 'aP2-aE' } as const;
+    const route = ['DAL4 taxi hardstand via A D B G'];
+    expect(answer(west, route, 'DAL4 request-crossing')).toEqual([expect.objectContaining({ type: 'crossing-approved', runways: ['9/27'], holdShort: 'hDN' })]);
+    expect(answer(west, route, 'DAL4 request-crossing 18')).toEqual(notInUse);
+    // Eastbound on A: 18/36 is its only crossing, on its route or, with none, straight ahead.
+    const east = { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } as const;
+    expect(answer(east, ['DAL4 taxi 27 via A'], 'DAL4 request-crossing')).toEqual(notInUse);
+    expect(answer(east, [], 'DAL4 request-crossing')).toEqual(notInUse);
+  });
+
   it('acceptance: are approved when 31L is idle, and held for an arrival inside the window with the callback later (KJFK, 13R/31L on KE)', () => {
     const setUp = () => {
       const sim = createSim(KJFK, { seed: 1 });

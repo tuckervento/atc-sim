@@ -399,8 +399,8 @@ DAL4 request-crossing      → {"type":"crossing-request","callsign":"DAL4","run
 DAL4 request-crossing 31R  → {"type":"crossing-request","callsign":"DAL4","runway":"31R"}
 ```
 
-`runway: null` means the next runway crossing on the aircraft's route, or the next runway ahead
-of it if it has no route (PRD §4.5). In the game this comes from the R key (T until 3A.8). The
+`runway: null` means the next runway crossing on the aircraft's route that tower owns (one of a
+runway in use; crossings 3), or the next runway ahead of it if it has no route (PRD §4.5). In the game this comes from the R key (T until 3A.8). The
 terse form exists for the console and for tests.
 
 ### Tug (not a radio call; 3A.8)
@@ -553,9 +553,12 @@ one needs to change it, update this section and note it in STATUS.
     tower's approval doesn't move the aircraft.
   - `crossing-held` with a reason ("traffic on final", "landing traffic", "departing traffic"),
     then `crossing-approved` as a callback once it's clear.
-  - `crossing-unable` when there's no such crossing, or the aircraft isn't ground's.
-  - It's for the next runway hold line on the route; with no route, the next one straight
-    ahead; with a runway (`request-crossing 31R`), the next one for that runway.
+  - `crossing-unable` when there's no such crossing, or the aircraft isn't ground's; or when the
+    only such crossing is of a runway the configuration doesn't use ("runway 4L isn't in use: no
+    approval needed"). Those are ground's: the player's `cross` is all they need (crossings 3).
+  - It's for the next runway hold line on the route whose crossing is tower's (it passes through
+    the area of a runway in use), skipping ones that are ground's; with no route, the next one
+    straight ahead; with a runway (`request-crossing 31R`), the next such one for that runway.
   - An approval is withdrawn (`crossing-cancelled`) if it isn't used within a minute, or if an
     arrival reaches its decision point before the aircraft has entered the runway. Crossing
     after that is unauthorized.

@@ -100,7 +100,7 @@ describe('activeRunways', () => {
   it('uses the first configuration when there is no default, and none when there are none', () => {
     const { defaultConfiguration: _, ...noDefault } = TEST;
     // "east" first, so the first is not also the default: depart 9, land 18.
-    const eastFirst = { ...noDefault, configurations: [...TEST.configurations].reverse() };
+    const eastFirst = { ...noDefault, configurations: [...TEST.configurations.filter((c) => c.id === 'east'), ...TEST.configurations.filter((c) => c.id !== 'east')] };
     expect(eastFirst.configurations[0]?.id).toBe('east');
     expect(activeRunways(eastFirst)).toEqual(
       new Map([
