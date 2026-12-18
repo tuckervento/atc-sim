@@ -3,11 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
-import { indexAirport, type AirportIndex } from '../../airport/graph.ts';
+import { edgeLength, indexAirport, withConfiguration, type AirportIndex } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step, type Sim, type SimEvent } from '../sim.ts';
 import { parseTerse } from '../terse.ts';
+import { SPACING_M } from '../traffic.ts';
 import { createBot, opposedBy, type Bot } from './bot.ts';
 import { configuredExits, flowRules } from './flows.ts';
 import { KJFK_FLOWS } from './kjfk-flows.ts';
@@ -474,5 +475,55 @@ describe("the bot's opposing-use check (Q's decision 3)", () => {
     const upQ = { nodes: ['n4057465074', 'n1743999301', 'n45345623'], edges: ['w1356437397-n4057465074-n1743999301', 'w5786123-n1743999301-n45345623'] };
     expect(opposedBy(sim, 'ME', upQ)).toBe(false);
     expect(opposedBy(sim, 'ME', upQ, RULES)).toBe(true);
+  });
+});
+
+describe("a short first line overflows (runway-configs 3.6, Q: 4s-31L's K4 line, then KD, then KE)", () => {
+  // Landing 4R, departing 31L only, from 4s-31L's three lines, so every departure is 31L's.
+  const config = kjfkOverrides.configurations.add.find((c) => c.id === '4s-31L');
+  const [r4R, , r31L] = config?.runways ?? [];
+  if (!config || !r4R || !r31L) throw new Error("4s-31L has 4R, 4L and 31L");
+  const ONLY_31L = indexAirport(withConfiguration(loadAirport(kjfkBase, { ...kjfkOverrides, configurations: { add: [{ ...config, id: 'only-31L', runways: [r4R, r31L] }] } }), 'only-31L'));
+  const k4 = ONLY_31L.airport.departureLines.find((l) => l.id === 'line31L-K4');
+  if (!k4) throw new Error('no K4 line');
+  const k4LengthM = k4.edges.reduce((sum, id) => {
+    const edge = ONLY_31L.edges.get(id);
+    if (!edge) throw new Error(`no edge ${id}`);
+    return sum + edgeLength(ONLY_31L, edge);
+  }, 0);
+
+  it("B77Ws from T4 and T1 at once: K4's line never holds more than fit nose to tail, and the rest go to KD and KE", () => {
+    const sim = createSim(ONLY_31L, { seed: 1 });
+    // Every fourth stand a B77W can leave: two B77Ws side by side (g632238190 and 191) block each other's push.
+    const gates = ONLY_31L.airport.gates
+      .filter((g) => g.terminal === 'T4' || g.terminal === 'T1')
+      .filter((g) => {
+        const plans = departurePlansFor(sim, g.id, 'B77W');
+        return !('unable' in plans) && plans.length > 0;
+      })
+      .filter((_, i) => i % 4 === 0)
+      .slice(0, 6)
+      .map((g) => g.id);
+    expect(gates).toHaveLength(6);
+    gates.forEach((gate, i) => addAircraft(sim, { callsign: `BAW${i + 1}`, type: 'B77W', at: { kind: 'gate', gate } }));
+    const bot = createBot(sim, { flows: flowRules(ONLY_31L, KJFK_FLOWS, configuredExits(ONLY_31L)) });
+    const lineOf = new Map<string, string>();
+    let off = 0;
+    for (let t = 0; t < 45 * 600 && off < 6; t++) {
+      step(sim, 1);
+      const events = drainEvents(sim);
+      off += events.filter((e) => e.type === 'took-off').length;
+      bot.step(events);
+      const onK4 = sim.world.aircraft.filter((a) => !a.airborne && a.clearance?.path.destination.kind === 'runway' && a.clearance.path.destination.departureLine === 'line31L-K4');
+      for (const a of sim.world.aircraft) {
+        const d = a.clearance?.path.destination;
+        if (d?.kind === 'runway' && d.departureLine) lineOf.set(a.callsign, d.departureLine);
+      }
+      const nose2tail = onK4.reduce((sum, a) => sum + a.lengthM, 0) + SPACING_M * (onK4.length - 1);
+      if (onK4.length > 1) expect(nose2tail, `tick ${t}: ${onK4.map((a) => a.callsign).join(', ')}`).toBeLessThanOrEqual(k4LengthM);
+    }
+    console.info('lines:', [...lineOf].map(([cs, l]) => `${cs} ${l}`).join(', '), '| bot said:', bot.said.join(' | '));
+    expect(off).toBe(6);
+    expect(new Set(lineOf.values())).toEqual(new Set(['line31L-K4', 'line31L-KD', 'line31L-KE']));
   });
 });

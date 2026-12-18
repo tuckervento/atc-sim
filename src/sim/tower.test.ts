@@ -523,6 +523,22 @@ describe('a takeoff that starts past a crossing runway (runway-configs 2.2)', ()
     expect(events.filter((e) => e.type === 'go-around')).toEqual([]);
   });
 
+  it("acceptance (runway-configs 3.6): in 4s-31L, 31L from K4's line, with a 4L arrival on short final: it lines up before the arrival lands and rolls before it's clear, and the arrival lands", () => {
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s-31L')), { seed: 1 });
+    // On K4 at K/K4, just across 31L from K: the back of K4's line.
+    addAircraft(sim, { callsign: 'DEP1', type: 'A320', role: 'departure', at: { kind: 'node', node: 'n4057398142', arrivedVia: 'w162510739-n45352545-n4057398142' } });
+    transmit(sim, 'DEP1 taxi 31L via K4, monitor tower');
+    runUntil(sim, (e) => e.type === 'arrived' && e.callsign === 'DEP1', 1500);
+    addAircraft(sim, { callsign: 'ARR1', type: 'A320', at: { kind: 'final', runwayEnd: '4L', distanceM: 2400 } });
+    const left = new Set(['took-off', 'clear-of-runway']);
+    const events = runUntil(sim, (e) => left.delete(e.type) && left.size === 0, 3000);
+    const landed = tickOf(events, 'ARR1', 'landed');
+    expect(tickOf(events, 'DEP1', 'lining-up')).toBeLessThan(landed);
+    expect(tickOf(events, 'DEP1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'ARR1', 'clear-of-runway'));
+    expect(events.find((e) => e.type === 'took-off')).toMatchObject({ callsign: 'DEP1', runwayEnd: '31L' });
+    expect(events.filter((e) => e.type === 'go-around')).toEqual([]);
+  });
+
   it('31L from Z, the crossing still ahead of it: it waits for the 4L arrival to land and pass the crossing, as before', () => {
     const events = withLandingOn4L(FROM_Z);
     const passed = events.find((e) => e.type === 'crossed-runway' && e.callsign === 'ARR1' && e.runway === '13R/31L');

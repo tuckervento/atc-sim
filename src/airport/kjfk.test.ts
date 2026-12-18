@@ -139,6 +139,29 @@ describe('KJFK', () => {
     expect(lines.map((l) => l.id)).toEqual(['line4L', 'line4L-K2']);
   });
 
+  it("has 4s-31L (runway-configs 3.6, Q): 4s-4L's runways, and 31L departing from K4 (crossing 31L at K, stacking on K4, lining up from KE's south side), KD and KE, K4's first for the bot", () => {
+    const k4 = KJFK.departureLines.find((l) => l.id === 'line31L-K4');
+    expect([k4?.runwayEnd, k4?.holdShort, k4?.edges, k4?.exits]).toEqual([
+      '31L',
+      'h5969626555',
+      ['w551324788-n4057398142-n5969626556', 'w551324788-n5969626556-n4057398141', 'w5786872-n4057398141-n5969626555'],
+      [{ taxiway: 'K', node: 'n4057398142', edge: 'w162510739-n4057398142-n4059009286' }],
+    ]);
+    const c = KJFK.configurations.find((x) => x.id === '4s-31L');
+    expect(c?.name).toBe('Land 4R and 4L, depart 4L and 31L');
+    const exits4L = ['x4L-U1298', 'x4L-U1714', 'x4L-GG', 'x4L-U2125', 'x4L-J', 'x4L-U2637', 'x4L-G', 'x4L-H'];
+    expect(c?.runways.map((u) => [u.end, u.roles, u.arrivalPriority, u.arrivalExits, u.exitOrder, u.departureLines])).toEqual([
+      ['4R', ['arrivals'], undefined, ['x4R-F', 'x4R-FA', 'x4R-E'], ['x4R-F', 'x4R-FA', 'x4R-E'], undefined],
+      ['4L', ['arrivals', 'departures'], undefined, exits4L, exits4L, undefined],
+      ['31L', ['departures'], undefined, undefined, undefined, ['line31L-K4', 'line31L-KD', 'line31L-KE']],
+    ]);
+    expect(c?.peakTraffic).toEqual({ arrivalsPerHour: { '4R': 24, '4L': 12 }, departuresPerHour: 30 });
+    // The bot aims at an end's first line (routes.ts goalOf): K4's, which comes first in the data.
+    const lines = indexAirport(withConfiguration(KJFK, '4s-31L')).airport.departureLines;
+    expect(lines.filter((l) => l.runwayEnd === '31L').map((l) => l.id)).toEqual(['line31L-K4', 'line31L-KD', 'line31L-KE']);
+    expect(lines.filter((l) => l.runwayEnd === '4L').map((l) => l.id)).toEqual(['line4L', 'line4L-K2']);
+  });
+
   it('has runways 4L/22R, 4R/22L, 13L/31R and 13R/31L, each a valid centerline with its tower position', () => {
     expect(KJFK.runways.map((r) => [r.id, r.ends[0].designator, r.ends[1].designator, r.towerPosition])).toEqual([
       ['4L/22R', '4L', '22R', 'twr-123.9'],

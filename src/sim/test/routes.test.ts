@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
-import { edgesAt, indexAirport, type AirportIndex } from '../../airport/graph.ts';
+import { edgesAt, indexAirport, withConfiguration, type AirportIndex } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { RunwayExit } from '../../airport/types.ts';
 import { resolveRoute, type RoutePath, type RouteStart } from '../route.ts';
@@ -51,6 +51,23 @@ describe('KJFK departure routes, keeping the flows', () => {
     expect(compliant(KJFK, RULES, found.path)).toBe(true);
     expect(crossings(found.path)).toEqual(['4L/22R']);
     expect(found.path.destination).toMatchObject({ kind: 'runway', runwayEnd: '31L' });
+  });
+
+  it("4s-31L: to 31L, the end's first line (K4's); to a line named, that line (runway-configs 3.6, for the bot's overflow)", () => {
+    const index = indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s-31L'));
+    const rules = flowRules(index, KJFK_FLOWS, configuredExits(index));
+    const handoff = index.airport.rampHandoffs.find((h) => h.name === 'KG');
+    const lane = handoff && edgesAt(index, handoff.node).find((e) => e.kind === 'rampLane');
+    if (!handoff || !lane) throw new Error('KG has no ramp lane');
+    const start = { node: handoff.node, arrivedVia: lane.id, terminal: 'T4' };
+    const line = (goal: RouteGoal) => {
+      const found = findRoute(index, start, goal, rules);
+      return found?.path.destination.kind === 'runway' ? found.path.destination.departureLine : null;
+    };
+    expect(line({ kind: 'runway', end: '31L' })).toBe('line31L-K4');
+    expect(line({ kind: 'runway', end: '31L', line: 'line31L-KD' })).toBe('line31L-KD');
+    expect(line({ kind: 'runway', end: '31L', line: 'line31L-KE' })).toBe('line31L-KE');
+    expect(() => findRoute(index, start, { kind: 'runway', end: '31L', line: 'line31L-Z' }, rules)).toThrow(/line31L-Z/);
   });
 });
 

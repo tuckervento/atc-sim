@@ -192,4 +192,16 @@ export const KJFK_ROUTE_VERDICTS: VerdictGroup[] = [
       { number: 67, title: 'x31R-U3 to T7 A1', from: 'x31R-U3', to: ['T7 A1'], class: 'long' },
     ],
   },
+  {
+    // T4 to 4s-31L's K4 line (runway-configs 3.6)
+    verdict: 'accept',
+    say: 'KF L:A J R:K R:K4 R:KE (or L:B R:K R:K4 R:KE), crossing 31L at K.',
+    reason:
+      "The short way (KF B KE, 477 m) crosses 31L on KE and meets the K4 line's hold from the runway side, facing away. The line is entered at its back, K/K4, after crossing at K (Q, 2026-12-18).",
+    turns: [],
+    trips: [
+      { number: 68, title: 'T4 KF to line31L-K4', from: 'T4 KF', to: ['line31L-K4'], class: 'long' },
+      { number: 69, title: 'T4 KG to line31L-K4', from: 'T4 KG', to: ['line31L-K4'], class: 'long' },
+    ],
+  },
 ];

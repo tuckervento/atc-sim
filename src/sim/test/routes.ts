@@ -26,7 +26,7 @@
 // Results are cached per airport, flow rules, start and goal.
 
 import { edgeLength, edgePolyline, edgesAt, otherEnd, type AirportIndex } from '../../airport/graph.ts';
-import type { Edge, EdgeId, HoldingAreaId, NodeId, RampHandoffId, RunwayEndDesignator, TerminalId } from '../../airport/types.ts';
+import type { DepartureLineId, Edge, EdgeId, HoldingAreaId, NodeId, RampHandoffId, RunwayEndDesignator, TerminalId } from '../../airport/types.ts';
 import type { RouteItem, Taxi, Turn } from '../commands.ts';
 import { CONNECTOR_MAX_TURN_DEG, resolveRoute, turnPicks, type RoutePath, type RouteStart } from '../route.ts';
 import { placeOf } from '../track.ts';
@@ -34,7 +34,8 @@ import type { Aircraft } from '../world.ts';
 import type { FlowRules } from './flows.ts';
 
 export type RouteGoal =
-  | { kind: 'runway'; end: RunwayEndDesignator }
+  /** To the end's first departure line in use, or to `line`, one of the end's (runway-configs 3.6: the bot's overflow). */
+  | { kind: 'runway'; end: RunwayEndDesignator; line?: DepartureLineId }
   | { kind: 'ramp'; terminal: TerminalId; handoff: RampHandoffId }
   /** A holding area by id, any of its spots: the resolver picks the nearest along the way in. */
   | { kind: 'holding'; area: HoldingAreaId };
@@ -97,7 +98,7 @@ export function findRoute(index: AirportIndex, start: RouteStart, goal: RouteGoa
   if (!byRules) caches.set(index, (byRules = new Map()));
   let cache = byRules.get(rules);
   if (!cache) byRules.set(rules, (cache = new Map()));
-  const key = `${start.node}|${start.arrivedVia ?? ''}|${start.terminal ?? ''}|${goal.kind}:${goal.kind === 'runway' ? goal.end : goal.kind === 'ramp' ? `${goal.terminal}/${goal.handoff}` : goal.area}`;
+  const key = `${start.node}|${start.arrivedVia ?? ''}|${start.terminal ?? ''}|${goal.kind}:${goal.kind === 'runway' ? `${goal.end}/${goal.line ?? ''}` : goal.kind === 'ramp' ? `${goal.terminal}/${goal.handoff}` : goal.area}`;
   if (cache.has(key)) return cache.get(key) ?? null;
   const found = search(index, start, goal, rules);
   cache.set(key, found);
@@ -147,12 +148,13 @@ interface Target {
 
 function goalOf(index: AirportIndex, goal: RouteGoal): Target {
   if (goal.kind === 'runway') {
-    const line = index.airport.departureLines.find((l) => l.runwayEnd === goal.end);
-    if (!line) throw new Error(`no departure line for ${goal.end}`);
+    const lines = index.airport.departureLines.filter((l) => l.runwayEnd === goal.end);
+    const line = goal.line === undefined ? lines[0] : lines.find((l) => l.id === goal.line);
+    if (!line) throw new Error(goal.line === undefined ? `no departure line for ${goal.end}` : `${goal.line} isn't one of ${goal.end}'s lines in use (${lines.map((l) => l.id).join(', ') || 'none'})`);
     const hold = index.airport.holdShorts.find((h) => h.id === line.holdShort);
     const last = line.edges.at(-1);
     if (!hold || last === undefined) throw new Error(`line ${line.id}: no front hold`);
-    return { nodes: new Set([hold.node]), via: new Set([last]), destination: (p) => p.destination.kind === 'runway' && p.destination.runwayEnd === goal.end };
+    return { nodes: new Set([hold.node]), via: new Set([last]), destination: (p) => p.destination.kind === 'runway' && p.destination.runwayEnd === goal.end && (goal.line === undefined || p.destination.departureLine === goal.line) };
   }
   if (goal.kind === 'holding') {
     const area = index.airport.holdingAreas.find((a) => a.id === goal.area);

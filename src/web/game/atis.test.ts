@@ -75,6 +75,17 @@ describe('the ATIS readout (3C.1)', () => {
     }
   });
 
+  it("names 4s-31L's runways, with a wind that suits 4: from 20–70 (runway-configs 3.6)", () => {
+    const s = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s-31L'), { seed: 4, errors: 'low' });
+    expect(atisReadout(s).lines.find((l) => l.label === 'Runways in use')?.value).toBe('Landing 4R and 4L, departing 4L and 31L');
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const letter of ['A', 'K', 'Z']) {
+        atisOf(s.sim).letter = letter;
+        expect(atisReadout({ ...s, seed }).lines[1]?.value, `seed ${seed} ${letter}`).toMatch(/^0(2|3|4|5|6|7)0° at \d+ knots/);
+      }
+    }
+  });
+
   it("gives TEST's west, landing 27 and 36, a wind between them (315°): from 300–350 (runway-configs 3.4)", () => {
     const s = createSession(loadAirport(testAirport), { seed: 4, errors: 'low' });
     for (let seed = 1; seed <= 40; seed++) {

@@ -108,6 +108,7 @@ included). No file was changed. The tasks still have to make them, and run the b
 | **Accepted:** Quebec's other stand lanes | #35–39, 41–45 (10) | Along Q, `Q Q1 Q2` and `Q Q2 Q1` already go through the pad, by the nearest lane. If a plane is parked on it, no other lane can be picked. |
 | **Accepted:** Zulu's 31L line, straight from a ramp | #64 | `taxi pad ZULU via … Z`, then `taxi 31L via Z`, routes from all 34 ramp starts. Flown in the sim from NA (A320 and B77W, the 31s and the 4s): takes off on 31L from the pad's side. |
 | **Accepted:** 31R exits C5, U2311 and U3 | #65–67 | They go round by C1 and U1. |
+| **Accepted** (runway-configs 3.6, Q 2026-12-18): T4 to 4s-31L's K4 line | #68 (KF), #69 (KG) | Said plainly, `taxi 31L via KF L:A J R:K R:K4 R:KE`, 1,079 m (KG 1,178 m), against a shortest of 477 m (575 m). The short way is `KF B KE`: up KE through 13R/31L's area to the line's hold (`n5969626555`) from the runway side, facing away. Every sayable way crosses 31L at K and enters the line at its back, K/K4: 1,079–1,364 m. |
 
 **1.3, as built** (Q approved the narrower rule, 2026-12-16). A flat 120° lets the pilot onto the branch
 built for the other way along the next taxiway, which is what the 90° limit was for: SA to B then asks which

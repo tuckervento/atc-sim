@@ -19,6 +19,7 @@ describe('setupChoices', () => {
       ['13s', 'Land 13L, depart 13R'],
       ['13L-22L', 'Land 13L and 22L, depart 13R'],
       ['4s-4L', 'Land 4R and 4L, depart 4L'],
+      ['4s-31L', 'Land 4R and 4L, depart 4L and 31L'],
     ]);
     expect(c.configurations[0]?.levels).toEqual([
       { level: 'light', arrivalsPerHour: 10, departuresPerHour: 10.25 },

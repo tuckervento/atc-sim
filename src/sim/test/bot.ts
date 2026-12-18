@@ -8,7 +8,11 @@
 //   At most MAX_UNACCEPTED cleared to an end with a short line and not yet tower's (31R's line is
 //   473 m long; 4L's in the 4s about 1.1 km, 3A.14), and
 //   none newly to 31R while a 31R crossing is held (31R's gaps are scarce: 1.14's F2). Handed to
-//   tower with the taxi: "taxi 31L via KF L:B R:J R:Z, monitor tower".
+//   tower with the taxi: "taxi 31L via KF L:B R:J R:Z, monitor tower". To an end's first line in use,
+//   except where that line is in OVERFLOW_FROM (4s-31L's short K4 line, runway-configs 3.6, Q): then to
+//   the first of the end's lines, in order, with room for it (the departures already sent there and not
+//   yet off, nose to tail SPACING_M apart, and this one, within the line's length; any line takes one),
+//   and to none of them, like a capped end, while all are full.
 // - Arrivals: on `clear-of-runway`, the same tick (its exit's guard stays up while it sits there,
 //   exit-guards.ts), to a ramp entrance of its terminal if ramp has a gate for it (`gatesFor`):
 //   arrival-marked entrances first, then "both" (BOTH_PENALTY_M), then departure-marked
@@ -40,11 +44,12 @@
 // command the sim answers with unable, ambiguous or crossing-unable is a bot bug, and throws.
 
 import { edgeLength, type AirportIndex } from '../../airport/graph.ts';
-import type { EdgeId, HoldingArea, HoldingAreaId, NodeId, RampHandoff, RunwayEndDesignator } from '../../airport/types.ts';
+import type { DepartureLineId, EdgeId, HoldingArea, HoldingAreaId, NodeId, RampHandoff, RunwayEndDesignator } from '../../airport/types.ts';
 import { applyCommand } from '../apply.ts';
 import { bodySpans } from '../occupancy.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
 import { releaseWindow } from '../release.ts';
+import { SPACING_M } from '../traffic.ts';
 import { parseTerse } from '../terse.ts';
 import { groundStopOf } from '../traffic-manager.ts';
 import { placeOf, pointOf } from '../track.ts';
@@ -109,6 +114,12 @@ export const MAX_UNACCEPTED: Readonly<Record<string, number>> = { '31R': 5, '4L'
  * scarce gaps; 4L's in the 4s, which every arrival crosses, 3A.14).
  */
 export const HOLD_WHILE_CROSSING_HELD: ReadonlySet<string> = new Set(['31R', '4L']);
+/**
+ * First lines too short for the bot's queue to one end, which then overflows to the end's next lines (runway-configs
+ * 3.6, Q): 4s-31L's K4 line, about 330 m on the far side of 31L. A departure crossing 31L at K into a full line
+ * stops on the runway and holds the line's takeoff (soak seed 1, 4s-31L at 36 / 30).
+ */
+export const OVERFLOW_FROM: ReadonlySet<DepartureLineId> = new Set(['line31L-K4']);
 /** How much farther an entrance arrivals share with departures counts as, against an arrival-only one. */
 export const BOTH_PENALTY_M = 1500;
 /** Departure-marked entrances last: only where the others reach no gate (C3 seed 1, QTR9717 at T8's TA). */
@@ -142,7 +153,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
    * Departures cleared, by callsign: their runway end, whether tower has them yet, and whether
    * the handoff is still to say (a release window to open: handOffDue, 3B.2).
    */
-  const departures = new Map<string, { end: RunwayEndDesignator; accepted: boolean; handoffDue: boolean }>();
+  const departures = new Map<string, { end: RunwayEndDesignator; line: DepartureLineId | null; accepted: boolean; handoffDue: boolean }>();
   /** Arrivals cleared to a ramp entrance, not yet ramp's: the entrance. */
   const arrivalsTo = new Map<string, string>();
   /** Open crossing requests. */
@@ -247,21 +258,44 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
 
   // ---- Routes and their candidates ----
 
-  function departureChoices(ac: Aircraft): { route: FoundRoute; end: RunwayEndDesignator; score: number }[] {
+  /**
+   * The line to send `ac` to at `end`: undefined, the end's first (no overflow there); null, every line full
+   * (OVERFLOW_FROM).
+   */
+  function overflowLine(ac: Aircraft, end: RunwayEndDesignator): DepartureLineId | null | undefined {
+    const lines = index.airport.departureLines.filter((l) => l.runwayEnd === end);
+    if (!OVERFLOW_FROM.has(lines[0]?.id ?? '')) return undefined;
+    for (const line of lines) {
+      const sent = [...departures].filter(([, d]) => d.line === line.id).map(([cs]) => aircraft(cs)?.lengthM ?? 0);
+      if (sent.length === 0) return line.id;
+      const lengthM = line.edges.reduce((sum, id) => {
+        const edge = index.edges.get(id);
+        if (!edge) throw new Error(`bot: line ${line.id} has no edge ${id}`);
+        return sum + edgeLength(index, edge);
+      }, 0);
+      if (sent.reduce((sum, m) => sum + m + SPACING_M, 0) + ac.lengthM <= lengthM) return line.id;
+    }
+    return null;
+  }
+
+  function departureChoices(ac: Aircraft): { route: FoundRoute; end: RunwayEndDesignator; line: DepartureLineId | null; score: number }[] {
     const start = routeStart(ac);
     const ends = sim.tower.ends;
     const queued = (end: string) => [...departures.values()].filter((d) => d.end === end).length;
     const unaccepted = (end: string) => [...departures.values()].filter((d) => d.end === end && !d.accepted).length;
     const crossingHeld = (runway: string) => [...requests.values()].some((r) => r.held && r.runways.includes(runway));
-    const out: { route: FoundRoute; end: RunwayEndDesignator; score: number }[] = [];
+    const out: { route: FoundRoute; end: RunwayEndDesignator; line: DepartureLineId | null; score: number }[] = [];
     for (const [end, setup] of ends) {
       if (!setup.departures) continue;
       const cap = MAX_UNACCEPTED[end];
       if (cap !== undefined && unaccepted(end) >= cap) continue;
       if (HOLD_WHILE_CROSSING_HELD.has(end) && crossingHeld(setup.runway)) continue;
-      const route = findRoute(index, start, { kind: 'runway', end }, options.flows);
+      const line = overflowLine(ac, end);
+      if (line === null) continue;
+      const route = findRoute(index, start, line === undefined ? { kind: 'runway', end } : { kind: 'runway', end, line }, options.flows);
       if (!route) continue;
-      out.push({ route, end, score: route.lengthM / TAXI_MPS + queued(end) * (HEADWAY_S[end] ?? 120) });
+      const to = route.path.destination;
+      out.push({ route, end, line: to.kind === 'runway' ? (to.departureLine ?? null) : null, score: route.lengthM / TAXI_MPS + queued(end) * (HEADWAY_S[end] ?? 120) });
     }
     return out.sort((a, b) => a.score - b.score);
   }
@@ -359,7 +393,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     const later = go !== null && go - HANDOFF_LEAD_S * 10 > reachTick;
     parkedAt.delete(ac.callsign);
     say(`${ac.callsign} taxi ${pick.end} via ${pick.route.via}${later ? '' : ', monitor tower'}`);
-    departures.set(ac.callsign, { end: pick.end, accepted: false, handoffDue: later });
+    departures.set(ac.callsign, { end: pick.end, line: pick.line, accepted: false, handoffDue: later });
     return true;
   }
 
