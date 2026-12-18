@@ -4,8 +4,8 @@ import { configDefaults, defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     // And the 4s' seeds 1-3 (3A.14), not yet in the full soak, and those of the configuration being
-    // built (runway-configs: the 13s, 3.3), until 4.1 settles the routine set.
-    include: ['src/web/soak/soak-0[123].soak.ts', 'src/web/soak/smoke-4s-0[123].smoke.ts', 'src/web/soak/smoke-13s-0[123].smoke.ts'],
+    // built (runway-configs: 13L-22L, 3.4), until 4.1 settles the routine set.
+    include: ['src/web/soak/soak-0[123].soak.ts', 'src/web/soak/smoke-4s-0[123].smoke.ts', 'src/web/soak/smoke-13L-22L-0[123].smoke.ts'],
     provide: { deep: false, soakMinutes: 120 },
     exclude: [...configDefaults.exclude, 'spikes/**'],
     environment: 'node',

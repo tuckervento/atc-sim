@@ -1,14 +1,15 @@
 # STATUS
 
-_Last updated: 2026-12-17 (3.3)_
+_Last updated: 2026-12-17 (3.4)_
 
 ## Snapshot
 
-12 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
-failures are left, all accepted. Three new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
+13 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
+failures are left, all accepted. Four new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
-collision, 3A.23's kind; and the 13s (3.3, peak 32 and 25). Approach holds now bind by the runway end whose approach
-they guard. Next is 3.4: land 13L and 22L, depart 13R.
+collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); and 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
+one departing runway's metering holds it there). ATIS centres its wind between the landing runways. Next is 3.5: land
+4R and 4L, depart 4L.
 
 ## Completed
 
@@ -203,6 +204,25 @@ they guard. Next is 3.4: land 13L and 22L, depart 13R.
   - In the browser: `?config=13s` plays, "13L ARR · 13R DEP", metering at 5.
   - **Not run:** the 4s' long soak.
 
+- [x] 3.4 — `13L-22L`: land 13L and 22L, depart 13R — done 2026-12-17 — verified:
+  - **The data:** the 13s' exits for 13L, 22L-22R's for 22L, all four 13R lines; peak 20 + 12 arrivals and 25 departures
+    an hour, [Unverified], sized within metering (Q). Q's figure is about 60; one departing end takes about 22-24 an
+    hour, so arrivals stop near 32. Sizing table in KJFK-notes.md, "13L-22L in the data". No bot change.
+  - **ATIS:** the wind is centred on the mean of the landing ends' headings, rounded to the degree (`windHeading`):
+    13L-22L 175°, so 160-210°. Every runway number 1-36 alone gives its old heading (scratch check, 0 of 36 differ).
+  - **Four new tests,** each seen failing first: the data (`kjfk.test.ts`); ATIS for 13L-22L (gave 140°) and for TEST's
+    west, landing 27 and 36 (gave 280°, now 300-350°); the session (lands 13L and 22L, takes off 13R), seen failing with
+    the committed data put back for one run.
+  - **Existing tests changed, as the plan named:** setup and airports list 13L-22L. The four KJFK ATIS tests pass unchanged.
+  - typecheck exit 0; `npm test` **1493 of 1493**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits 0
+    with the same 20 accepted failures, and all 514 of 13L-22L's trips work said plainly.
+  - **The 31s and 4s:** `withConfiguration` for each, less its configuration list, byte-identical before and after.
+  - Smoke **9 of 9**: the 31s' and 4s' lines the same as at 3.3 (69, 60, 57; 51, 53, 58); 13L-22L's seeds clean, 42, 43,
+    41 takeoffs and 63, 63, 62 landings, no zaps.
+  - In the browser (headless Chrome, the DevTools browser being in use): the setup screen lists "Land 13L and 22L, depart
+    13R" with peak 32 and 25; `?config=13L-22L&seed=1` plays, "13L ARR · 22L ARR · 13R DEP", OUT 5/5, no console errors.
+  - **Not run:** the 31s' long soak (no aircraft behaviour changes there: see the identity check), and the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -317,7 +337,15 @@ they guard. Next is 3.4: land 13L and 22L, depart 13R.
   task.
 - **The 22s' smoke left the routine set** (3.3): `vitest.smoke.config.ts` runs the configuration being built. Its
   files stay, seed 3 still expecting its collision.
+- **13L-22L's peak is 20 + 12 and 25, not ~60** (3.4; Q, 2026-12-17): sized within today's metering, as the 13s were.
+  A per-configuration metering limit (3.1 measured 8 out) is still the way to more, if Q wants it after playing.
+- **ATIS's wind is centred between the landing runways** (3.4; Q, 2026-12-17), not on the first one's heading. KJFK's
+  other five read as before; TEST's west (27 and 36) moved from 250-300° to 300-350°. Flavour only.
+- **Sizing used the soak's settings** (3.4): the plan's command left out `--releases 0.4 --traffic-manager peak`, so the
+  first three sweeps played a lighter game (45-48 takeoffs, not 41-43). Rerun with them, 20 + 12 still came out best, and
+  its sweep matches its smoke seed for seed. Size with those flags from here on.
+- **The 13s' smoke left the routine set** (3.4), as the 22s' did at 3.3.
 
 ## Next Up
 
-- 3.4 — `13L-22L`: land 13L and 22L, depart 13R
+- 3.5 — `4s-4L`: land 4R and 4L, depart 4L

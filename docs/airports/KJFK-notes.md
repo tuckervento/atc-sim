@@ -309,7 +309,7 @@ the geometry, checked with Q on the map sheet.
 
 **Approved by Q on 2026-12-17 for all six runways: 22L, 22R, 13L, 4L, 13R and 31L.** Tasks 3.1–3.6 add this to the
 airport data: 22L's exits and 22R's lines since 3.1, 22R's exits and 31L's lines past the crossing since 3.2, 13L's exits
-and 13R's lines since 3.3 (below), the rest not yet. Q ruled from a numbered map sheet,
+and 13R's lines since 3.3 (below, and used again by 13L-22L since 3.4), the rest not yet. Q ruled from a numbered map sheet,
 and `#` is the number on it. The ids are the ones the data uses, or will.
 
 Times are threshold to clear, from the sim's own rollout (`tower.ts` `rolloutOccupancy`). An unnamed exit is called by its
@@ -477,6 +477,29 @@ Land 13L, depart 13R: the exits and lines above.
 - **No bot rule.** All 388 of the 13s' trips work said plainly.
 - **`taxi 13R` in the configurations that don't use it** now reaches 13R's lines, as `taxi 22R` and `taxi 4L` do in the
   31s (Q, 3.3); before, "runway 13R has no departure line".
+
+### 13L-22L in the data (runway-configs 3.4, 2026-12-17)
+
+Land 13L and 22L, depart 13R: the 13s' exits and lines with 22L-22R's exits for 22L. No new exits or lines.
+- **Peak 20 arrivals on 13L, 12 on 22L and 25 departures an hour, [Unverified]**, sized in the sim. Q's figure is about
+  60 arrivals; the gap is the ramp's metering (Q, 3.4: size within it, as the 13s). With one departing end, 5 departures
+  out at once gives about 22-24 takeoffs an hour, and about three in four arrivals turn round and leave again, so a
+  peak much over 32 arrivals would bring more departures than 13R can take (the game won't start a level whose
+  turnarounds alone pass its departures). 60 arrivals would mean about 45 takeoffs an hour off 13R.
+- **The split** was sized with the soak's own settings (`soak-sweep --config 13L-22L --minutes 120 --releases 0.4
+  --traffic-manager peak`, seeds 1-3), 32 arrivals and 25 departures each time:
+
+  | 13L + 22L | Takeoffs | Landings | Zaps |
+  |---|---|---|---|
+  | 20 + 12 | 42, 43, 41 | 63, 63, 62 | none |
+  | 16 + 16 | 42, 41, 40 | 63, 63, 62 | seed 1: ANA951, gridlock with JBU9877 at 114 min |
+  | 12 + 20 | 43, 41, 39 | 63, 63, 62 | none |
+
+  20 + 12 has all three seeds clean and the most takeoffs, though by little: all three are held to the same rate by
+  metering. Without releases and the traffic manager, 16 + 16 also zapped a stuck plane, on seed 3 (TAP5555 with WJA2796,
+  84 min). Neither gridlock was traced to a place.
+- **No bot rule.** All 514 of 13L-22L's trips work said plainly.
+- **ATIS** centres its wind between the landing runways' headings (175°, so 160-210°), a headwind on both (Q, 3.4).
 
 ## Validation now (stage b)
 

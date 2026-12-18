@@ -53,6 +53,27 @@ describe('the ATIS readout (3C.1)', () => {
     }
   });
 
+  it("names 13L-22L's runways, with a wind between 13 and 22 (175°): from 160–210, a headwind on both (runway-configs 3.4, Q)", () => {
+    const s = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '13L-22L'), { seed: 4, errors: 'low' });
+    expect(atisReadout(s).lines.find((l) => l.label === 'Runways in use')?.value).toBe('Landing 13L and 22L, departing 13R');
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const letter of ['A', 'K', 'Z']) {
+        atisOf(s.sim).letter = letter;
+        expect(atisReadout({ ...s, seed }).lines[1]?.value, `seed ${seed} ${letter}`).toMatch(/^(16|17|18|19|20|21)0° at \d+ knots/);
+      }
+    }
+  });
+
+  it("gives TEST's west, landing 27 and 36, a wind between them (315°): from 300–350 (runway-configs 3.4)", () => {
+    const s = createSession(loadAirport(testAirport), { seed: 4, errors: 'low' });
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const letter of ['A', 'K', 'Z']) {
+        atisOf(s.sim).letter = letter;
+        expect(atisReadout({ ...s, seed }).lines[1]?.value, `seed ${seed} ${letter}`).toMatch(/^(30|31|32|33|34|35)0° at \d+ knots/);
+      }
+    }
+  });
+
   it("names the 22s' runways, with a wind that suits 22: from 200–250 (runway-configs 3.2)", () => {
     const s = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22s'), { seed: 4, errors: 'low' });
     expect(atisReadout(s).lines.find((l) => l.label === 'Runways in use')?.value).toBe('Landing 22L and 22R, departing 22R and 31L');

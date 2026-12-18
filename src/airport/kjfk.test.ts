@@ -99,6 +99,21 @@ describe('KJFK', () => {
     ]);
   });
 
+  it("has 13L-22L (runway-configs 3.4, Q at 2.1): land 13L by the 13s' exits and 22L by 22L-22R's; depart 13R from all four of its lines; peak sized within metering", () => {
+    const c = KJFK.configurations.find((x) => x.id === '13L-22L');
+    expect(c?.name).toBe('Land 13L and 22L, depart 13R');
+    const exits13L = ['x13L-D1', 'x13L-D2', 'x13L-DB', 'x13L-ZA', 'x13L-E', 'x13L-U2565'];
+    expect(c?.runways.map((u) => [u.end, u.roles, u.arrivalPriority, u.arrivalExits, u.exitOrder, u.departureLines])).toEqual([
+      ['13L', ['arrivals'], undefined, exits13L, exits13L, undefined],
+      ['22L', ['arrivals'], undefined, ['x22L-H', 'x22L-J', 'x22L-Z'], ['x22L-H', 'x22L-J', 'x22L-Z'], undefined],
+      ['13R', ['departures'], undefined, undefined, undefined, undefined],
+    ]);
+    // Q's figure is about 60 arrivals; one departing end's metering holds it near 32 (KJFK-notes.md, "13L-22L in the data").
+    expect(c?.peakTraffic).toEqual({ arrivalsPerHour: { '13L': 20, '22L': 12 }, departuresPerHour: 25 });
+    const lines = indexAirport(withConfiguration(KJFK, '13L-22L')).airport.departureLines.filter((l) => l.runwayEnd === '13R');
+    expect(lines.map((l) => l.id)).toEqual(['line13R', 'line13R-PE', 'line13R-PD', 'line13R-PC']);
+  });
+
   it('has runways 4L/22R, 4R/22L, 13L/31R and 13R/31L, each a valid centerline with its tower position', () => {
     expect(KJFK.runways.map((r) => [r.id, r.ends[0].designator, r.ends[1].designator, r.towerPosition])).toEqual([
       ['4L/22R', '4L', '22R', 'twr-123.9'],

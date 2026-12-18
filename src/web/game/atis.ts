@@ -57,20 +57,29 @@ function runwaysText(airport: Airport): string {
     .replace(/^d/, 'D');
 }
 
-/** The first runway end in use for arrivals (else any), whose heading the wind blows from, roughly. */
-function windRunway(airport: Airport): string {
+/**
+ * The heading the wind blows from, roughly: the mean of the landing ends' headings (else of the first end in use's),
+ * so where two landing runways point differently (13L and 22L: 175°) neither gets a tailwind (runway-configs 3.4, Q).
+ * Rounded to the degree, so landing ends that share a heading give exactly that heading.
+ */
+function windHeading(airport: Airport): number {
   const config = airport.configurations.find((c) => c.id === configurationIdOf(airport));
-  const use = config?.runways.find((r) => r.roles.includes('arrivals')) ?? config?.runways[0];
-  if (!use) throw new Error(`${airport.id} has no runway in use to make a wind for`);
-  return use.end;
+  const landing = config?.runways.filter((r) => r.roles.includes('arrivals')) ?? [];
+  const ends = landing.length > 0 ? landing.map((r) => r.end) : config?.runways.slice(0, 1).map((r) => r.end) ?? [];
+  if (ends.length === 0) throw new Error(`${airport.id} has no runway in use to make a wind for`);
+  const radians = ends.map((e) => (runwayHeading(e) * Math.PI) / 180);
+  const x = radians.reduce((sum, r) => sum + Math.cos(r), 0);
+  const y = radians.reduce((sum, r) => sum + Math.sin(r), 0);
+  if (Math.hypot(x, y) < 1e-6) throw new Error(`${airport.id}: landing ${ends.join(' and ')} point opposite ways, so no wind suits them`);
+  return (Math.round((Math.atan2(y, x) * 180) / Math.PI) + 360) % 360;
 }
 
 /** The current ATIS in full. Throws if the session has none (the status bar then has no button for it). */
 export function atisReadout(session: Session): AtisReadout {
   const { letter, sinceTick } = atisOf(session.sim);
   const rng = createRng((session.seed ^ WEATHER_SEED_MIX ^ Math.imul(letter.charCodeAt(0), 0x9e3779b1)) | 0);
-  // From 20° left to 30° right of the runway's heading: for 31 (310°), 290–340°.
-  const degrees = Math.round((runwayHeading(windRunway(session.airport)) + nextInRange(rng, -20, 30)) / 10) * 10;
+  // From 20° left to 30° right of the landing runways' heading: for 31 (310°), 290–340°.
+  const degrees = Math.round((windHeading(session.airport) + nextInRange(rng, -20, 30)) / 10) * 10;
   // 10–360, as a wind is read: north is 360.
   const direction = ((degrees + 359) % 360) + 1;
   const speed = Math.round(nextInRange(rng, 4, 16));
