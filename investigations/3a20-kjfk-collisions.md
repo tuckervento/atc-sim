@@ -62,6 +62,18 @@ logged as 3A.23 (Q, 2026-12-13).
 - Not traced further: whether this is 3A.23's kind (one seen too late through a turn) or a converging rule that
   didn't sequence them. Logged for 4.1.
 
+### Stuck planes in 4s-4L at 32 / 25 (runway-configs 3.5, 2026-12-17; 120 min, releases 0.4, traffic manager peak)
+
+No collisions, but every way of sizing 4s-4L at 32 arrivals and 25 departures zapped stuck planes on one seed. Its peak
+was set at 28 / 22, where all four ways ran clean (KJFK-notes.md, "4s-4L in the data"). 4L takes off only 16-19 an
+hour while it also lands, against about 24 turnarounds an hour, so departures back up through the ramps.
+- Interleaved, 20 + 12, seed 1: ANA2901 unmoved since t45271 behind DAL7283, TAP2088 behind ANA2901; zapped at t51281.
+- 4L arrivals first, 20 + 12, seed 1: the same two at the same ticks, so 4L's priority isn't in it.
+- Arrivals first, 16 + 16, seed 3: BAW7342 in a gridlock with JBU3283 (t48274); EIN3607 unmoved in ground/arrived since
+  t61822 (zapped t67831).
+- Interleaved, 16 + 16, seed 3: UAE7504 behind EIN4094 since t64534 (zapped t70541).
+- Not traced to places or causes: logged for 4.1.
+
 ## THEORY (the follower)
 
 The footprint rule counts a contact with a body the graph's rules found (here in line) only up to

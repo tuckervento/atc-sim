@@ -170,7 +170,15 @@
       {"id": "x13L-DB", "runwayEnd": "13L", "taxiway": "DB", "node": "n4068921832", "edge": "w404609270-n4068921818-n4068921832"},
       {"id": "x13L-ZA", "runwayEnd": "13L", "taxiway": "ZA", "node": "n9328972977", "edge": "w5786361-n9328972974-n9328972977"},
       {"id": "x13L-E", "runwayEnd": "13L", "taxiway": "E", "node": "n5326590656", "edge": "w162537464-n9328972987-n5326590656"},
-      {"id": "x13L-U2565", "runwayEnd": "13L", "node": "n8025526884", "edge": "w861079337-n1744026548-n8025526884"}
+      {"id": "x13L-U2565", "runwayEnd": "13L", "node": "n8025526884", "edge": "w861079337-n1744026548-n8025526884"},
+      {"id": "x4L-U1298", "runwayEnd": "4L", "node": "n4058549598", "edge": "w403505037-n4058549598-n4058549608"},
+      {"id": "x4L-U1714", "runwayEnd": "4L", "node": "n4057398100", "edge": "w403393355-n4057398100-n4057398098"},
+      {"id": "x4L-GG", "runwayEnd": "4L", "taxiway": "GG", "node": "n4057398119", "edge": "w1356065549-n4057398119-n5326590578"},
+      {"id": "x4L-U2125", "runwayEnd": "4L", "node": "n4058789608", "edge": "w403530909-n4058789602-n4058789608"},
+      {"id": "x4L-J", "runwayEnd": "4L", "taxiway": "J", "node": "n2994352441", "edge": "w5786911-n4058549608-n2994352441"},
+      {"id": "x4L-U2637", "runwayEnd": "4L", "node": "n12794286562", "edge": "w403530911-hl1354727179.2-n12794286562"},
+      {"id": "x4L-G", "runwayEnd": "4L", "taxiway": "G", "node": "n45356051", "edge": "w1356065550-n45356051-n5326590543"},
+      {"id": "x4L-H", "runwayEnd": "4L", "taxiway": "H", "node": "n45361441", "edge": "w5786464-n4057398098-n45361441"}
     ]
   },
   "holdShorts": {
@@ -298,7 +306,8 @@
       {"id": "22L-22R", "name": "Land 22L, depart 22R", "runways": [{"end": "22L", "roles": ["arrivals"], "arrivalExits": ["x22L-H", "x22L-J", "x22L-Z"], "exitOrder": ["x22L-H", "x22L-J", "x22L-Z"]}, {"end": "22R", "roles": ["departures"]}], "peakTraffic": {"arrivalsPerHour": {"22L": 26}, "departuresPerHour": 20}},
       {"id": "22s", "name": "Land 22L and 22R, depart 22R and 31L", "runways": [{"end": "22L", "roles": ["arrivals"], "arrivalExits": ["x22L-H", "x22L-J", "x22L-Z"], "exitOrder": ["x22L-H", "x22L-J", "x22L-Z"]}, {"end": "22R", "roles": ["arrivals", "departures"], "arrivalExits": ["x22R-U2204", "x22R-J", "x22R-K4", "x22R-K2", "x22R-K1"], "exitOrder": ["x22R-U2204", "x22R-J", "x22R-K4", "x22R-K2", "x22R-K1"]}, {"end": "31L", "roles": ["departures"], "departureLines": ["line31L-K", "line31L-KD", "line31L-KE"]}], "peakTraffic": {"arrivalsPerHour": {"22L": 15, "22R": 15}, "departuresPerHour": 30}},
       {"id": "13s", "name": "Land 13L, depart 13R", "runways": [{"end": "13L", "roles": ["arrivals"], "arrivalExits": ["x13L-D1", "x13L-D2", "x13L-DB", "x13L-ZA", "x13L-E", "x13L-U2565"], "exitOrder": ["x13L-D1", "x13L-D2", "x13L-DB", "x13L-ZA", "x13L-E", "x13L-U2565"]}, {"end": "13R", "roles": ["departures"]}], "peakTraffic": {"arrivalsPerHour": {"13L": 32}, "departuresPerHour": 25}},
-      {"id": "13L-22L", "name": "Land 13L and 22L, depart 13R", "runways": [{"end": "13L", "roles": ["arrivals"], "arrivalExits": ["x13L-D1", "x13L-D2", "x13L-DB", "x13L-ZA", "x13L-E", "x13L-U2565"], "exitOrder": ["x13L-D1", "x13L-D2", "x13L-DB", "x13L-ZA", "x13L-E", "x13L-U2565"]}, {"end": "22L", "roles": ["arrivals"], "arrivalExits": ["x22L-H", "x22L-J", "x22L-Z"], "exitOrder": ["x22L-H", "x22L-J", "x22L-Z"]}, {"end": "13R", "roles": ["departures"]}], "peakTraffic": {"arrivalsPerHour": {"13L": 20, "22L": 12}, "departuresPerHour": 25}}
+      {"id": "13L-22L", "name": "Land 13L and 22L, depart 13R", "runways": [{"end": "13L", "roles": ["arrivals"], "arrivalExits": ["x13L-D1", "x13L-D2", "x13L-DB", "x13L-ZA", "x13L-E", "x13L-U2565"], "exitOrder": ["x13L-D1", "x13L-D2", "x13L-DB", "x13L-ZA", "x13L-E", "x13L-U2565"]}, {"end": "22L", "roles": ["arrivals"], "arrivalExits": ["x22L-H", "x22L-J", "x22L-Z"], "exitOrder": ["x22L-H", "x22L-J", "x22L-Z"]}, {"end": "13R", "roles": ["departures"]}], "peakTraffic": {"arrivalsPerHour": {"13L": 20, "22L": 12}, "departuresPerHour": 25}},
+      {"id": "4s-4L", "name": "Land 4R and 4L, depart 4L", "runways": [{"end": "4R", "roles": ["arrivals"], "arrivalExits": ["x4R-F", "x4R-FA", "x4R-E"], "exitOrder": ["x4R-F", "x4R-FA", "x4R-E"]}, {"end": "4L", "roles": ["arrivals", "departures"], "arrivalExits": ["x4L-U1298", "x4L-U1714", "x4L-GG", "x4L-U2125", "x4L-J", "x4L-U2637", "x4L-G", "x4L-H"], "exitOrder": ["x4L-U1298", "x4L-U1714", "x4L-GG", "x4L-U2125", "x4L-J", "x4L-U2637", "x4L-G", "x4L-H"]}], "peakTraffic": {"arrivalsPerHour": {"4R": 18, "4L": 10}, "departuresPerHour": 22}}
     ]
   },
   "towerPositions": {

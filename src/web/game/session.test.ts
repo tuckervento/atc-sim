@@ -107,6 +107,33 @@ describe('a session', () => {
     expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? e.runwayEnd : ''))).toEqual(['13R']);
   }, 90_000);
 
+  it('runs KJFK on 4s-4L (runway-configs 3.5): arrivals land 4R and 4L and call clear; a departure from T4 at KG taxis via B and K, crosses 13R/31L when approved and takes off from 4L', () => {
+    const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '4s-4L'), { seed: 1 });
+    expect(session.sim.tower.configuration?.id).toBe('4s-4L');
+    expect(startupLines(session).map((l) => l.text)).toEqual([]);
+    const texts = run(session, 15 * 60).map((l) => l.text);
+    expect(texts.some((t) => / clear of 4R/.test(t))).toBe(true);
+    expect(texts.some((t) => / clear of 4L/.test(t))).toBe(true);
+    expect(texts.some((t) => / clear of (31[LR]|22[LR]|13[LR])/.test(t))).toBe(false);
+    const lane = session.sim.index.airport.edges.find((e) => e.kind === 'rampLane' && (e.from === 'n9316949013' || e.to === 'n9316949013'));
+    if (!lane) throw new Error('no ramp lane at KG');
+    addAircraft(session.sim, { callsign: 'DAL1', type: 'A320', role: 'departure', terminal: 'T4', at: { kind: 'node', node: 'n9316949013', arrivedVia: lane.id } });
+    drainEvents(session.sim);
+    expect(submit(session, 'DAL1 taxi 4L via KG L:B R:K K1, monitor tower').ok).toBe(true);
+    // K's way to 4L's line crosses 13R/31L, not in use here: it still asks.
+    const seen: SimEvent[] = [];
+    for (let i = 0; i < 15 * 600 && !seen.some((e) => e.type === 'took-off'); i++) {
+      step(session.sim, 1);
+      const events = drainEvents(session.sim).filter((e) => e.callsign === 'DAL1');
+      seen.push(...events);
+      if (events.some((e) => e.type === 'holding-short')) requestCrossing(session, 'DAL1');
+      if (events.some((e) => e.type === 'crossing-approved')) expect(submit(session, 'DAL1 cross 31L').ok).toBe(true);
+    }
+    expect(seen.filter((e) => e.type === 'holding-short').map((e) => (e.type === 'holding-short' ? e.runways : []))).toEqual([['13R/31L']]);
+    expect(seen.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
+    expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? e.runwayEnd : ''))).toEqual(['4L']);
+  }, 90_000);
+
   it('runs KJFK on 13L-22L (runway-configs 3.4): arrivals land 13L and 22L and call clear; a departure from the NA ramp exit taxis via N P to 13R and takes off', () => {
     const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '13L-22L'), { seed: 1 });
     expect(session.sim.tower.configuration?.id).toBe('13L-22L');

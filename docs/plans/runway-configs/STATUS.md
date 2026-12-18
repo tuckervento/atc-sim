@@ -1,15 +1,15 @@
 # STATUS
 
-_Last updated: 2026-12-17 (3.4)_
+_Last updated: 2026-12-17 (3.5)_
 
 ## Snapshot
 
-13 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
-failures are left, all accepted. Four new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
+14 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
+failures are left, all accepted. Five new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
-collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); and 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
-one departing runway's metering holds it there). ATIS centres its wind between the landing runways. Next is 3.5: land
-4R and 4L, depart 4L.
+collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
+one departing runway's metering holds it there); and 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
+takeoffs). ATIS centres its wind between the landing runways. Next is 3.6: land 4R and 4L, depart 4L and 31L.
 
 ## Completed
 
@@ -223,6 +223,30 @@ one departing runway's metering holds it there). ATIS centres its wind between t
     13R" with peak 32 and 25; `?config=13L-22L&seed=1` plays, "13L ARR · 22L ARR · 13R DEP", OUT 5/5, no console errors.
   - **Not run:** the 31s' long soak (no aircraft behaviour changes there: see the identity check), and the 4s' long soak.
 
+- [x] 3.5 — `4s-4L`: land 4R and 4L, depart 4L — done 2026-12-17 — verified:
+  - **The data:** 4L's eight exits from 2.1 (`x4L-U1298` … `x4L-H`); 4s-4L with the 4s' exits for 4R, all eight for 4L
+    and both 4L lines; peak 18 + 10 arrivals and 22 departures an hour, [Unverified]; 4L interleaves (no
+    `arrivalPriority`). Sizing table in KJFK-notes.md, "4s-4L in the data".
+  - **Sizing:** at 32 / 25 none of four ways (interleaved or arrivals first, 20 + 12 or 16 + 16) was clean: each zapped
+    stuck planes on one seed, logged in `investigations/3a20-kjfk-collisions.md`. At 28 / 22 all four were clean;
+    interleaved 18 + 10 had the most takeoffs and landings (111 and 164 over seeds 1-3).
+  - **The bot** avoids F's connector in 4s-4L as in the 4s (`kjfk-flows.ts`).
+  - **2.2's fixture** (`kjfk-past-crossing.ts`) uses the data's two 4L exits instead of its own; `tower.test.ts` and
+    `tower-safety.test.ts` pass unchanged (63 of 63).
+  - **Three new tests,** each seen failing first: the data (`kjfk.test.ts`, no 4L exits); the session (lands 4R and 4L;
+    T4's KG to 4L via B and K, crossing 13R/31L when approved, takes off) and ATIS ("Landing 4R and 4L, departing 4L",
+    20-70°), both seen failing with the committed data put back for one run.
+  - **Existing tests changed, as the plan named:** setup and airports list 4s-4L.
+  - typecheck exit 0; `npm test` **1496 of 1496**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits 0
+    with the same 20 accepted failures, and all 530 of 4s-4L's trips work said plainly.
+  - **The 31s and 4s:** `withConfiguration` for each, less its configuration list and 4L's exits, byte-identical before
+    and after.
+  - Smoke **9 of 9**: the 31s' and 4s' lines the same as at 3.4 (69, 60, 57; 51, 53, 58); 4s-4L's seeds clean, 38, 34, 39
+    takeoffs and 53, 55, 56 landings, as its sizing sweep.
+  - In the browser (headless Chrome): the setup screen lists "Land 4R and 4L, depart 4L" with peak 28 and 22;
+    `?config=4s-4L&seed=1` plays, "4R ARR · 4L DEP/ARR", OUT 5/5, no console errors.
+  - **Not run:** the 31s' and 4s' long soaks (nothing changes for them: the identity check and the smoke).
+
 ## In Progress
 
 ## Blocked
@@ -345,7 +369,13 @@ one departing runway's metering holds it there). ATIS centres its wind between t
   first three sweeps played a lighter game (45-48 takeoffs, not 41-43). Rerun with them, 20 + 12 still came out best, and
   its sweep matches its smoke seed for seed. Size with those flags from here on.
 - **The 13s' smoke left the routine set** (3.4), as the 22s' did at 3.3.
+- **4s-4L's peak is 28 / 22, stepped down from 32 / 25** (3.5; in the plan Q approved): no way of sizing was clean at 32 /
+  25. 4L, landing and departing, takes off 16-22 an hour, less than a departures-only runway.
+- **4L interleaves in 4s-4L** (3.5; in the plan Q approved): arrivals first was clean too at 28 / 22, with fewer takeoffs.
+- **The session test asks for a crossing** (3.5): the plan expected a plain taxi, but K's way to `line4L` crosses 13R/31L,
+  which still asks when not in use. The test requests it and says "cross 31L".
+- **The 13L-22L smoke left the routine set** (3.5).
 
 ## Next Up
 
-- 3.5 — `4s-4L`: land 4R and 4L, depart 4L
+- 3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L

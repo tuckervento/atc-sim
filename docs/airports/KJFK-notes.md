@@ -294,7 +294,7 @@ the geometry, checked with Q on the map sheet.
   waiting room; nothing new in the sim). FA's 4R hold (hxFA4R, at the FA/FB merge) is 40 m from
   4R's centreline, so an arrival off FA is clear only past n5607488399, 148 m out (`clearOf`; Q,
   after a landing B77W met an A333 stopped just past the merge in a sweep).
-- **The bot avoids the connector from F (n9328972991) toward A in the 4s** (`KJFK_FLOWS.avoid`): it
+- **The bot avoids the connector from F (n9328972991) toward A in the 4s**, and in 4s-4L since runway-configs 3.5 (`KJFK_FLOWS.avoid`): it
   runs 21.7 m beside F west of the F/A junction, and two 4R arrivals met side by side there (Q: the
   player's to manage in play).
 - **4L's lines** (Q): `line4L` is K from south of the 13R/31L crossing (n45352545) to K1's hold
@@ -309,7 +309,7 @@ the geometry, checked with Q on the map sheet.
 
 **Approved by Q on 2026-12-17 for all six runways: 22L, 22R, 13L, 4L, 13R and 31L.** Tasks 3.1–3.6 add this to the
 airport data: 22L's exits and 22R's lines since 3.1, 22R's exits and 31L's lines past the crossing since 3.2, 13L's exits
-and 13R's lines since 3.3 (below, and used again by 13L-22L since 3.4), the rest not yet. Q ruled from a numbered map sheet,
+and 13R's lines since 3.3 (below, and used again by 13L-22L since 3.4), 4L's exits since 3.5. Q ruled from a numbered map sheet,
 and `#` is the number on it. The ids are the ones the data uses, or will.
 
 Times are threshold to clear, from the sim's own rollout (`tower.ts` `rolloutOccupancy`). An unnamed exit is called by its
@@ -500,6 +500,35 @@ Land 13L and 22L, depart 13R: the 13s' exits and lines with 22L-22R's exits for 
   84 min). Neither gridlock was traced to a place.
 - **No bot rule.** All 514 of 13L-22L's trips work said plainly.
 - **ATIS** centres its wind between the landing runways' headings (175°, so 160-210°), a headwind on both (Q, 3.4).
+
+### 4s-4L in the data (runway-configs 3.5, 2026-12-17)
+
+Land 4R and 4L, depart 4L: the 4s' exits for 4R, and 4L's eight exits from the table above (`x4L-U1298`, `-U1714`, `-GG`,
+`-U2125`, `-J`, `-U2637`, `-G`, `-H`, in that order), with both of 4L's lines (`line4L`, `line4L-K2`).
+- **Peak 18 arrivals on 4R, 10 on 4L and 22 departures an hour, [Unverified]**, sized in the sim within metering (Q's rule
+  at 3.4). 4L shares its time between landings and takeoffs, so it takes off only 16-22 an hour, fewer than the 13s'
+  13R. At 32 arrivals and 25 departures the turnarounds alone (about 24 an hour) outran it and departures backed up through
+  the ramps: every way of sizing there zapped stuck planes on one seed (`investigations/3a20-kjfk-collisions.md`).
+- **4L interleaves landings and takeoffs** (no `arrivalPriority`), as 22R does in the 22s. Sized both ways with the soak's
+  settings (`soak-sweep --config 4s-4L --minutes 120 --releases 0.4 --traffic-manager peak`, seeds 1-3):
+
+  | 4L | 4R + 4L | Departures | Takeoffs | Landings | Zaps |
+  |---|---|---|---|---|---|
+  | interleaved | 20 + 12 | 25 | 35, 30, 33 | 62, 63, 63 | seed 1: 2 |
+  | arrivals first | 20 + 12 | 25 | 31, 35, 33 | 62, 62, 63 | seed 1: 2, the same |
+  | arrivals first | 16 + 16 | 25 | 34, 26, 29 | 62, 62, 62 | seed 3: 2 |
+  | interleaved | 16 + 16 | 25 | 36, 29, 35 | 63, 62, 62 | seed 3: 1 |
+  | **interleaved** | **18 + 10** | **22** | **38, 34, 39** | **53, 55, 56** | none |
+  | arrivals first | 18 + 10 | 22 | 38, 30, 39 | 54, 54, 56 | none |
+  | arrivals first | 14 + 14 | 22 | 36, 31, 32 | 55, 56, 56 | none |
+  | interleaved | 14 + 14 | 22 | 41, 33, 34 | 54, 56, 55 | none |
+
+  At 28 / 22 all four ran clean; interleaved 18 + 10 had the most takeoffs and landings together (275), by little.
+- **Every 4L departure crosses 13R/31L** on K to `line4L`, not in use here: it still holds short and asks (the session test crosses it when approved).
+- **The bot avoids F's connector** here as in the 4s (above): the same 4R arrivals by the same exits. All 530 of 4s-4L's
+  trips work said plainly.
+- **The 4s don't change:** they don't land 4L, so its exits aren't theirs (tower and the bot read exits only for the
+  configuration's landing ends).
 
 ## Validation now (stage b)
 
