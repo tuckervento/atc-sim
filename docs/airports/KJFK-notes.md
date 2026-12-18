@@ -301,14 +301,15 @@ the geometry, checked with Q on the map sheet.
   h5969626559, leaving by K4 west (K4 east leads onto the runways: not a line exit); `line4L-K2`
   is K2 to its hold h5969626560, leaving by K. A taxi to 4L on K takes K1's lane; "via … K K2"
   takes K2's. K3 (narrowbodies only, Q) waits for a size limit on lines.
-- **The approach holds beyond 31R** h5607488397/98/99 are kind `approach` (Q): they bind as runway
-  holds only in a configuration landing on 13L/31R (the 31s), not in the 4s.
+- **The approach holds beyond 31R** h5607488397/98/99 are kind `approach` (Q), with `approachEnd` 31R: they bind as
+  runway holds only in a configuration landing 31R (the 31s), not in the 4s, nor in the 13s, which land 13L on the
+  same runway (runway-configs 3.3).
 
 ### The six new configurations (runway-configs 2.1, 2026-12-17)
 
 **Approved by Q on 2026-12-17 for all six runways: 22L, 22R, 13L, 4L, 13R and 31L.** Tasks 3.1–3.6 add this to the
-airport data: 22L's exits and 22R's lines since 3.1, 22R's exits and 31L's lines past the crossing since 3.2 (below), the
-rest not yet. Q ruled from a numbered map sheet,
+airport data: 22L's exits and 22R's lines since 3.1, 22R's exits and 31L's lines past the crossing since 3.2, 13L's exits
+and 13R's lines since 3.3 (below), the rest not yet. Q ruled from a numbered map sheet,
 and `#` is the number on it. The ids are the ones the data uses, or will.
 
 Times are threshold to clear, from the sim's own rollout (`tower.ts` `rolloutOccupancy`). An unnamed exit is called by its
@@ -464,6 +465,18 @@ Land 22L and 22R, depart 22R and 31L (from K, KD and KE): the exits and lines ab
   Details in `investigations/3a20-kjfk-collisions.md`.
 - **The smoke's seed 3 ends on a known collision at T8 at 113 min**, 3A.23's kind (Q): the run expects it until 3A.23
   is fixed.
+
+### The 13s in the data (runway-configs 3.3, 2026-12-17)
+
+Land 13L, depart 13R: the exits and lines above.
+- **Peak 32 arrivals and 25 departures an hour, [Unverified]** (Q's ILS figure), sized in the sim: two-hour soaks,
+  seeds 1-3, all clean, 37-44 takeoffs and 62-63 landings. 13R's taxis are long (2-5 km), so with 5 out at once
+  departures wait at the gate, a median of 3-11 minutes. At 30 / 23 one seed zapped a stuck plane; at 26 / 20 seed 2
+  collided at N/Q (`investigations/3a20-kjfk-collisions.md`).
+- **The approach holds beyond 31R** don't bind here (`approachEnd`, above).
+- **No bot rule.** All 388 of the 13s' trips work said plainly.
+- **`taxi 13R` in the configurations that don't use it** now reaches 13R's lines, as `taxi 22R` and `taxi 4L` do in the
+  31s (Q, 3.3); before, "runway 13R has no departure line".
 
 ## Validation now (stage b)
 

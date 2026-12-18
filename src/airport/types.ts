@@ -212,8 +212,8 @@ export interface RunwayExit {
  * - `lahso`: a land-and-hold-short point on one runway, protecting the runway(s) it lists.
  * - `intermediate`: a taxiway/taxiway intersection hold. Protects no runway.
  * - `approach`: a hold for a runway's approach area, away from its pavement (KJFK's beyond 31R).
- *   It binds as a `runway` hold only in a configuration that lands on one of its runways
- *   (indexAirport resolves it), and binds nothing otherwise (3A.14, Q).
+ *   It binds as a `runway` hold only in a configuration that lands on its `approachEnd`
+ *   (indexAirport resolves it), and binds nothing otherwise (3A.14, Q; runway-configs 3.3).
  */
 export type HoldShortKind = 'runway' | 'ils' | 'lahso' | 'intermediate' | 'approach';
 
@@ -234,6 +234,12 @@ export interface HoldShort {
   node: NodeId;
   /** The edge from `node` toward the protected runway(s) or taxiway. */
   towardEdge: EdgeId;
+  /**
+   * For an `approach` hold, and only one: the runway end whose approach it guards, an end of a
+   * runway it lists. It binds where that end lands, not where the runway's other end does
+   * (KJFK's beyond 31R don't bind for 13L's landings: runway-configs 3.3).
+   */
+  approachEnd?: RunwayEndDesignator;
 }
 
 // ---------------------------------------------------------------------------------------------

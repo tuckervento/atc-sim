@@ -50,6 +50,18 @@ logged as 3A.23 (Q, 2026-12-13).
   at t68110, still swinging into the ramp lane, and they met at t68128. 3A.23's kind (Q); the 22s'
   smoke seed 3 expects this exact end until 3A.23 is fixed (`smoke-22s-03.smoke.ts`).
 
+### Two departures converging at N/Q in the 13s (runway-configs 3.3, 2026-12-17; 26 / 20, seed 2, t42197)
+
+- Not at the chosen peak (32 / 25, where seeds 1-3 ran clean): a timing that the lighter traffic happened to make.
+- KLM3375 (B77W, from KF: `taxi 13R via KF R:A Q L:N R:P L:PF`) came west along A and turned onto Q at 10.4 m/s, south
+  from B/Q (n45345623). SAS616 (A333, `taxi 13R via N R:P L:PF`) waited on N behind ICE8893, then moved off, reaching
+  8.7 m/s on N (n45350009→n45350011). At t42001 the bot rerouted SAS616 ("taxi penalty quebec via N R:Q R:Q2").
+- KLM3375 had SAS616 as `blockedBy` from about t42160 and slowed (8.3, then 5.3 m/s); SAS616 never had KLM3375 as
+  `blockedBy` in that time. They met at t42197: KLM3375 on Q (w5786123-n45345623-n4057452591), SAS616 on N
+  (w162499979-n45350011-n45350009).
+- Not traced further: whether this is 3A.23's kind (one seen too late through a turn) or a converging rule that
+  didn't sequence them. Logged for 4.1.
+
 ## THEORY (the follower)
 
 The footprint rule counts a contact with a body the graph's rules found (here in line) only up to

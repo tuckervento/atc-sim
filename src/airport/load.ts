@@ -375,14 +375,16 @@ function decodeRunwayExit(f: Fields): RunwayExit {
 }
 
 function decodeHoldShort(f: Fields): HoldShort {
-  f.checkKeys(['id', 'kind', 'runways', 'node', 'towardEdge']);
-  return {
+  f.checkKeys(['id', 'kind', 'runways', 'node', 'towardEdge', 'approachEnd']);
+  const hold: HoldShort = {
     id: f.str('id'),
     kind: f.oneOf('kind', HOLD_SHORT_KINDS),
     runways: f.strArray('runways'),
     node: f.str('node'),
     towardEdge: f.str('towardEdge'),
   };
+  setIfDefined(hold, 'approachEnd', f.optStr('approachEnd'));
+  return hold;
 }
 
 function decodeRampHandoff(f: Fields): RampHandoff {

@@ -85,6 +85,28 @@ describe('a session', () => {
     expect(out.find((e) => e.type === 'took-off')).toMatchObject({ runwayEnd: '22R' });
   }, 60_000);
 
+  it('runs KJFK on the 13s (runway-configs 3.3): arrivals land 13L and call clear; a departure from the NA ramp exit taxis via N P to 13R and takes off', () => {
+    const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '13s'), { seed: 1 });
+    expect(session.sim.tower.configuration?.id).toBe('13s');
+    expect(startupLines(session).map((l) => l.text)).toEqual([]);
+    const texts = run(session, 15 * 60).map((l) => l.text);
+    expect(texts.some((t) => / clear of 13L/.test(t))).toBe(true);
+    expect(texts.some((t) => / clear of (31[LR]|22[LR]|4[LR])/.test(t))).toBe(false);
+    const na = session.sim.index.airport.rampHandoffs.find((h) => h.name === 'NA');
+    const lane = session.sim.index.airport.edges.find((e) => e.kind === 'rampLane' && (e.from === na?.node || e.to === na?.node));
+    if (!na || !lane) throw new Error('no NA ramp exit with its lane');
+    addAircraft(session.sim, { callsign: 'DAL1', type: 'A320', role: 'departure', terminal: 'T1', at: { kind: 'node', node: na.node, arrivedVia: lane.id } });
+    drainEvents(session.sim);
+    expect(submit(session, 'DAL1 taxi 13R via N P, monitor tower').ok).toBe(true);
+    const seen: SimEvent[] = [];
+    for (let i = 0; i < 15 * 600 && !seen.some((e) => e.type === 'took-off'); i++) {
+      step(session.sim, 1);
+      seen.push(...drainEvents(session.sim).filter((e) => e.callsign === 'DAL1'));
+    }
+    expect(seen.filter((e) => e.type === 'unauthorized-crossing' || e.type === 'holding-short')).toEqual([]);
+    expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? e.runwayEnd : ''))).toEqual(['13R']);
+  }, 90_000);
+
   it('runs KJFK on the 22s (runway-configs 3.2): arrivals land 22L and 22R and call clear; departures take off from 22R and from 31L at K', () => {
     const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22s'), { seed: 1 });
     expect(session.sim.tower.configuration?.id).toBe('22s');

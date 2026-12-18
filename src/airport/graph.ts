@@ -53,18 +53,16 @@ export function indexAirport(source: Airport): AirportIndex {
 
 /**
  * `airport` with its `approach` holds resolved for its configuration (configurationIdOf): a hold
- * whose runway lands there binds as a `runway` hold; the rest stay `approach`, which nothing
+ * whose approachEnd lands there binds as a `runway` hold; the rest stay `approach`, which nothing
  * binds on (types.ts HoldShortKind; 3A.14, Q: KJFK's holds beyond 31R matter only when 31R lands).
  */
 function withApproachHolds(airport: Airport): Airport {
   if (!airport.holdShorts.some((h) => h.kind === 'approach')) return airport;
   const configuration = airport.configurations.find((c) => c.id === configurationIdOf(airport));
-  const landing = new Set(
-    (configuration?.runways ?? [])
-      .filter((u) => u.roles.includes('arrivals'))
-      .flatMap((u) => airport.runways.filter((r) => r.ends.some((e) => e.designator === u.end)).map((r) => r.id)),
-  );
-  const holdShorts = airport.holdShorts.map((h) => (h.kind === 'approach' && h.runways.some((r) => landing.has(r)) ? { ...h, kind: 'runway' as const } : h));
+  // By the end whose approach it guards, not its runway: KJFK's beyond 31R bind where 31R lands,
+  // not where 13L does (runway-configs 3.3). validateAirport requires approachEnd on every one.
+  const landing = new Set((configuration?.runways ?? []).filter((u) => u.roles.includes('arrivals')).map((u) => u.end));
+  const holdShorts = airport.holdShorts.map((h) => (h.kind === 'approach' && h.approachEnd !== undefined && landing.has(h.approachEnd) ? { ...h, kind: 'runway' as const } : h));
   return { ...airport, holdShorts };
 }
 

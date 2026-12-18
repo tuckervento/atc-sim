@@ -110,6 +110,15 @@ describe('checks (one change to TEST each)', () => {
     expect(r.errors[0]?.message).toBe('hold-short "hF" refers to unknown runway "99/27"');
   });
 
+  it("requires an approach hold to name an end of a runway it lists, and only an approach hold (runway-configs 3.3: it binds only where that end lands)", () => {
+    const named = codes(check({ holdShorts: { patch: [{ id: 'hF', kind: 'approach', approachEnd: '36' }] } }).errors);
+    expect(codes(check({ holdShorts: { patch: [{ id: 'hF', kind: 'approach' }] } }).errors)).toEqual(['hold-short-approach-end', ...named]);
+    const elsewhere = check({ holdShorts: { patch: [{ id: 'hF', kind: 'approach', approachEnd: '27' }] } }).errors;
+    expect(codes(elsewhere)).toEqual(['hold-short-approach-end', ...named]);
+    expect(elsewhere[0]?.message).toBe('hold-short "hF" (kind "approach") guards the approach to "27", not an end of a runway it lists (18/36); name the runway end whose approach it guards in "approachEnd"');
+    expect(codes(check({ holdShorts: { patch: [{ id: 'hF', approachEnd: '36' }] } }).errors)).toEqual(['hold-short-approach-end']);
+  });
+
   it('rejects an intermediate hold that lists runways', () => {
     const r = check({ holdShorts: { patch: [{ id: 'hDI', runways: ['9/27'] }] } });
     expect(codes(r.errors)).toEqual(['hold-short-intermediate-with-runway']);

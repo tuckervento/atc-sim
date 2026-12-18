@@ -71,6 +71,34 @@ describe('KJFK', () => {
     expect(kinds('4s')).toEqual(['approach', 'approach', 'approach']);
   });
 
+  it("binds the approach holds beyond 31R where 31R lands, not where 13L does (runway-configs 3.3): runway holds in the 31s, approach holds that bind nothing in the 13s", () => {
+    const ids = ['h5607488397', 'h5607488398', 'h5607488399'];
+    expect(KJFK.holdShorts.filter((h) => ids.includes(h.id)).map((h) => h.approachEnd)).toEqual(['31R', '31R', '31R']);
+    const kinds = (configuration: string) => ids.map((id) => indexAirport(withConfiguration(KJFK, configuration)).airport.holdShorts.find((h) => h.id === id)?.kind);
+    expect(kinds('31s')).toEqual(['runway', 'runway', 'runway']);
+    expect(kinds('13s')).toEqual(['approach', 'approach', 'approach']);
+  });
+
+  it('has the 13s (runway-configs 3.3, Q at 2.1): land 13L by D twice, DB, ZA, E, then the unnamed exit past 4L/22R; depart 13R from P full length, PE, PD and PC; peak 32 and 25', () => {
+    const c = KJFK.configurations.find((x) => x.id === '13s');
+    expect(c?.name).toBe('Land 13L, depart 13R');
+    const exits = ['x13L-D1', 'x13L-D2', 'x13L-DB', 'x13L-ZA', 'x13L-E', 'x13L-U2565'];
+    expect(c?.runways.map((u) => [u.end, u.roles, u.arrivalPriority, u.exitOrder, u.departureLines])).toEqual([
+      ['13L', ['arrivals'], undefined, exits, undefined],
+      ['13R', ['departures'], undefined, undefined, undefined],
+    ]);
+    expect(KJFK.runwayExits.filter((x) => x.runwayEnd === '13L').map((x) => x.taxiway ?? null)).toEqual(['D', 'D', 'DB', 'ZA', 'E', null]);
+    // Q's ILS figure (3.3): sized in the sim, two-hour soaks clean on seeds 1-3, departures waiting at the gate.
+    expect(c?.peakTraffic).toEqual({ arrivalsPerHour: { '13L': 32 }, departuresPerHour: 25 });
+    const lines = indexAirport(withConfiguration(KJFK, '13s')).airport.departureLines.filter((l) => l.runwayEnd === '13R');
+    expect(lines.map((l) => [l.id, l.holdShort, l.exits.map((x) => x.taxiway)])).toEqual([
+      ['line13R', 'h5969626546', ['PD', 'PE', 'PF']],
+      ['line13R-PE', 'h5969626545', ['P']],
+      ['line13R-PD', 'h5969626544', ['P']],
+      ['line13R-PC', 'h5969626547', ['P']],
+    ]);
+  });
+
   it('has runways 4L/22R, 4R/22L, 13L/31R and 13R/31L, each a valid centerline with its tower position', () => {
     expect(KJFK.runways.map((r) => [r.id, r.ends[0].designator, r.ends[1].designator, r.towerPosition])).toEqual([
       ['4L/22R', '4L', '22R', 'twr-123.9'],

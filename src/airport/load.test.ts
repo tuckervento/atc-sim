@@ -193,6 +193,12 @@ describe('base file shape', () => {
     expect(a.configurations.find((c) => c.id === 'west')?.runways).toEqual([{ end: '27', roles: ['departures'], departureLines: ['line27'] }]);
   });
 
+  it("loads an approach hold's approachEnd (runway-configs 3.3)", () => {
+    const a = loadAirport(testAirport, { ...header, holdShorts: { patch: [{ id: 'hF', kind: 'approach', approachEnd: '36' }] } });
+    expect(a.holdShorts.find((h) => h.id === 'hF')).toMatchObject({ kind: 'approach', approachEnd: '36' });
+    expect(a.holdShorts.find((h) => h.id === 'hAW')).not.toHaveProperty('approachEnd');
+  });
+
   it("requires a configuration's arrivalPriority to be true or false (1.14a)", () => {
     const issues = loadIssues(testAirport, {
       ...header,

@@ -11,6 +11,7 @@ import {
   COLLECTION_KEYS,
   type Airport,
   type Edge,
+  type HoldShort,
   type RampHandoff,
   type Runway,
 } from './types.ts';
@@ -43,6 +44,7 @@ export type IssueCode =
   | 'hold-short-no-runway'
   | 'hold-short-intermediate-with-runway'
   | 'hold-short-runway-repeated'
+  | 'hold-short-approach-end'
   | 'hold-short-edge-mismatch'
   | 'hold-short-on-runway'
   | 'hold-short-far-from-runway'
@@ -388,6 +390,19 @@ class Validator {
     }
   }
 
+  /** An `approach` hold binds where its approachEnd lands (graph.ts withApproachHolds), so it must name one of its runways' ends; no other kind may. */
+  private checkApproachEnd(h: HoldShort, owner: string): void {
+    if (h.kind !== 'approach') {
+      if (h.approachEnd !== undefined) this.error('hold-short-approach-end', `${owner} is kind "${h.kind}" but names an approachEnd ("${h.approachEnd}"); only an approach hold guards a runway end's approach`, [h.id]);
+      return;
+    }
+    const ends = this.a.runways.filter((r) => h.runways.includes(r.id)).flatMap((r) => r.ends.map((e) => e.designator));
+    if (h.approachEnd === undefined || !ends.includes(h.approachEnd)) {
+      const named = h.approachEnd === undefined ? 'names no runway end it guards' : `guards the approach to "${h.approachEnd}", not an end of a runway it lists (${h.runways.join(', ')})`;
+      this.error('hold-short-approach-end', `${owner} (kind "approach") ${named}; name the runway end whose approach it guards in "approachEnd"`, [h.id]);
+    }
+  }
+
   private checkHoldShorts(): void {
     for (const h of this.a.holdShorts) {
       const owner = `hold-short "${h.id}"`;
@@ -401,6 +416,7 @@ class Validator {
       if (new Set(h.runways).size !== h.runways.length) {
         this.error('hold-short-runway-repeated', `${owner} lists a runway more than once: ${quoteList(h.runways)}`, [h.id]);
       }
+      this.checkApproachEnd(h, owner);
       const nodeOk = this.nodeRef(h.node, owner, h.id);
       const edge = this.edgeRef(h.towardEdge, owner, h.id);
       if (edge && !touches(edge, h.node)) {

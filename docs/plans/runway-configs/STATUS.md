@@ -1,13 +1,14 @@
 # STATUS
 
-_Last updated: 2026-12-17 (3.2)_
+_Last updated: 2026-12-17 (3.3)_
 
 ## Snapshot
 
-11 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
-failures are left, all accepted. Two new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
-arrivals and 20 departures an hour), and the 22s (3.2, peak 15 + 15 arrivals and 30 departures). The 22s' smoke seed 3
-ends on a known collision, 3A.23's kind. Next is 3.3: land 13L, depart 13R.
+12 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
+failures are left, all accepted. Three new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
+arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
+collision, 3A.23's kind; and the 13s (3.3, peak 32 and 25). Approach holds now bind by the runway end whose approach
+they guard. Next is 3.4: land 13L and 22L, depart 13R.
 
 ## Completed
 
@@ -181,6 +182,27 @@ ends on a known collision, 3A.23's kind. Next is 3.3: land 13L, depart 13R.
   - In the browser: `?config=22s` plays, "22L ARR · 22R DEP/ARR · 31L DEP", metering at 10.
   - **Not run:** the 4s' long soak.
 
+- [x] 3.3 — `13s`: land 13L, depart 13R — done 2026-12-17 — verified:
+  - **The data:** 13L's exits (D twice, DB, ZA, E, then the unnamed one at 2,565 m past 4L/22R); 13R's lines (`line13R`
+    full length on P, `-PE`, `-PD`, `-PC`); the 13s at 32 arrivals and 25 departures an hour (Q's ILS figure),
+    [Unverified]. KJFK-notes.md, "The 13s in the data".
+  - **Approach holds bind by end:** an `approach` hold names `approachEnd`, required by the validator (`hold-short-
+    approach-end`), and binds only where that end lands (`withApproachHolds`). KJFK's three beyond 31R name 31R.
+  - **Seven new tests,** five seen failing before their change: the acceptance (the three holds bind in the 31s, not in
+    the 13s); the 13s' data and 13R's lines; the validator's three cases. The session and ATIS tests went green before
+    they ran, so I saw them fail in memory with the 13s taken out of the data; the loader test passed at once, after
+    the loader change made for the validator test.
+  - **Existing tests changed, as the plan named:** setup and airports list the 13s.
+  - typecheck exit 0; `npm test` **1489 of 1489**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits 0
+    with the same 20 accepted failures, and all 388 of the 13s' trips work said plainly.
+  - **The 31s and 4s:** 0 of today's bot routes changed. Of 466,212 phrases, 27,472 changed, every one a `taxi 13R`:
+    574 that were refused now reach 13R's lines (`taxi 13R via B P`), as `taxi 22R` and `taxi 4L` already do there (Q
+    kept it); 26,898 are still refused, naming the taxiway instead of "runway 13R has no departure line".
+  - Smoke **9 of 9**: the 31s' and 4s' lines the same as at 3.2 but for wall time; the 13s' seeds clean, 37-44 takeoffs,
+    no zaps. 31s soak **20 of 20** on the rerun, every seed line the same as at 3.2: 998 takeoffs, 9 zaps.
+  - In the browser: `?config=13s` plays, "13L ARR · 13R DEP", metering at 5.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -286,7 +308,16 @@ ends on a known collision, 3A.23's kind. Next is 3.3: land 13L, depart 13R.
   3.6 (`4s-31L`) brings 4L's arrivals up J beside K's line too.
 - **The T8 trace went to `investigations/3a20-kjfk-collisions.md`**, not Phase 3's PLAN.md, which has Q's uncommitted
   edits.
+- **An approach hold names its end (`approachEnd`)** (3.3; in the plan Q approved): required, so a hold without one
+  fails validation instead of binding by its runway as before.
+- **The 13s' peak is Q's 32 / 25** (3.3; Q): all three seeds clean there; at 26 / 20 seed 2 collided at N/Q, logged in
+  `investigations/3a20-kjfk-collisions.md` for 4.1.
+- **`taxi 13R` reaches 13R's lines in configurations that don't use it** (3.3; Q): the plan predicted no phrase change
+  for the 31s and 4s, wrongly. It's how 22R and 4L already behave there. Refusing a runway not in use would be its own
+  task.
+- **The 22s' smoke left the routine set** (3.3): `vitest.smoke.config.ts` runs the configuration being built. Its
+  files stay, seed 3 still expecting its collision.
 
 ## Next Up
 
-- 3.3 — `13s`: land 13L, depart 13R
+- 3.4 — `13L-22L`: land 13L and 22L, depart 13R
