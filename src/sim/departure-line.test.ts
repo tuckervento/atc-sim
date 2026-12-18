@@ -312,7 +312,7 @@ describe('back from the Zulu pad (3B.10)', () => {
     const parsed = parseTerse('D1 taxi 31L via Z');
     if (!parsed.ok) throw new Error(parsed.error.message);
     applyCommand(sim, parsed.command);
-    expect(drainEvents(sim)).toMatchObject([{ type: 'unable', reason: "taxiway Z doesn't lead to runway 31L's departure line in the direction of travel" }]);
+    expect(drainEvents(sim)).toMatchObject([{ type: 'unable', reason: "taxiway Z doesn't lead to runway 31L's departure line in the direction of travel (31L's departure lines in use: Z, JA, JB)" }]);
   });
 });
 

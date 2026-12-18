@@ -307,7 +307,8 @@ the geometry, checked with Q on the map sheet.
 ### The six new configurations (runway-configs 2.1, 2026-12-17)
 
 **Approved by Q on 2026-12-17 for all six runways: 22L, 22R, 13L, 4L, 13R and 31L.** Tasks 3.1–3.6 add this to the
-airport data: 22L's exits and 22R's lines are in since 3.1 (below), the rest not yet. Q ruled from a numbered map sheet,
+airport data: 22L's exits and 22R's lines since 3.1, 22R's exits and 31L's lines past the crossing since 3.2 (below), the
+rest not yet. Q ruled from a numbered map sheet,
 and `#` is the number on it. The ids are the ones the data uses, or will.
 
 Times are threshold to clear, from the sim's own rollout (`tower.ts` `rolloutOccupancy`). An unnamed exit is called by its
@@ -447,6 +448,22 @@ Land 22L, depart 22R: the exits and lines above, with 22R's lines listed E's fir
   `departsFrom`): 22R's lines sit on E, FB and C, where the 31s and 4s cross 4L/22R, so "hold short of 22R" there stays a
   hold short. The same rule turned the 31s' stops at 4L's lines and the 4s' at 31R's into hold shorts too.
 - **The bot needs no change** for this configuration.
+
+### The 22s in the data (runway-configs 3.2, 2026-12-17)
+
+Land 22L and 22R, depart 22R and 31L (from K, KD and KE): the exits and lines above.
+- **31L's lines by configuration** (`departureLines`, 2.3): the 31s and 4s list their own four (`line31L`, `-JA`, `-JB`,
+  `-Z`); the 22s K's three. So `taxi 31L` in the 31s and 4s ends where it did, and a refused one there now ends "(31L's
+  departure lines in use: Z, JA, JB)".
+- **22R interleaves landings and takeoffs** (no `arrivalPriority`, Q): sized both ways, arrivals first gave no more
+  takeoffs (54–55 in two hours either way) and more stuck planes (22L's arrivals waiting to cross 22R).
+- **Peak 15 + 15 arrivals and 30 departures an hour, [Unverified]**, sized in the sim: departures keep up there (54
+  takeoffs against 60 asked for in two hours, few gate holds). At 12 + 12 and 24 every seed was clean.
+- **The K/B/J triangle:** 22R's arrivals going up J met 31L departures turning from B onto K's line (soak seeds 1 and
+  2). The test bot avoids J's side of the triangle here (`kjfk-flows.ts`); in play it's the player's to manage (Q).
+  Details in `investigations/3a20-kjfk-collisions.md`.
+- **The smoke's seed 3 ends on a known collision at T8 at 113 min**, 3A.23's kind (Q): the run expects it until 3A.23
+  is fixed.
 
 ## Validation now (stage b)
 

@@ -1,13 +1,13 @@
 # STATUS
 
-_Last updated: 2026-12-17 (3.1)_
+_Last updated: 2026-12-17 (3.2)_
 
 ## Snapshot
 
-10 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
-failures are left, all accepted. The first new configuration is in and playable: land 22L, depart 22R (3.1), at a
-peak of 26 arrivals and 20 departures an hour. One departing runway gets about 20 takeoffs an hour under metering,
-which also limits 3.3, 3.4 and 3.5 (noted in PLAN.md). Next is 3.2: land 22L and 22R, depart 22R and 31L.
+11 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
+failures are left, all accepted. Two new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
+arrivals and 20 departures an hour), and the 22s (3.2, peak 15 + 15 arrivals and 30 departures). The 22s' smoke seed 3
+ends on a known collision, 3A.23's kind. Next is 3.3: land 13L, depart 13R.
 
 ## Completed
 
@@ -159,6 +159,28 @@ which also limits 3.3, 3.4 and 3.5 (noted in PLAN.md). Next is 3.2: land 22L and
   - In the browser: the setup screen lists "Land 22L, depart 22R"; `?config=22L-22R` plays, "22L ARR · 22R DEP".
   - **Not run:** the 4s' long soak.
 
+- [x] 3.2 — `22s`: land 22L and 22R, depart 22R and 31L — done 2026-12-17 — verified:
+  - **The data:** 22R's exits (unnamed at 2,204 m, J, K4, K2, K1); 31L's lines from K, KD and KE; 31L's lines listed
+    per configuration (the 31s and 4s their own four, the 22s K's three); the 22s, 22R interleaved, at 15 + 15 arrivals
+    and 30 departures an hour, [Unverified]. KJFK-notes.md, "The 22s in the data".
+  - **The bot** avoids J's side of the K/B/J triangle in the 22s (`kjfk-flows.ts`): without it soak seeds 1 and 2
+    collide there.
+  - **Six new tests,** each failing before its change: the 22s' data and each configuration's 31L lines; `taxi 31L via
+    KG L:A J` ends at K's line in the 22s and at JB in the 31s and 4s (the acceptance); the bot's avoid; a session landing
+    on 22L and 22R and taking off from 22R and 31L; ATIS.
+  - **Existing tests changed, as the plan named:** setup and airports list the 22s; `kjfk.test.ts` reads the 31s' 31L
+    lines; `departure-line.test.ts`'s refusal ends "(31L's departure lines in use: Z, JA, JB)". 2.2's fixture uses the
+    data's K line.
+  - typecheck exit 0; `npm test` **1483 of 1483**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits 0
+    with the same 20 accepted failures, and all 642 of the 22s' trips work said plainly.
+  - **The 31s and 4s:** 0 of today's bot routes changed. Of 466,212 typed and drawn phrases, only 20,834 changed, each
+    a refused `taxi 31L` gaining "(31L's departure lines in use: Z, JA, JB)".
+  - Smoke **9 of 9** (run twice, identical): the 31s' and 4s' lines the same as at 3.1 but for wall time; the 22s' seeds
+    1 and 2 clean (54 takeoffs each, no zaps), seed 3 ending on its known collision at 113.5 min. 31s soak **10 of 10**,
+    every line the same as at 3.1: 998 takeoffs, 9 zaps, collisions 0, gridlocks 0, jammed 0.
+  - In the browser: `?config=22s` plays, "22L ARR · 22R DEP/ARR · 31L DEP", metering at 10.
+  - **Not run:** the 4s' long soak.
+
 ## In Progress
 
 ## Blocked
@@ -255,7 +277,16 @@ which also limits 3.3, 3.4 and 3.5 (noted in PLAN.md). Next is 3.2: land 22L and
   which doesn't exist. It checks no clearance is left over, not a later taxi.
 - **The smoke run is 9 runs** (3.1): the 31s and 4s, plus the configuration being built, per PLAN.md. 3.2 swaps
   22L-22R's for its own, unless 4.1 has settled otherwise.
+- **22R interleaves in the 22s** (3.2; in the plan Q approved): arrivals first was sized too and gave no more
+  takeoffs and more stuck planes.
+- **The 22s' peak is 15 + 15 and 30 with smoke seed 3 a known failure** (3.2; Q): sized where departures keep up, not
+  lowered to 12 + 12 and 24 to pass the seeds. `soak()` takes known faults; seed 3 must end on exactly its collision
+  (and the short run it causes), so a change shows. When 3A.23 is fixed it fails, and the known fault goes.
+- **The K/B/J triangle is avoided by the bot, not fixed in the sim** (3.2; Q): the player's to manage in play.
+  3.6 (`4s-31L`) brings 4L's arrivals up J beside K's line too.
+- **The T8 trace went to `investigations/3a20-kjfk-collisions.md`**, not Phase 3's PLAN.md, which has Q's uncommitted
+  edits.
 
 ## Next Up
 
-- 3.2 — `22s`: land 22L and 22R, depart 22R and 31L
+- 3.3 — `13s`: land 13L, depart 13R

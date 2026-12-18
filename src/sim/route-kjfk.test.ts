@@ -673,6 +673,19 @@ describe("a hold short at a departure line's front is a taxi to its runway only 
   });
 });
 
+describe('31L by configuration (runway-configs 3.2)', () => {
+  it('`taxi 31L via KG L:A J` from T4 ends at K\'s line, past the 4L crossing, in the 22s; in the 31s it ends where it does today, at JB', () => {
+    const airport = loadAirport(kjfkAirport, kjfkOverrides);
+    const lane = 'w5787183-n6965035961-n9316949013';
+    const lineOf = (configuration: string) => {
+      const index = indexAirport(withConfiguration(airport, configuration));
+      const { destination } = pathOf(resolveRoute(index, taxi('taxi 31L via KG L:A J'), { node: 'n9316949013', arrivedVia: lane, terminal: 'T4' }));
+      return destination.kind === 'runway' ? destination.departureLine : destination.kind;
+    };
+    expect([lineOf('22s'), lineOf('31s'), lineOf('4s')]).toEqual(['line31L-K', 'line31L-JB', 'line31L-JB']);
+  });
+});
+
 describe('staging 31L on JA and JB (3B.10; Q, playtest B: "i feel like i should be able to use JA/JB as holding spots")', () => {
   /** East on J, west of JB and JA. */
   const ON_J = { node: 'n8025529441', arrivedVia: 'w5786911-n2994352441-n8025529441', terminal: null };

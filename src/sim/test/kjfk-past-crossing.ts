@@ -1,6 +1,6 @@
 // KJFK landing 4L and departing 31L, from Z's line and from K's, which starts past the crossing with
 // 4L/22R (runway-configs 2.2). Built in memory from 2.1's approved ids (docs/airports/KJFK-notes.md,
-// "The six new configurations"): the airport data has neither K's line nor 4L's exits until 3.2 and 3.5.
+// "The six new configurations"): K's line is in the data since 3.2; 4L's exits come with 3.5.
 
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
 import kjfkOverrides from '../../../data/airports/KJFK.overrides.json' with { type: 'json' };
@@ -12,7 +12,8 @@ const CONFIGURATION = {
   name: 'Land 4L, depart 31L',
   runways: [
     { end: '4L', roles: ['arrivals'] },
-    { end: '31L', roles: ['departures'] },
+    // 31L's lines as before 3.2: its own four, and K's (not KD's or KE's).
+    { end: '31L', roles: ['departures'], departureLines: ['line31L', 'line31L-JA', 'line31L-JB', 'line31L-Z', 'line31L-K'] },
   ],
 };
 
@@ -22,20 +23,11 @@ const EXITS = [
   { id: 'x4L-J', runwayEnd: '4L', taxiway: 'J', node: 'n2994352441', edge: 'w5786911-n4058549608-n2994352441' },
 ];
 
-const K_LINE = {
-  id: 'line31L-K',
-  runwayEnd: '31L',
-  holdShort: 'h45352539',
-  edges: ['w1355659410-n1743802426-n1743722042', 'w1355659410-n1743722042-n45352539'],
-  exits: [{ taxiway: 'B', node: 'n1743722042', edge: 'w5786355-n45354745-n1743722042' }],
-};
-
 export const KJFK_PAST_CROSSING: AirportIndex = indexAirport(
   withConfiguration(
     loadAirport(kjfkBase, {
       ...kjfkOverrides,
       runwayExits: { add: [...kjfkOverrides.runwayExits.add, ...EXITS] },
-      departureLines: { add: [...kjfkOverrides.departureLines.add, K_LINE] },
       configurations: { add: [...kjfkOverrides.configurations.add, CONFIGURATION] },
     }),
     CONFIGURATION.id,

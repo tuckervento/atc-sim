@@ -154,7 +154,8 @@ describe('KJFK', () => {
   });
 
   it("has the 31L departure line: Z from H to the front hold h8025529445, back along Z and Y for a long queue, with exits H then J (Q1, Q2)", () => {
-    const lines = KJFK.departureLines.filter((l) => l.runwayEnd === '31L');
+    // The 31s' (the file also has K's, KD's and KE's, the 22s' alone: runway-configs 3.2).
+    const lines = INDEX.airport.departureLines.filter((l) => l.runwayEnd === '31L');
     // And JA and JB, one aircraft each, to stage on (3B.10); and Z on the Zulu pad's side, one aircraft (3A.24).
     expect(lines.map((l) => [l.id, l.holdShort])).toEqual([['line31L', 'h8025529445'], ['line31L-JA', 'h8025529443'], ['line31L-JB', 'h8025529444'], ['line31L-Z', 'h8025529447']]);
     const line = lines[0];
@@ -221,6 +222,24 @@ describe('KJFK', () => {
     // Sized in the sim (3.1): 20 takeoffs an hour is what 22R gives with 5 out (metering.ts), and
     // three in four arrivals turn round, so 26 arrivals bring about as many again.
     expect(c?.peakTraffic).toEqual({ arrivalsPerHour: { '22L': 26 }, departuresPerHour: 20 });
+  });
+
+  it('has the 22s (runway-configs 3.2, Q at 2.1): land 22L and 22R, 22R by its unnamed exit at 2,204 m, J, then K4, K2 and K1 across 31L; depart 22R, and 31L from K, KD and KE', () => {
+    const c = KJFK.configurations.find((x) => x.id === '22s');
+    expect(c?.name).toBe('Land 22L and 22R, depart 22R and 31L');
+    expect(c?.runways.map((u) => [u.end, u.roles, u.arrivalPriority, u.exitOrder, u.departureLines])).toEqual([
+      ['22L', ['arrivals'], undefined, ['x22L-H', 'x22L-J', 'x22L-Z'], undefined],
+      ['22R', ['arrivals', 'departures'], undefined, ['x22R-U2204', 'x22R-J', 'x22R-K4', 'x22R-K2', 'x22R-K1'], undefined],
+      ['31L', ['departures'], undefined, undefined, ['line31L-K', 'line31L-KD', 'line31L-KE']],
+    ]);
+    expect(KJFK.runwayExits.filter((x) => x.runwayEnd === '22R').map((x) => x.taxiway ?? null)).toEqual([null, 'J', 'K4', 'K2', 'K1']);
+    // Sized in the sim (3.2): 22R interleaved; arrivals first gave no more takeoffs and more stuck planes.
+    expect(c?.peakTraffic).toEqual({ arrivalsPerHour: { '22L': 15, '22R': 15 }, departuresPerHour: 30 });
+    // Each configuration's 31L lines: the 31s and 4s keep their own; K's three are the 22s' alone.
+    const lines31L = (id: string) => indexAirport(withConfiguration(KJFK, id)).airport.departureLines.filter((l) => l.runwayEnd === '31L').map((l) => l.id);
+    expect(lines31L('31s')).toEqual(['line31L', 'line31L-JA', 'line31L-JB', 'line31L-Z']);
+    expect(lines31L('4s')).toEqual(['line31L', 'line31L-JA', 'line31L-JB', 'line31L-Z']);
+    expect(lines31L('22s')).toEqual(['line31L-K', 'line31L-KD', 'line31L-KE']);
   });
 
   it('resolves "A, then right on KE" to a connected path, on to the Kilo pad over K4 and K', () => {

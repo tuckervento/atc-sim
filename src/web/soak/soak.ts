@@ -95,12 +95,17 @@ export function simFaults(r: Pick<RunResult, 'failure' | 'minutes' | 'rolledOuts
   return faults;
 }
 
-/** Runs and checks one seed, in KJFK's default configuration (the 31s) or `configuration` (the smoke of the 4s, 3A.14, and of runway-configs' new ones). */
-export function soak(seed: number, configuration?: string): void {
+/**
+ * Runs and checks one seed, in KJFK's default configuration (the 31s) or `configuration` (the smoke
+ * of the 4s, 3A.14, and of runway-configs' new ones). `known`: the faults this seed is known to end
+ * on, each logged with its task (runway-configs 3.2, Q): it must end on exactly those, so a change
+ * in them shows. Default none.
+ */
+export function soak(seed: number, configuration?: string, known: readonly string[] = []): void {
   const kjfk = loadAirport(kjfkBase, kjfkOverrides);
   const airport = configuration === undefined ? kjfk : withConfiguration(kjfk, configuration);
   const minutes = inject('soakMinutes');
   const r = runSession({ airport, seed, minutes, rates: scaledRates(peakRates(airport), SOAK_LOAD), flows: KJFK_FLOWS, zapStuck: true, releases: SOAK_RELEASES, ...(SOAK_TRAFFIC_MANAGER ? { trafficManager: SOAK_TRAFFIC_MANAGER } : {}) });
   console.info(soakLine(r));
-  expect(simFaults(r, minutes), `seed ${seed}: sim faults`).toEqual([]);
+  expect(simFaults(r, minutes), `seed ${seed}: sim faults`).toEqual(known);
 }

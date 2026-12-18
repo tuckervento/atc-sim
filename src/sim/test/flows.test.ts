@@ -81,6 +81,14 @@ describe('KJFK one-way flows (Q, 2026-11-17)', () => {
     expect([RULES.allowed(connector, 'n9328972991'), RULES.allowed(connector, 'n4058789627')]).toEqual([true, true]);
   });
 
+  it('avoids J between J/K and B/J in the 22s, both ways, and only there (runway-configs 3.2: 22R arrivals up J met 31L departures from B onto K, seeds 1 and 2)', () => {
+    const j = 'w5786911-n1743802426-n45354745';
+    const index22s = indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22s'));
+    const rules22s = flowRules(index22s, KJFK_FLOWS, configuredExits(index22s));
+    expect([rules22s.allowed(j, 'n1743802426'), rules22s.allowed(j, 'n45354745')]).toEqual([false, false]);
+    expect([RULES.allowed(j, 'n1743802426'), RULES.allowed(j, 'n45354745')]).toEqual([true, true]);
+  });
+
   it('fails loudly for an alongside pair naming a node off its edge', () => {
     const [q, b] = ['w5786123-n1743999301-n45345623', 'w5786355-n45349123-n45345623'];
     const off = { ...KJFK_FLOWS, alongside: [{ a: { edge: q, from: 'n45345623' }, b: { edge: b, from: 'n0' }, reason: 'off' }] };

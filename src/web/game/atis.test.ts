@@ -42,6 +42,17 @@ describe('the ATIS readout (3C.1)', () => {
     }
   });
 
+  it("names the 22s' runways, with a wind that suits 22: from 200–250 (runway-configs 3.2)", () => {
+    const s = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22s'), { seed: 4, errors: 'low' });
+    expect(atisReadout(s).lines.find((l) => l.label === 'Runways in use')?.value).toBe('Landing 22L and 22R, departing 22R and 31L');
+    for (let seed = 1; seed <= 40; seed++) {
+      for (const letter of ['A', 'K', 'Z']) {
+        atisOf(s.sim).letter = letter;
+        expect(atisReadout({ ...s, seed }).lines[1]?.value, `seed ${seed} ${letter}`).toMatch(/^(20|21|22|23|24|25)0° at \d+ knots/);
+      }
+    }
+  });
+
   it("is the same for the same session, changes with the letter and its time, and a TEST session's runways are its own", () => {
     const a = createSession(loadAirport(testAirport), { seed: 9, errors: 'low' });
     const b = createSession(loadAirport(testAirport), { seed: 9, errors: 'low' });

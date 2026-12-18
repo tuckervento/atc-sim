@@ -85,6 +85,41 @@ describe('a session', () => {
     expect(out.find((e) => e.type === 'took-off')).toMatchObject({ runwayEnd: '22R' });
   }, 60_000);
 
+  it('runs KJFK on the 22s (runway-configs 3.2): arrivals land 22L and 22R and call clear; departures take off from 22R and from 31L at K', () => {
+    const session = createSession(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), '22s'), { seed: 1 });
+    expect(session.sim.tower.configuration?.id).toBe('22s');
+    expect(startupLines(session).map((l) => l.text)).toEqual([]);
+    const texts = run(session, 15 * 60).map((l) => l.text);
+    expect(texts.some((t) => / clear of 22L/.test(t))).toBe(true);
+    expect(texts.some((t) => / clear of 22R/.test(t))).toBe(true);
+    expect(texts.some((t) => / clear of (31[LR]|4R)/.test(t))).toBe(false);
+    const lane = (node: string) => {
+      const edge = session.sim.index.airport.edges.find((e) => e.kind === 'rampLane' && (e.from === node || e.to === node));
+      if (!edge) throw new Error(`no ramp lane at ${node}`);
+      return edge.id;
+    };
+    // DAL1 from T5's DA to 22R across 13L/31R (not in use); DAL2 from T4's KG to 31L at K.
+    addAircraft(session.sim, { callsign: 'DAL1', type: 'A320', role: 'departure', terminal: 'T5', at: { kind: 'node', node: 'n45368785', arrivedVia: lane('n45368785') } });
+    addAircraft(session.sim, { callsign: 'DAL2', type: 'A320', role: 'departure', terminal: 'T4', at: { kind: 'node', node: 'n9316949013', arrivedVia: lane('n9316949013') } });
+    drainEvents(session.sim);
+    expect(submit(session, 'DAL1 taxi 22R via DA R:A L:DB R:C L:E, monitor tower').ok).toBe(true);
+    expect(submit(session, 'DAL2 taxi 31L via KG L:A J, monitor tower').ok).toBe(true);
+    const seen: SimEvent[] = [];
+    let asked = false;
+    for (let i = 0; i < 15 * 600 && seen.filter((e) => e.type === 'took-off').length < 2; i++) {
+      step(session.sim, 1);
+      const events = drainEvents(session.sim).filter((e) => e.callsign === 'DAL1' || e.callsign === 'DAL2');
+      seen.push(...events);
+      if (!asked && events.some((e) => e.type === 'holding-short' && e.callsign === 'DAL1')) {
+        asked = true;
+        requestCrossing(session, 'DAL1');
+      }
+      if (events.some((e) => e.type === 'crossing-approved' && e.callsign === 'DAL1')) expect(submit(session, 'DAL1 cross 31R').ok).toBe(true);
+    }
+    expect(seen.filter((e) => e.type === 'unauthorized-crossing')).toEqual([]);
+    expect(seen.filter((e) => e.type === 'took-off').map((e) => (e.type === 'took-off' ? [e.callsign, e.runwayEnd] : [])).sort()).toEqual([['DAL1', '22R'], ['DAL2', '31L']]);
+  }, 90_000);
+
   it("tells the player at the start which terminals have no traffic, and why (TEST's T2: its widebodies can't push back there)", () => {
     expect(startupLines(createSession(TEST, { seed: 1 }))).toEqual([
       { tick: 0, time: '0:00', kind: 'info', callsign: null, text: 'No traffic at T2: none of its airlines’ types can push back from a gate there' },

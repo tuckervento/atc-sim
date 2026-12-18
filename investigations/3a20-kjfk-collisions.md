@@ -36,6 +36,20 @@ logged as 3A.23 (Q, 2026-12-13).
   tick 132, the run's own timing; 95/80 m/8: 132; 60/49.6 m/5: 102). With no crossing for DAL8114
   (it stays at the hold), none collide: AFR5355 stops 2.8 m past K/B, clear.
 
+### Seen again in the 22s (runway-configs 3.2, 2026-12-17; 120 min at 15+15/30, releases 0.4, traffic manager peak)
+
+- **K/B/J from a new pair of directions** (seeds 1 and 2, t17612 and t10505). 22R's arrivals go up J
+  from K/J (n1743802426) toward B/J (n45354745); 31L departures come along B and turn onto K's line at
+  K/B (n1743722042). Seed 2: ASA2239 (B738, J at 8.8 m/s) and TAP5972 (A333, on K's line at 5.7 m/s)
+  each had the other as `blockedBy` only one second before contact. Not fixed in the sim: the bot
+  avoids J's side of the triangle in the 22s (`kjfk-flows.ts`), the player's to manage in play (Q).
+- **A follower turning behind a leader moving off, at T8** (seed 3, t68128, with that avoid). QTR1822
+  (B77W) followed CPA2309 (B77W) east along A, held behind it. CPA2309 turned off into T8's ramp at S
+  (n5763789112, ramp's); QTR1822's block cleared at t68040 and it sped up to 9.8 m/s; the bot then
+  rerouted it onto SA (entrance T had closed, t68101). Turning onto SA it was blocked by CPA2309 again
+  at t68110, still swinging into the ramp lane, and they met at t68128. 3A.23's kind (Q); the 22s'
+  smoke seed 3 expects this exact end until 3A.23 is fixed (`smoke-22s-03.smoke.ts`).
+
 ## THEORY (the follower)
 
 The footprint rule counts a contact with a body the graph's rules found (here in line) only up to

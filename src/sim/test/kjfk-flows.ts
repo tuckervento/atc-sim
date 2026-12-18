@@ -43,5 +43,14 @@ export const KJFK_FLOWS: FlowSpec = {
       configurations: ['4s'],
       reason: 'connector beside F, west of F/A (3A.14)',
     },
+    {
+      // J between J/K (n1743802426) and B/J (n45354745), the K/B/J triangle's J side. 22R's arrivals
+      // going up it met 31L departures coming down B onto K's line (runway-configs 3.2, soak seeds 1
+      // and 2): each saw the other about a second before contact. The bot takes K north to A instead.
+      // In play the triangle is the player's to manage (Q, 3.2). Only the 22s land 22R and depart K.
+      edge: 'w5786911-n1743802426-n45354745',
+      configurations: ['22s'],
+      reason: 'J side of the K/B/J triangle (runway-configs 3.2)',
+    },
   ],
 };
