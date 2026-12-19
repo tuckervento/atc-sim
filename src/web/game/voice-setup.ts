@@ -9,6 +9,8 @@
 //   voices (voice-client.ts), and the speaker (voice.ts) puts the session's lines on it (2.5)
 // - holding Space talks (2.6): the microphone, through capture-worklet.js at 16 kHz, streams to
 //   the transmitter (transmit.ts), which hears, interprets and applies each transmission
+// - once the session exists, the interpreter is primed with its prompt (review-fixes 2.2), so the
+//   player's first transmission isn't the slow first request. One paid request, about $0.0004.
 //
 // Chrome keeps an AudioContext suspended until the page gets a click or a key, so audio starts on
 // the first one. Dev aids: `window.atcRadioTrace`, every line aired (and a `console.debug` per
@@ -189,6 +191,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
       attach(session, log) {
         const tx = new Transmitter({ session, radio, server: client, interp, now: () => performance.now(), lastLines: () => speaker.lastLines(), log, writeRow: (row) => client.log(row) });
         transmitter = tx;
+        tx.prime();
         window.atcTransmitSpeech = (text, voice = 'Rob') => transmitSpeech(client, tx, text, voice);
         return microphone(tx, problem);
       },

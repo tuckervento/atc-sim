@@ -8,8 +8,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../voice/protocol.ts';
+import { liveContext } from '../voice/context.ts';
+import { terseStaticPrompt } from '../voice/prompt.ts';
 import type { LineRow } from '../voice/session-log.ts';
 import { VOICES } from '../voice/voices.ts';
+import { loadAirportsFrom, requestLimitsFor } from './airports.ts';
 import type { ConnectionDeps, RequestLimits } from './connection.ts';
 import { DailyBudget } from './budget.ts';
 import { Lockout } from './lockout.ts';
@@ -460,6 +463,16 @@ describe('the voice server', () => {
     await c.next('answer', 2);
     c.send({ type: 'speak', id: 3, voice: 'Gary', text: 's'.repeat(12) });
     await c.next('speak-end', 3);
+  });
+
+  it("with the hosted server's own limits, answers the page's priming request: KJFK's prompt, no flights, nothing said (review-fixes 2.2)", async () => {
+    const airports = loadAirportsFrom(join(import.meta.dirname, '..', '..', 'data', 'airports'));
+    const kjfk = airports.find((a) => a.id === 'KJFK');
+    if (kjfk === undefined) throw new Error('no KJFK');
+    const c = await start(fakes().services, undefined, undefined, { limits: requestLimitsFor(airports) });
+    // As Transmitter.prime sends it (src/web/game/transmit.ts).
+    c.send({ type: 'interpret', id: 1, prompt: terseStaticPrompt(kjfk), context: liveContext([], kjfk), transcript: '', schema: null });
+    await c.next('answer', 1);
   });
 
   it('without limits, accepts any prompt (local mode unchanged)', async () => {

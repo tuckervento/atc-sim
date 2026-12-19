@@ -19,6 +19,9 @@
 //   The mic's own gap after the release (MIC_GAP_MS) isn't a wait: a clear frequency has it too, so
 //   on a clear frequency the two are equal. Waiting for audio after the radio starts the line is
 //   the pipeline's.
+// - Before any of that, `prime` sends the interpreter the session's prompt once, with nothing said, and
+//   drops the answer (review-fixes 2.2): the first real request in a while is slow, and this is it, not
+//   the player's first transmission. It isn't a transmission: no slot, no row, no timing.
 // - The session log (2.7): one row per transmission, written once its answer is known and timed:
 //   at the answer's first sample; at once when there's no reply; or, if the answer's audio never
 //   came out, when its line ends.
@@ -132,6 +135,17 @@ export class Transmitter {
       if (e.type !== 'end') return;
       this.answering.delete(e.clip.line);
       this.settle(logged, null);
+    });
+  }
+
+  /**
+   * Gets the interpreter ready for the first transmission (review-fixes 2.2): once, when voice
+   * attaches. A request like any other to the server, so it's paid for and held to its limits.
+   */
+  prime(): void {
+    const { server, session } = this.options;
+    server.interpret({ prompt: this.prompt, context: liveContext([], session.airport), transcript: '', schema: this.schema }).catch((e: unknown) => {
+      this.logInfo(`Voice: getting the interpreter ready failed: ${e instanceof Error ? e.message : String(e)}`);
     });
   }
 

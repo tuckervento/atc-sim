@@ -4,6 +4,7 @@ import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, drainEvents, removeAircraft } from '../../sim/sim.ts';
 import { hashOf } from '../../sim/hash.ts';
 import { parseTerse } from '../../sim/terse.ts';
+import { liveContext } from '../../voice/context.ts';
 import { terseStaticPrompt, staticPrompt } from '../../voice/prompt.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
 import { MIC_GAP_MS, Radio, TURN_HOLD_MS, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
@@ -408,6 +409,47 @@ describe('the player speaks', () => {
     expect(v.sink.started[0]?.clip.line.text).toMatch(/a destination or a hold short.*, Delta four\.$/);
     expect(v.log.filter((l) => l.kind === 'player').map((l) => l.text)).toEqual(['“delta four taxi via alpha bravo” → not understood: the taxi has no destination or hold-short']);
     expect(hashOf(v.session.sim.world)).toBe(before);
+  });
+
+  it("prime (review-fixes 2.2): one interpret with the session's prompt, no flights and nothing said, before any key press; its answer is dropped", async () => {
+    const v = setup('terse');
+    const before = hashOf(v.session.sim.world);
+    v.tx.prime();
+    expect(v.server.asked.map((a) => a.req)).toEqual([{ prompt: terseStaticPrompt(TEST), context: liveContext([], TEST), transcript: '', schema: null }]);
+    expect(v.server.asked[0]?.req.context).toContain('(none)');
+    // Even a real command in the answer does nothing.
+    v.server.asked[0]?.resolve('DAL4 hold');
+    await settle();
+    v.clock.advanceTo(10_000);
+    expect([v.sink.started, v.log, v.rows, v.server.turns]).toEqual([[], [], [], []]);
+    expect(hashOf(v.session.sim.world)).toBe(before);
+    // The player's first transmission is still the first.
+    v.transmit(10_000, 11_000);
+    v.server.turns[0]?.resolve('jetblue eleven hold');
+    await settle();
+    expect(v.server.asked).toHaveLength(2);
+    v.server.asked[1]?.resolve('JBU11 hold');
+    await settle();
+    v.clock.advanceTo(20_000);
+    expect(v.sink.started.map((s) => s.clip.line.callsign)).toEqual(['JBU11']);
+    expect(v.rows.map((r) => [r.n, r.command])).toEqual([[1, 'JBU11 hold']]);
+  });
+
+  it('a failed prime is one line in the log and nothing on the air, and the next transmission works (review-fixes 2.2)', async () => {
+    const v = setup('terse');
+    v.tx.prime();
+    v.server.asked[0]?.reject(new Error('interpret: spend cap'));
+    await settle();
+    v.clock.advanceTo(5000);
+    expect(v.log.map((l) => `${l.kind} ${l.text}`)).toEqual(['info Voice: getting the interpreter ready failed: interpret: spend cap']);
+    expect(v.sink.started).toEqual([]);
+    v.transmit(5000, 6000);
+    v.server.turns[0]?.resolve('jetblue eleven hold');
+    await settle();
+    v.server.asked[1]?.resolve('JBU11 hold');
+    await settle();
+    v.clock.advanceTo(15_000);
+    expect(v.sink.started.map((s) => s.clip.line.callsign)).toEqual(['JBU11']);
   });
 
   it('with the json interpreter, the default: the strict schema and the JSON prompt, logged as json', async () => {

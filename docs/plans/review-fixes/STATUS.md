@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (2.1)_
+_Last updated: 2026-12-19 (2.2)_
 
 ## Snapshot
 
-8 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+9 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -12,7 +12,8 @@ and the radio until the player resumes), 1.5 (a missed window is judged by tower
 that's later than the fixed guess), 1.6 (a frame measured at peak; the strips no longer take 30 ms twice a second, and
 a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half the time that would have called for it).
 Phase 2, the voice loop: 2.1 (a spoken taxi with no destination or hold-short gets the pilot asking for one, not "say
-again"). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.2.
+again") and 2.2 (the interpreter gets one real request when voice connects, so the player's first transmission isn't the slow
+first one; the saving isn't measured yet). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.3.
 
 ## Completed
 
@@ -140,6 +141,26 @@ again"). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.2.
   - **Not checked, for Q:** how the line sounds, in the next voice session (no paid run was made).
   - **Not run:** the long soak (nothing moves differently).
 
+- [x] 2.2 — The first transmission finds the prompt already cached — done 2026-12-19 — verified:
+  - **The request:** `Transmitter.prime` (transmit.ts), called once by `attach` (voice-setup.ts): an `interpret` with the session's
+    prompt, no flights and an empty transcript, its answer dropped. A failure is one line in the event log. No server,
+    protocol or prompt change. About $0.0004 each time voice connects.
+  - **Measured first, from the logs there were** (`investigations/first-transmission.md`; 418 requests, 18 sessions): the first
+    request of a session takes 1334 ms at the median with the prompt not cached and 1256 with it cached, against 900 to 1020
+    for later ones. So it's mostly being the first request in a while, not the cache; this request covers both. Expected:
+    about 0.3 s off the first transmission.
+  - **New tests, 3**, each seen failing first, or shown to by breaking the code: `transmit.test.ts` 2 (one request, before any
+    key press; a real command in its answer does nothing, and the next transmission is still row 1; a failure),
+    `server.test.ts` 1 (the hosted limits answer KJFK's). No existing test's expectation changed.
+  - typecheck exit 0; `npm test` **1575 of 1575** (1572 + 3). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 2.1 and
+    ATC delay as 1.6, seed for seed: 31s 69, 61, 61 (106, 155, 80 min); 4s 55, 55, 56 (62, 73, 104); 4s-31L 54, 55, 57 (7, 46,
+    18). 5 zaps, as before.
+  - In Chrome, KJFK, seed 1, against the real voice server with fake providers and the real hosted limits (no spend): one
+    `interpret` as voice connected, transcript empty, no flights; nothing from it in the event log or on the air.
+  - **Not checked, for Q:** the saving. After the next voice sessions, compare the first transmission's interpreter time with the
+    note's table; the note says how.
+  - **Not run:** the long soak (nothing in `src/sim/` changed).
+
 ## In Progress
 
 
@@ -199,8 +220,17 @@ again"). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.2.
   (`[Proposal]`). Bringing the PRD up to date is a non-goal here (review item 46).
 - **2.1 corrected a row of `docs/terse-syntax.md`'s error table** (in the plan Q approved): `DAL4 taxi via A` still had its
   message from before open taxis (3D.4).
+- **2.2 stays in scope though its premise was only partly right** (2026-12-19; in the plan Q approved, with the figures): PLAN puts
+  the slow first transmission down to the cold prompt cache, which looks to be about 80 ms of it.
+- **PLAN's [Unverified] on the cache is answered** (2.2): the prompt is still cached after a 24-minute gap and gone after 57.
+- **Quiet spells over 4 minutes are slow too, and stay so** (2.2): 14 of the 400 later requests, about 1.4 s, 13 of them with the
+  prompt cached. PLAN leaves out priming again after one. Not scheduled.
+- **2.2's hosted-limits test is in `server.test.ts`** (in the plan Q approved): PLAN names `connection.test.ts`, which doesn't exist.
+  2.5's acceptance names it too.
+- **`npm run voice-report` counts the priming request** (2.2; in the plan Q approved): one more in the interpreter line's count and
+  in the spend than there are transmissions.
 
 ## Next Up
 
-- 2.2 — The first transmission finds the prompt already cached: one `interpret` with the session's real prompt when voice
-  attaches, its answer discarded. Depends on nothing. It spends a little real money each time voice connects.
+- 2.3 — A pilot's call is fetched when it is next to air: `say` queues it unloaded, and it loads at the head of the queue, so a call
+  dropped before its turn is never paid for. Depends on nothing.
