@@ -1,12 +1,13 @@
 # STATUS
 
-_Last updated: 2026-12-18 (3)_
+_Last updated: 2026-12-18 (4)_
 
 ## Snapshot
 
-3 of 5 tasks done. Unused runways are ground's to cross: tower now asks only for runways the configuration uses (in
-the 31s soak, 31L only; it was 4L about 100 times a seed). The soak has no sim faults (1,002 takeoffs, task 2's 993;
-17 zaps, 12, the 5 new ones read: gates and slow lines). Next is 4, a crossing request for several aircraft.
+4 of 5 tasks done. The player can ask tower for several aircraft's crossings at once (shift-select, R): tower answers
+the set together, all approved or all held, with room beyond the runway for all of them nose to tail. The bot asks
+that way for a line at a hold. Smoke 9 of 9 and soak 20 of 20 with no sim faults; the soak matches task 3 seed for
+seed (1,002 takeoffs, 17 zaps). Next is 5: Q plays the crossings.
 
 ## Completed
 
@@ -61,6 +62,31 @@ the 31s soak, 31L only; it was 4L about 100 times a seed). The soak has no sim f
     EIN8225) are gates and slow lines, none with a crossing in it (`investigations/crossing-room.md`, task 3's
     section). 19 of 20: `ramp-safety`'s T4 alley test timed out at 126 s under the soak's load; alone, 3 of 3.
 
+- [x] 4 — Request a crossing for several aircraft at once — done 2026-12-18 — verified:
+  - Built: `CrossingRequest.callsigns` and the terse `DAL4 UAL5 request-crossing` (`commands.ts`, `terse.ts`,
+    `apply.ts`); tower answers a set (`answerSet`, `notOneSet`, `crossingBlocked` and `roomBeyond` over a set,
+    `aheadOf`); `group` and `aheadM` on approvals, `group` on requests and on tower's three answer events
+    (`world.ts`); cumulative rooms and group mates not stopping for each other's (`crossing-room.ts`, `traffic.ts`,
+    `withoutAircraft`, `withRooms`); R sends the whole selection (`main.ts`, `session.ts`); one log line per set
+    (`event-log.ts`); the bot asks for a line at a hold together (`bot.ts`, `comingUpTo`); headers, PRD §4.5, the help
+    line, `docs/terse-syntax.md`.
+  - New tests: 2 in `terse.test.ts`, 6 in `tower.test.ts` (approved together with room for both; held together with
+    room for only the first, then one callback; opposite sides; different runways; one unable and the rest approved;
+    a queue kept out of the follower's room), 1 each in `event-log.test.ts`, `session.test.ts`, `bot.test.ts`. Each
+    seen red: the terse, event-log and session ones before their code; tower's and the bot's by turning off the piece
+    each covers (Deviations). 10 assertions in `tower.test.ts` and the literal events in `voice.test.ts`,
+    `event-log.test.ts` and `lines.test.ts` gained `group: ['DAL4']` (and `aheadM: 0` on one approval), as planned.
+  - typecheck exit 0; `npm test` 1530 of 1530.
+  - `npm run test:smoke` 9 of 9, no sim faults. Takeoffs (task 3's): 31s 69, 61, 61 (the same: the bot asked for no
+    group in 120 min); 4s 55, 55, 56 (52, 53, 56); 4s-4L 37, 32, 31 (the same). Each 4s seed first differs from task 3
+    at its first group request: seed 1 at 48.6 min, seed 2 at 27.0, seed 3 at 43.9. 4s seed 2's zaps: ANA1427 (HEAD's)
+    and JBU8567 (new: every route north on F opposed by a stream of departures to the 4L crossing; no group in it;
+    BACKLOG). `investigations/crossing-room.md`, task 4's section.
+  - `npm run test:soak`: 20 of 20; 10 seeds 180 min, no sim faults; 1,002 takeoffs and 17 zaps, both task 3's seed for
+    seed (seed 9: 91). Crossing waits per seed weren't compared number by number: task 3 didn't record them, and the
+    runs agree by seed on takeoffs and zaps.
+  - The 4s-31L sweep, seeds 1 and 2: 54 and 55 takeoffs (task 2's 55, 55), 0 zaps each; no K4-line front zapped.
+
 ## In Progress
 
 ## Blocked
@@ -102,6 +128,31 @@ the 31s soak, 31L only; it was 4L about 100 times a seed). The soak has no sim f
 - **A runway not in use is named by its first end** (3): `designators`, as before, so tower says "runway 13L isn't in
   use" of 13L/31R even where the pilot was told `cross 31R`.
 
+- **Q's three decisions at task 4's gate (2026-12-18).** Two at one runway node from opposite sides: unable for all,
+  "… meet head-on at 27; ask one at a time" (PLAN's acceptance said "held"; held, tower could never approve them and
+  would never call back). Different runways: unable for all, naming each one's runway. One that tower can't give a
+  crossing on its own: its own unable, and the rest are answered as a set.
+- **"Same runways" is the hold lines' runways** (4, mine): what the player is told to cross. Their `areas` can differ.
+- **Tower's answer events carry `group`** (4): one event per aircraft as before, so the bot, the harness, `run.ts` and
+  `waiting.ts` are unchanged; the event log makes one line of a set from its first member's event.
+- **`aheadM` is set at approval** (4): a follower's room keeps the leader's length and spacing until the follower is
+  clear, after the leader's own approval is used and dropped.
+- **A set's room check sets group mates aside (`withoutAircraft`), untested** (4). In a line at one hold it changes
+  nothing: placed at the hold line, a follower overlaps the leader, and see-and-avoid ignores a body it already
+  overlaps (seen by turning it off: test (a) still passed). It's for a mate at another hold line beside the way out,
+  which would otherwise hold its own set forever. TEST has no such geometry, so no test covers it.
+- **The tower tests were written after the tower code** (4). Each was seen red by turning off the piece it covers in
+  a scratch copy (the group-rooms rule in `traffic.ts`, `aheadM` in the check and in the rooms, the head-on and
+  same-runway checks, the one-unable rule), then restored and compared byte for byte.
+- **The bot's grouping differs from the approved plan's** (4). The plan said followers "stopped" within 150 m. But the
+  bot asks the moment the leader stops at the hold, while a follower is still rolling in, and a follower only stops
+  behind when the leader is held, by which time the request has gone: the rule would almost never fire. Moving
+  followers count too. It finds each one's next crossing with tower's own `crossingTarget` (now exported, a supporting
+  edit), so it never asks for one tower would refuse. Adding a follower to a request already held: not done (BACKLOG).
+- **`requestCrossing(session, ...callsigns)` is variadic** (4), so the existing one-aircraft callers are unchanged.
+- **A group request in the 31s soak is rare**: the bot asked for none in the 31s smoke's 120 min (tower is asked 2–13
+  times a seed there). Groups show in the 4s (3–6 a seed in 120 min).
+
 ## Next Up
 
-- 4 — Request a crossing for several aircraft at once
+- 5 — Q plays the crossings; 3.6 unblocked

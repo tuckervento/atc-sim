@@ -196,6 +196,18 @@ function parseCommand(c: Cursor): Command {
 
   const callsign = parseCallsign(c, first);
 
+  // Several callsigns, space-separated, only to ask tower for their crossings together (crossings 4).
+  const callsigns = [callsign];
+  for (let tok = c.peek(); tok !== undefined && isCallsign(tok); tok = c.peek()) {
+    c.next();
+    const more = tok.text.toUpperCase();
+    if (callsigns.includes(more)) c.fail(`'${more}' is named twice`, tok);
+    callsigns.push(more);
+  }
+  if (callsigns.length > 1 && keyword(c.peek()) !== 'request-crossing') {
+    c.fail(`several callsigns go only with 'request-crossing', got ${got(c.peek())}`, c.peek());
+  }
+
   if (keyword(c.peek()) === 'request-crossing') {
     c.next();
     let runway: string | null = null;
@@ -208,7 +220,7 @@ function parseCommand(c: Cursor): Command {
         after,
       );
     }
-    return { type: 'crossing-request', callsign, runway };
+    return { type: 'crossing-request', callsigns, runway };
   }
 
   if (keyword(c.peek()) === 'tow') {
@@ -236,9 +248,13 @@ function parseCommand(c: Cursor): Command {
   return { type: 'transmission', callsign, instructions };
 }
 
+function isCallsign(tok: Token): boolean {
+  return keyword(tok) === null && NAME.test(tok.text) && /\d/.test(tok.text);
+}
+
 function parseCallsign(c: Cursor, tok: Token): string {
   const text = tok.text;
-  if (keyword(tok) !== null || !NAME.test(text) || !/\d/.test(text)) {
+  if (!isCallsign(tok)) {
     c.fail(`expected callsign (e.g. DAL4), got '${text}'`, tok);
   }
   return text.toUpperCase();

@@ -369,6 +369,18 @@ describe('a session', () => {
     expect(reply[0]?.text).toMatch(new RegExp(`^TWR: ${callsign} (cross|hold short|unable crossing)`));
   });
 
+  it('R with several selected sends one request for them all, in the order given (crossings 4)', () => {
+    const session = createSession(TEST, { seed: 1 });
+    addAircraft(session.sim, { callsign: 'GND1', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    addAircraft(session.sim, { callsign: 'GND2', type: 'A320', at: { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } });
+    const asked = requestCrossing(session, 'GND2', 'GND1');
+    expect(asked.map((l) => [l.kind, l.callsign, l.text])).toEqual([['player', 'GND2', 'GND2 GND1 request-crossing']]);
+    expect(session.sim.world.tower.requests.map((r) => [r.callsign, r.group])).toEqual([
+      ['GND2', ['GND2', 'GND1']],
+      ['GND1', ['GND2', 'GND1']],
+    ]);
+  });
+
   it('applies a command, echoing it as the player, with the lines it causes right away', () => {
     const session = createSession(TEST, { seed: 1 });
     expect(submit(session, '  xyz1 hold ')).toEqual({

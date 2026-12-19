@@ -82,7 +82,7 @@ export function logEvents(state: LogState, events: readonly SimEvent[], context:
   const lines: LogLine[] = [];
   const held = new Set(state.held);
   for (const event of events) {
-    const line = describe(event, held, context);
+    const line = describe(event, held, context, events);
     if (line) lines.push({ tick: event.tick, time: formatSimTime(event.tick / context.tickHz), callsign: event.callsign, ...line });
     // A hold ends with tower's next answer for that aircraft.
     if (event.type === 'crossing-held') held.add(event.callsign);
@@ -100,17 +100,29 @@ export function answerText(event: SimEvent, context: LogContext): string | null 
   return describe(event, new Set(), context)?.text ?? null;
 }
 
-/** A line's kind and text; and `callsign` when it's about another aircraft than the event's. */
-function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContext): { kind: LogKind; text: string; callsign?: string } | null {
+/**
+ * A line's kind and text; and `callsign` when it's about another aircraft than the event's. `batch`: the events it came
+ * with, where tower's answer to a set asked for together (crossings 4) has its other members' events.
+ */
+function describe(event: SimEvent, held: ReadonlySet<string>, context: LogContext, batch: readonly SimEvent[] = [event]): { kind: LogKind; text: string; callsign?: string } | null {
   switch (event.type) {
     case 'crossing-approved': {
+      // A set is one line, on its first member's event (crossings 4); alone, as before.
+      if (event.callsign !== event.group[0]) return null;
+      const set = answersOf(event, batch);
       const who = held.has(event.callsign) ? 'TWR callback' : 'TWR';
-      return { kind: 'tower', text: `${who}: ${event.callsign} cross ${runways(event.designators)}${event.taxiway === null ? '' : ` at ${event.taxiway}`} approved` };
+      const taxiways = new Set(set.map((e) => e.taxiway));
+      const at = (taxiway: string | null) => (taxiway === null ? '' : ` at ${taxiway}`);
+      const [only] = [...taxiways];
+      const names = taxiways.size === 1 ? `${listed(set.map((e) => e.callsign))} cross ${runways(event.designators)}${at(only ?? null)}` : `${listed(set.map((e) => `${e.callsign}${at(e.taxiway)}`))} cross ${runways(event.designators)}`;
+      return { kind: 'tower', text: `${who}: ${names} approved` };
     }
     case 'crossing-held':
-      return { kind: 'tower', text: `TWR: ${event.callsign} hold short of ${runways(event.designators)}, ${event.reason}; will call back` };
+      if (event.callsign !== event.group[0]) return null;
+      return { kind: 'tower', text: `TWR: ${listed(event.group)} hold short of ${runways(event.designators)}, ${event.reason}; will call back` };
     case 'crossing-unable':
-      return { kind: 'tower', text: `TWR: ${event.callsign} unable crossing: ${event.reason}` };
+      if (event.callsign !== event.group[0]) return null;
+      return { kind: 'tower', text: `TWR: ${listed(event.group)} unable crossing: ${event.reason}` };
     case 'crossing-cancelled':
       return { kind: 'tower', text: `TWR: ${event.callsign} crossing ${runways(event.designators)} cancelled: ${event.reason}` };
     case 'unable':
@@ -255,6 +267,19 @@ function holdingShortOf(event: Extract<SimEvent, { type: 'holding-short' }>, con
 
 function runways(designators: readonly string[]): string {
   return designators.join(' and ');
+}
+
+/** "DAL4", "DAL4 and UAL5", "DAL4, UAL5 and JBU7". */
+function listed(names: readonly string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/** Tower's approvals answering one set (crossings 4), from the batch `event` came in: one per member, in the set's order. */
+function answersOf(event: Extract<SimEvent, { type: 'crossing-approved' }>, batch: readonly SimEvent[]): Extract<SimEvent, { type: 'crossing-approved' }>[] {
+  const key = event.group.join(' ');
+  const set = batch.filter((e): e is typeof event => e.type === 'crossing-approved' && e.tick === event.tick && e.group.join(' ') === key);
+  if (set.length !== event.group.length) throw new Error(`log: ${event.callsign}'s crossing approval came without the rest of its set (${key})`);
+  return set;
 }
 
 /** Sim time since the start: "12:04" (m:ss), "1:02:03" from the first hour on. */

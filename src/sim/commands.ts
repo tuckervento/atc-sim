@@ -237,13 +237,15 @@ export interface UnknownStationTransmission {
 export type Transmission = AddressedTransmission | UnknownStationTransmission;
 
 /**
- * The player's crossing request to tower (PRD §4.5): a key press on a selected aircraft, not
- * a radio call to the pilot.
+ * The player's crossing request to tower (PRD §4.5): a key press on the selected aircraft, not
+ * a radio call to the pilot. Several aircraft are asked for together (crossings 4; Q, 2026-12-18):
+ * tower answers them as a set, all approved or all held (tower.ts, "Crossing requests").
  */
 export interface CrossingRequest {
   type: 'crossing-request';
-  callsign: string;
-  /** A specific runway. null: the next runway crossing on its route, or ahead of it. */
+  /** One or more, each once, in the order given (the player's selection order). */
+  callsigns: string[];
+  /** A specific runway, for every one of them. null: each one's next runway crossing on its route, or ahead of it. */
   runway: string | null;
 }
 

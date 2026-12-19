@@ -30,7 +30,7 @@ Every object shown below was printed by the parser itself.
 | C10 | Say again | `KLM644 say-again`, `? say-again` |
 | C11 | Follow / give way | *Not supported (cut first, PRD §7)* |
 | C12 | Delays and restrictions | `DAL1204 ground-stop ATL`, `JBU615 release 1452`, `UAL1416 hold-for-release`, `RPA3560 delay 20` |
-| — | Crossing request to tower (R key, PRD §4.5) | `DAL4 request-crossing`, `DAL4 request-crossing 31R` |
+| — | Crossing request to tower (R key, PRD §4.5) | `DAL4 request-crossing`, `DAL4 request-crossing 31R`, `DAL4 UAL52 request-crossing` |
 | — | Call a tug (T key, PRD §8.7, 3A.8) | `DAL4 tow` |
 | — | Tower's exit priorities (typed only, playtest P.19) | `tower exits 31R U2 U3 C5`, `tower exits 31R` (clears) |
 
@@ -157,7 +157,7 @@ the loader should normalize them the same way, so names compare equal.
 
 ```
 command       = callsign transmission
-              | callsign "request-crossing" [runway]
+              | callsign { callsign } "request-crossing" [runway]
               | callsign "tow"
               | "tower" "exits" runway { name }
               | "?" "say-again"
@@ -395,13 +395,18 @@ These combine with each other and with a move to a pad or the penalty box:
 ### Crossing request (not a radio call)
 
 ```
-DAL4 request-crossing      → {"type":"crossing-request","callsign":"DAL4","runway":null}
-DAL4 request-crossing 31R  → {"type":"crossing-request","callsign":"DAL4","runway":"31R"}
+DAL4 request-crossing             → {"type":"crossing-request","callsigns":["DAL4"],"runway":null}
+DAL4 request-crossing 31R         → {"type":"crossing-request","callsigns":["DAL4"],"runway":"31R"}
+DAL4 UAL52 request-crossing       → {"type":"crossing-request","callsigns":["DAL4","UAL52"],"runway":null}
 ```
 
+Several callsigns, separated by spaces, ask tower for their crossings together (crossings 4): the R key with several
+aircraft selected, in the order selected. Each is named once. Several callsigns go only with `request-crossing`.
+
 `runway: null` means the next runway crossing on the aircraft's route that tower owns (one of a
-runway in use; crossings 3), or the next runway ahead of it if it has no route (PRD §4.5). In the game this comes from the R key (T until 3A.8). The
-terse form exists for the console and for tests.
+runway in use; crossings 3), or the next runway ahead of it if it has no route (PRD §4.5), for each
+aircraft named. In the game this comes from the R key (T until 3A.8). The terse form exists for the
+console and for tests.
 
 ### Tug (not a radio call; 3A.8)
 
@@ -562,6 +567,15 @@ one needs to change it, update this section and note it in STATUS.
   - An approval is withdrawn (`crossing-cancelled`) if it isn't used within a minute, or if an
     arrival reaches its decision point before the aircraft has entered the runway. Crossing
     after that is unauthorized.
+  - Several asked for together (crossings 4) are answered as one set: all `crossing-approved` or
+    all `crossing-held`, with one callback for all. Room beyond the runway is counted for all of
+    them, one behind another. Each still has its own approval (the minute, entry, the
+    unauthorized check). One that tower can't give a crossing on its own gets its own
+    `crossing-unable`, and the rest are answered without it. If their hold lines are for
+    different runways, or two meet at one runway node from opposite sides, every one gets
+    `crossing-unable` ("not the same runway: DAL4 31L, UAL52 4L"; "DAL4 and UAL52 meet head-on
+    at 27; ask one at a time"). Each answer event carries `group`, every aircraft it covers; the
+    event log shows a set's answer as one line.
 - **`tow`** (3A.8, `src/sim/tow.ts`): ground's aircraft only (`not-on-frequency` otherwise).
   Refused (`tow-refused`, with why) if it's moving, already has a tug, is on a runway, its way
   back is a ramp lane (tugs work taxiways only: it's at its terminal exit; Q, 2026-12-07), or has
@@ -630,6 +644,8 @@ Examples, all of them tested:
 | `DAL4` | `expected an instruction after 'DAL4', got end of input` |
 | `? taxi 31L via A` | `only 'say-again' can be addressed to an unknown station '?', got 'taxi'` |
 | `DAL4 request-crossing, hold` | `'request-crossing' is a key-press action, not a radio call; it can't be combined with other input, got ','` |
+| `DAL4 UAL52 DAL4 request-crossing` | `'DAL4' is named twice` |
+| `DAL4 UAL52 taxi 31L` | `several callsigns go only with 'request-crossing', got 'taxi'` |
 | `DAL4 tow, hold` | `'tow' is a key-press action, not a radio call; it can't be combined with other input, got ','` |
 | `DAL4 tower exits 31R U2` | `'tower exits' starts the line, without a callsign, got 'tower' after 'DAL4'` |
 

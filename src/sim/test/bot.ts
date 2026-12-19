@@ -35,7 +35,10 @@
 // - Crossings: at a runway hold it asks (`request-crossing`), and crosses once tower approves. At one
 //   for a runway the configuration doesn't use it says `cross` at once: that's ground's (crossings 3).
 //   A route that crosses twice (31R's U2 and U3) asks at each hold in turn. An approval tower
-//   cancels before the aircraft is on the runway: it holds position and asks again.
+//   cancels before the aircraft is on the runway: it holds position and asks again. Asking at a
+//   hold, it asks in the same request for those coming up behind to the same crossing, within
+//   GROUP_REACH_M of its line with nothing asked yet (crossings 4: tower answers them together).
+//   Not done: adding one that arrives behind a crossing already asked for and held.
 // - Shared lanes (Q's decision 3): a clearance waits while another aircraft still has to use one
 //   of its edges the other way (its remaining track), a guarded exit way out (outward), or an
 //   aircraft standing with no clearance (either way). Waiting ones are retried every tick, oldest
@@ -54,11 +57,12 @@ import { edgeLength, edgesAt, otherEnd, type AirportIndex } from '../../airport/
 import type { DepartureLineId, EdgeId, HoldingArea, HoldingAreaId, HoldShortId, NodeId, RampHandoff, RunwayEndDesignator, RunwayId } from '../../airport/types.ts';
 import { applyCommand } from '../apply.ts';
 import { bodySpans } from '../occupancy.ts';
+import { nodeAt } from '../stops.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
 import { releaseWindow } from '../release.ts';
 import { SPACING_M } from '../traffic.ts';
 import { parseTerse } from '../terse.ts';
-import { crossingOnRoute, designators, needsTower } from '../tower.ts';
+import { crossingOnRoute, crossingTarget, designators, needsTower } from '../tower.ts';
 import { groundStopOf } from '../traffic-manager.ts';
 import { placeOf, pointOf } from '../track.ts';
 import type { Aircraft, Sim, SimEvent } from '../world.ts';
@@ -190,10 +194,31 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
     }
   }
 
-  function ask(callsign: string, runways: string[]): void {
-    say(`${callsign} request-crossing`);
-    requests.set(callsign, { runways, since: sim.world.tick, held: false });
-    for (const r of runways) stats.crossingRequests[r] = (stats.crossingRequests[r] ?? 0) + 1;
+  function ask(callsigns: string[], runways: string[]): void {
+    say(`${callsigns.join(' ')} request-crossing`);
+    for (const callsign of callsigns) {
+      requests.set(callsign, { runways, since: sim.world.tick, held: false });
+      for (const r of runways) stats.crossingRequests[r] = (stats.crossingRequests[r] ?? 0) + 1;
+    }
+  }
+
+  /**
+   * Those coming up behind `leader` to its crossing at `holdShort`, nearest first (the header's "Crossings"): ground's,
+   * nothing asked yet, whose next crossing tower owns is that hold (as tower would find it), within GROUP_REACH_M of it.
+   */
+  function comingUpTo(leader: string, holdShort: HoldShortId): string[] {
+    const near: { callsign: string; leftM: number }[] = [];
+    for (const ac of sim.world.aircraft) {
+      if (ac.callsign === leader || ac.controller !== 'ground' || ac.airborne || requests.has(ac.callsign) || holdingAt.has(ac.callsign) || !ac.clearance) continue;
+      const target = crossingTarget(sim, ac, null);
+      if ('unable' in target || target.holdShort !== holdShort) continue;
+      const { path, pathOffset } = ac.clearance;
+      const hold = path.holdShorts.find((h) => h.id === holdShort && nodeAt(ac.track, h.index + pathOffset) >= ac.s);
+      if (!hold) continue;
+      const leftM = nodeAt(ac.track, hold.index + pathOffset) - ac.s;
+      if (leftM <= GROUP_REACH_M) near.push({ callsign: ac.callsign, leftM });
+    }
+    return near.sort((a, b) => a.leftM - b.leftM || (a.callsign < b.callsign ? -1 : 1)).map((n) => n.callsign);
   }
 
   function onEvent(e: SimEvent): void {
@@ -230,7 +255,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
         if (ac && !e.runways.some((r) => ac.runways.includes(r))) {
           say(`${e.callsign} hold`);
           stopped.add(e.callsign);
-          ask(e.callsign, e.runways);
+          ask([e.callsign], e.runways);
         }
         return;
       }
@@ -268,7 +293,7 @@ export function createBot(sim: Sim, options: BotOptions): Bot {
         say(`${callsign} cross ${designators(sim, at.runways).join(' ')}${stopped.delete(callsign) ? ', continue' : ''}`);
         continue;
       }
-      if (!requests.has(callsign)) ask(callsign, at.runways);
+      if (!requests.has(callsign)) ask([callsign, ...comingUpTo(callsign, at.holdShort)], at.runways);
     }
   }
 
@@ -621,6 +646,9 @@ const MEET_MARGIN_M = 300;
  * before (4s seed 1, zapped). Mine.
  */
 const CROSSING_HOLD_S = 110;
+
+/** How far short of a hold line another aircraft may be and still be asked for with the one at it (crossings 4): about two narrowbodies and their spacing. Mine. */
+const GROUP_REACH_M = 150;
 
 /**
  * Whether `way`, for `self`, meets traffic using it the other way (`usesBy`), ignoring the edge it starts on (it's

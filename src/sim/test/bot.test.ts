@@ -9,6 +9,7 @@ import { loadAirport } from '../../airport/load.ts';
 import { departurePlansFor, gatesFor } from '../ramp.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, removeAircraft, step, type Sim, type SimEvent } from '../sim.ts';
 import { parseTerse } from '../terse.ts';
+import { nodeAt } from '../stops.ts';
 import { SPACING_M } from '../traffic.ts';
 import { createBot, opposedBy, type Bot } from './bot.ts';
 import { configuredExits, flowRules } from './flows.ts';
@@ -203,6 +204,42 @@ describe('the bot at KJFK, one flight at a time', () => {
     expect(typesOf(events, 'JBU5')).toContain('arrived-at-gate');
     expect(sim.world.session).toEqual({ state: 'running' });
     expect(sim.world.rules.gridlocks).toEqual([]);
+  });
+
+  it('two in line for one crossing tower owns: one request for both, the one at the hold first, and each crosses (crossings 4)', () => {
+    const sim = createSim(KJFK, { seed: 1 });
+    // Eastbound on A at A/KF, then right on KE across 13R/31L (tower.test.ts's KE crossing); DAL5 close behind DAL4.
+    const at = { kind: 'node', node: 'n13771028754', arrivedVia: 'w1356437398-n13771028753-n13771028754' } as const;
+    const say = (text: string) => {
+      const parsed = parseTerse(text);
+      if (!parsed.ok) throw new Error(parsed.error.message);
+      applyCommand(sim, parsed.command);
+    };
+    addAircraft(sim, { callsign: 'DAL4', type: 'B739', at });
+    say('DAL4 taxi pad KILO via A R:KE K4 K');
+    const bot = createBot(sim, { flows: RULES });
+    const events: SimEvent[] = [];
+    // DAL5 follows once DAL4 is 80 m past the node: it's still rolling up behind when DAL4 stops at the hold.
+    const dal4 = sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    if (!dal4) throw new Error('no DAL4');
+    const fromNode = nodeAt(dal4.track, dal4.track.nodes.indexOf(at.node));
+    while (dal4.s < fromNode + 80) {
+      step(sim, 1);
+      const seen = drainEvents(sim);
+      events.push(...seen);
+      bot.step(seen);
+    }
+    addAircraft(sim, { callsign: 'DAL5', type: 'A320', at });
+    say('DAL5 taxi pad KILO via A R:KE K4 K');
+    events.push(...play(sim, bot, (e) => e.type === 'crossing-approved' && e.callsign === 'DAL5', 5));
+    console.info('two in line at KE:', bot.said.join(' | '));
+    expect(bot.said.filter((t) => t.includes('request-crossing'))).toEqual(['DAL4 DAL5 request-crossing']);
+    expect(events.filter((e) => e.type === 'crossing-approved').map((e) => [e.callsign, e.type === 'crossing-approved' ? e.group : null])).toEqual([
+      ['DAL4', ['DAL4', 'DAL5']],
+      ['DAL5', ['DAL4', 'DAL5']],
+    ]);
+    expect(bot.said).toEqual(expect.arrayContaining(['DAL4 cross 31L', 'DAL5 cross 31L']));
+    expect(sim.world.session).toEqual({ state: 'running' });
   });
 
   it('no gate yet: an arrival goes to a free holding area, and on to its gate once one frees (1.14, the pads Q approved)', () => {

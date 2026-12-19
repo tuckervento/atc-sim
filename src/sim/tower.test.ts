@@ -7,7 +7,7 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { edgePolyline, indexAirport, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, getLateLaunches, getMissedReleases, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, committedExits, createSim, drainEvents, getAircraft, getLateLaunches, getUnauthorizedCrossings, getMissedReleases, listAircraft, removeAircraft, stateHash, step, type Sim, type SimEvent } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { nodeAt } from './stops.ts';
 import { placeOf } from './track.ts';
@@ -560,10 +560,10 @@ describe('crossing requests', () => {
     const asked = sim.world.tick;
     const answer = runUntil(sim, (e) => e.type.startsWith('crossing-'), 100);
     expect(answer).toEqual([
-      { type: 'crossing-approved', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN' },
+      { type: 'crossing-approved', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN', group: ['DAL4'] },
     ]);
     expect(sim.world.tower.approvals).toEqual([
-      { callsign: 'DAL4', tick: asked + 30, entered: false, runways: ['9/27'], holdShort: 'hDN', node: 'dHN', runwayNode: 'r1D', taxiway: 'D', areas: ['9/27'] },
+      { callsign: 'DAL4', tick: asked + 30, entered: false, runways: ['9/27'], holdShort: 'hDN', node: 'dHN', runwayNode: 'r1D', taxiway: 'D', areas: ['9/27'], group: ['DAL4'], aheadM: 0 },
     ]);
     transmit(sim, 'DAL4 cross 27');
     const crossing = runUntil(sim, (e) => e.type === 'crossed-runway', 1200);
@@ -583,7 +583,7 @@ describe('crossing requests', () => {
     transmit(sim, 'DAL4 request-crossing');
     drainEvents(sim);
     const asked = sim.world.tick;
-    expect(runUntil(sim, (e) => e.type === 'crossing-held', 100)).toContainEqual({ type: 'crossing-held', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'no room beyond the runway' });
+    expect(runUntil(sim, (e) => e.type === 'crossing-held', 100)).toContainEqual({ type: 'crossing-held', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'no room beyond the runway', group: ['DAL4'] });
     step(sim, 300);
     expect(drainEvents(sim).filter((e) => e.type === 'crossing-approved')).toEqual([]);
     removeAircraft(sim, 'GND1');
@@ -603,8 +603,8 @@ describe('crossing requests', () => {
     const events = runUntil(sim, (e) => e.type === 'crossing-approved', 3000);
     const towerSays = events.filter((e) => e.type.startsWith('crossing-') && e.type !== 'crossed-runway');
     expect(towerSays).toEqual([
-      { type: 'crossing-held', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'traffic on final' },
-      { type: 'crossing-approved', tick: expect.any(Number), callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN' },
+      { type: 'crossing-held', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'traffic on final', group: ['DAL4'] },
+      { type: 'crossing-approved', tick: expect.any(Number), callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN', group: ['DAL4'] },
     ]);
     // The callback comes once the arrival is clear of 27: off at C, as DAL4's route uses both D exits.
     const clear = events.find((e) => e.callsign === 'BAW175' && e.type === 'crossed-runway' && e.runway === '9/27');
@@ -765,9 +765,9 @@ describe('crossing requests', () => {
     const east = { kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' } as const;
     // No route, eastbound on A: the next runway ahead is 18/36, at hAW.
     expect(answer(east, [], 'DAL4 request-crossing')).toEqual([
-      { type: 'crossing-approved', tick: 30, callsign: 'DAL4', runways: ['18/36'], designators: ['36'], taxiway: 'A', holdShort: 'hAW' },
+      { type: 'crossing-approved', tick: 30, callsign: 'DAL4', runways: ['18/36'], designators: ['36'], taxiway: 'A', holdShort: 'hAW', group: ['DAL4'] },
     ]);
-    const unable = (reason: string) => [{ type: 'crossing-unable', tick: 30, callsign: 'DAL4', reason }];
+    const unable = (reason: string) => [{ type: 'crossing-unable', tick: 30, callsign: 'DAL4', reason, group: ['DAL4'] }];
     // A dead end (a penalty box spot), and a route with no runway on it.
     expect(answer({ kind: 'node', node: 'pbS1', arrivedVia: 'e1-pbS1' }, [], 'DAL4 request-crossing')).toEqual(unable('no runway crossing ahead of DAL4'));
     expect(answer({ kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' }, ['DAL4 taxi ramp T2 via A'], 'DAL4 request-crossing')).toEqual(unable("no runway crossing on DAL4's route"));
@@ -786,7 +786,7 @@ describe('crossing requests', () => {
       drainEvents(sim);
       return runUntil(sim, (e) => e.type.startsWith('crossing-'), 100).filter((e) => e.type.startsWith('crossing-'));
     };
-    const unable = (reason: string) => [{ type: 'crossing-unable', tick: 30, callsign: 'DAL4', reason }];
+    const unable = (reason: string) => [{ type: 'crossing-unable', tick: 30, callsign: 'DAL4', reason, group: ['DAL4'] }];
     const notInUse = unable("runway 18 isn't in use: no approval needed");
     // Westbound on A: across 18/36 at hAE (not in use), then 27 at hDN. The request is for 27.
     const west = { kind: 'node', node: 'aP2', arrivedVia: 'aP2-aE' } as const;
@@ -809,7 +809,7 @@ describe('crossing requests', () => {
       expect(held).toMatchObject({ holdShort: 'h5969626554', runways: ['13R/31L'] });
       return sim;
     };
-    const approved = { type: 'crossing-approved', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], taxiway: 'KE', holdShort: 'h5969626554' };
+    const approved = { type: 'crossing-approved', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], taxiway: 'KE', holdShort: 'h5969626554', group: ['DAL4'] };
 
     const idle = setUp();
     transmit(idle, 'DAL4 request-crossing');
@@ -975,6 +975,187 @@ describe("an approved crossing's room (crossings 2; Q, 2026-12-18: pilots stop s
     expect(tickOf(events, 'DAL1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'DAL2', 'takeoff-roll'));
     expect(tickOf(events, 'DAL2', 'takeoff-roll')).toBeLessThan(Infinity);
     expect(events.filter((e) => e.type === 'crossing-approved')).toEqual([]);
+  });
+});
+
+describe('a crossing asked for several aircraft at once (crossings 4; Q, 2026-12-18)', () => {
+  function aircraftOf(sim: Sim, callsign: string) {
+    const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
+    if (!ac) throw new Error(`no aircraft ${callsign}`);
+    return ac;
+  }
+
+  /** Steps until `callsign` has stopped for traffic, at most `maxTicks`. */
+  function untilStopped(sim: Sim, callsign: string, maxTicks: number): void {
+    for (let t = 0; t < maxTicks; t++) {
+      step(sim, 1);
+      const ac = aircraftOf(sim, callsign);
+      if (ac.v === 0 && ac.status === 'stopped-for-traffic') return;
+    }
+    throw new Error(`${callsign} never stopped in ${maxTicks} ticks`);
+  }
+
+  /** DAL4 (a B77W unless said), holding short of 27 at hDN southbound on D to the hardstand; UAL5, an A320, stopped behind it on D. */
+  function inLine(leader: AircraftTypeCode = 'B77W'): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: leader, at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    runUntil(sim, (e) => e.type === 'holding-short', 600);
+    addAircraft(sim, { callsign: 'UAL5', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'UAL5 taxi hardstand via D B G');
+    untilStopped(sim, 'UAL5', 600);
+    drainEvents(sim);
+    return sim;
+  }
+
+  it('approves a line at one hold together, with room for both: one behind the other, neither stops on the runway', () => {
+    const sim = inLine();
+    transmit(sim, 'DAL4 UAL5 request-crossing');
+    drainEvents(sim);
+    const asked = sim.world.tick;
+    const answer = runUntil(sim, (e) => e.type.startsWith('crossing-'), 100).filter((e) => e.type.startsWith('crossing-'));
+    const approved = { type: 'crossing-approved', tick: asked + 30, runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN', group: ['DAL4', 'UAL5'] };
+    expect(answer).toEqual([
+      { ...approved, callsign: 'DAL4' },
+      { ...approved, callsign: 'UAL5' },
+    ]);
+    // UAL5's room reaches past DAL4's: DAL4's length and the spacing.
+    expect(sim.world.tower.approvals.map((a) => [a.callsign, a.group, a.aheadM])).toEqual([
+      ['DAL4', ['DAL4', 'UAL5'], 0],
+      ['UAL5', ['DAL4', 'UAL5'], 73.9 + 20],
+    ]);
+    transmit(sim, 'DAL4 cross 27');
+    transmit(sim, 'UAL5 cross 27');
+    const stranded: string[] = [];
+    for (let t = 0; t < 2000 && sim.world.tower.approvals.length > 0; t++) {
+      step(sim, 1);
+      for (const callsign of ['DAL4', 'UAL5']) {
+        const ac = aircraftOf(sim, callsign);
+        if (ac.runways.length > 0 && ac.v === 0 && !stranded.includes(callsign)) stranded.push(callsign);
+      }
+    }
+    expect(stranded).toEqual([]);
+    expect(sim.world.tower.approvals).toEqual([]);
+    expect(getUnauthorizedCrossings(sim)).toEqual([]);
+  });
+
+  it('holds them all while there is room beyond for the first but not both, and calls back for both together once there is', () => {
+    // GND1 stopped on B, 60 m west of B/D: DAL4 alone would fit between it and 27, DAL4 and UAL5 nose to tail wouldn't.
+    const gnd1 = { callsign: 'GND1', type: 'A320', at: { kind: 'edge', edge: 'bD-bC', from: 'bD', distanceM: 60 } } as const;
+    const alone = inLine();
+    addAircraft(alone, gnd1);
+    transmit(alone, 'DAL4 request-crossing');
+    drainEvents(alone);
+    expect(runUntil(alone, (e) => e.type === 'crossing-approved' || e.type === 'crossing-held', 100).at(-1)).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4' });
+
+    const sim = inLine();
+    addAircraft(sim, gnd1);
+    transmit(sim, 'DAL4 UAL5 request-crossing');
+    drainEvents(sim);
+    const asked = sim.world.tick;
+    const held = { type: 'crossing-held', tick: asked + 30, runways: ['9/27'], designators: ['27'], reason: 'no room beyond the runway', group: ['DAL4', 'UAL5'] };
+    expect(runUntil(sim, (e) => e.type === 'crossing-held', 100).filter((e) => e.type === 'crossing-held')).toEqual([
+      { ...held, callsign: 'DAL4' },
+      { ...held, callsign: 'UAL5' },
+    ]);
+    step(sim, 300);
+    expect(drainEvents(sim).filter((e) => e.type === 'crossing-approved')).toEqual([]);
+    expect(sim.world.tower.approvals).toEqual([]);
+    removeAircraft(sim, 'GND1');
+    const callback = runUntil(sim, (e) => e.type === 'crossing-approved', 100).filter((e) => e.type === 'crossing-approved');
+    expect(callback.map((e) => [e.callsign, e.tick, e.type === 'crossing-approved' ? e.group : null])).toEqual([
+      ['DAL4', callback[0]?.tick, ['DAL4', 'UAL5']],
+      ['UAL5', callback[0]?.tick, ['DAL4', 'UAL5']],
+    ]);
+  });
+
+  it("keeps a queue out of the whole line: one taxiing in stops short of the follower's room, past the leader's", () => {
+    // Two A320s: DAL4's room ends 57.6 m past 27's area, short of B/D (110 m); UAL5's reaches past DAL4 (57.6 m more),
+    // so on through B/D. GND2, west along B to the hardstand, comes up to B/D after the approval.
+    const sim = inLine('A320');
+    addAircraft(sim, { callsign: 'GND2', type: 'A320', at: { kind: 'node', node: 'bE1', arrivedVia: 'bE1-eW' } });
+    transmit(sim, 'GND2 taxi hardstand via B G');
+    step(sim, 600);
+    transmit(sim, 'DAL4 UAL5 request-crossing');
+    drainEvents(sim);
+    expect(runUntil(sim, (e) => e.type === 'crossing-approved' || e.type === 'crossing-held', 100).filter((e) => e.type.startsWith('crossing-')).map((e) => [e.type, e.callsign])).toEqual([
+      ['crossing-approved', 'DAL4'],
+      ['crossing-approved', 'UAL5'],
+    ]);
+    expect(sim.world.tower.approvals.map((a) => [a.callsign, a.aheadM])).toEqual([['DAL4', 0], ['UAL5', 37.6 + 20]]);
+    untilStopped(sim, 'GND2', 500);
+    const gnd2 = aircraftOf(sim, 'GND2');
+    expect(gnd2.blockedBy).toBe('UAL5');
+    expect(gnd2.s).toBeLessThan(nodeAt(gnd2.track, gnd2.track.nodes.indexOf('bD')));
+    transmit(sim, 'DAL4 cross 27');
+    transmit(sim, 'UAL5 cross 27');
+    const stranded: string[] = [];
+    for (let t = 0; t < 2000 && sim.world.tower.approvals.length > 0; t++) {
+      step(sim, 1);
+      for (const callsign of ['DAL4', 'UAL5']) {
+        const ac = aircraftOf(sim, callsign);
+        if (ac.runways.length > 0 && ac.v === 0 && !stranded.includes(callsign)) stranded.push(callsign);
+      }
+    }
+    expect(stranded).toEqual([]);
+    expect(sim.world.tower.approvals).toEqual([]);
+    const stoppedAt = aircraftOf(sim, 'GND2').s;
+    step(sim, 300);
+    expect(aircraftOf(sim, 'GND2').s).toBeGreaterThan(stoppedAt);
+  });
+
+  it("is unable for all when two would meet head-on at one runway node from opposite sides (Q, 2026-12-18): never approvable together", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B77W', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    // GND3 east along B, then north up D across 27 to A: it stops at hDS, facing DAL4 across the runway at r1D.
+    addAircraft(sim, { callsign: 'GND3', type: 'A320', at: { kind: 'node', node: 'bC', arrivedVia: 'bC-bE2' } });
+    transmit(sim, 'GND3 taxi via B D hs A');
+    for (let t = 0; t < 1500 && sim.world.aircraft.filter((a) => a.status === 'holding-short').length < 2; t++) step(sim, 1);
+    expect(sim.world.aircraft.filter((a) => a.status === 'holding-short').map((a) => a.callsign).sort()).toEqual(['DAL4', 'GND3']);
+    drainEvents(sim);
+    transmit(sim, 'DAL4 GND3 request-crossing');
+    drainEvents(sim);
+    const unable = { type: 'crossing-unable', tick: sim.world.tick + 30, reason: 'DAL4 and GND3 meet head-on at 27; ask one at a time', group: ['DAL4', 'GND3'] };
+    expect(runUntil(sim, (e) => e.type.startsWith('crossing-'), 100).filter((e) => e.type.startsWith('crossing-'))).toEqual([
+      { ...unable, callsign: 'DAL4' },
+      { ...unable, callsign: 'GND3' },
+    ]);
+    expect(sim.world.tower.requests).toEqual([]);
+    expect(sim.world.tower.approvals).toEqual([]);
+  });
+
+  /** DAL4 holding short of 27 at hDN, and UAL5 placed at `at` with no route. Each answer to `DAL4 UAL5 request-crossing`. */
+  function askedWith(at: Parameters<typeof addAircraft>[1]['at']): { sim: Sim; answer: SimEvent[] } {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B77W', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    runUntil(sim, (e) => e.type === 'holding-short', 600);
+    addAircraft(sim, { callsign: 'UAL5', type: 'A320', at });
+    transmit(sim, 'DAL4 UAL5 request-crossing');
+    drainEvents(sim);
+    return { sim, answer: runUntil(sim, (e) => e.type.startsWith('crossing-'), 100).filter((e) => e.type.startsWith('crossing-')) };
+  }
+
+  it('is unable for all when their crossings are of different runways (Q, 2026-12-18)', () => {
+    // UAL5 eastbound on A with no route: its next runway ahead is 36, at hAW.
+    const { sim, answer } = askedWith({ kind: 'node', node: 'aJ', arrivedVia: 'aTC-aJ' });
+    const unable = { type: 'crossing-unable', tick: expect.any(Number), reason: 'not the same runway: DAL4 27, UAL5 36', group: ['DAL4', 'UAL5'] };
+    expect(answer).toEqual([
+      { ...unable, callsign: 'DAL4' },
+      { ...unable, callsign: 'UAL5' },
+    ]);
+    expect(sim.world.tower.approvals).toEqual([]);
+  });
+
+  it("gives one with no crossing tower can give its own unable, and answers the rest (Q, 2026-12-18)", () => {
+    // UAL5 at a penalty box spot, a dead end: no runway crossing ahead of it.
+    const { sim, answer } = askedWith({ kind: 'node', node: 'pbS1', arrivedVia: 'e1-pbS1' });
+    expect(answer).toEqual([
+      { type: 'crossing-unable', tick: expect.any(Number), callsign: 'UAL5', reason: 'no runway crossing ahead of UAL5', group: ['UAL5'] },
+      { type: 'crossing-approved', tick: expect.any(Number), callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN', group: ['DAL4'] },
+    ]);
+    expect(sim.world.tower.approvals.map((a) => [a.callsign, a.group])).toEqual([['DAL4', ['DAL4']]]);
   });
 });
 
@@ -1284,7 +1465,7 @@ describe("the player's transmissions to tower's aircraft", () => {
     // Its crossing requests go to tower, which says it isn't ground's.
     transmit(sim, 'DAL4 request-crossing');
     expect(runUntil(sim, (e) => e.type === 'crossing-unable', 100).filter((e) => e.type === 'crossing-unable')).toEqual([
-      { type: 'crossing-unable', tick: expect.any(Number), callsign: 'DAL4', reason: "DAL4 isn't on ground's frequency" },
+      { type: 'crossing-unable', tick: expect.any(Number), callsign: 'DAL4', reason: "DAL4 isn't on ground's frequency", group: ['DAL4'] },
     ]);
     // Once tower hands the arrival to ground, the player's commands work.
     stepUntil(sim, () => getAircraft(sim, 'BAW175').controller === 'ground', 2000);

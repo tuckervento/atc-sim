@@ -180,9 +180,9 @@ describe('eventLine', () => {
       { tick: 1, type: 'ramp-waiting', callsign: 'DAL4', rampHandoff: 'rhKG', terminal: 'T4' },
       { tick: 1, type: 'ramp-entrance-closed', callsign: 'DAL4', rampHandoff: 'rhKG', entrance: 'KG', terminal: 'T4', others: [] },
       // Tower's crossing answers are log text only (P.12).
-      { tick: 1, type: 'crossing-approved', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], taxiway: 'J', holdShort: 'h' },
-      { tick: 1, type: 'crossing-held', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'traffic on final' },
-      { tick: 1, type: 'crossing-unable', callsign: 'DAL4', reason: 'no runway crossing ahead on its route' },
+      { tick: 1, type: 'crossing-approved', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], taxiway: 'J', holdShort: 'h', group: ['DAL4'] },
+      { tick: 1, type: 'crossing-held', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'traffic on final', group: ['DAL4'] },
+      { tick: 1, type: 'crossing-unable', callsign: 'DAL4', reason: 'no runway crossing ahead on its route', group: ['DAL4'] },
       { tick: 1, type: 'crossing-cancelled', callsign: 'DAL4', runways: ['4L/22R'], designators: ['4L'], reason: 'landing traffic' },
     ];
     for (const event of silent) expect(eventLine(event, context(1)), event.type).toBeNull();

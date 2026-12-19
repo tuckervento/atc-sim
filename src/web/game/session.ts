@@ -318,12 +318,18 @@ export type SubmitResult = { ok: true; lines: LogLine[]; command: Command; event
  * (applyCommand). Returns the player's line, echoed as typed, and the lines for what it caused at
  * once (e.g. "unable"); or parseTerse's error, with nothing applied.
  */
+/** The callsign a typed line is shown under: none for tower's exit priorities; the first of several asked for together (crossings 4). */
+function callsignOf(command: Command): string | null {
+  if (command.type === 'exit-priorities') return null;
+  return command.type === 'crossing-request' ? (command.callsigns[0] ?? null) : command.callsign;
+}
+
 export function submit(session: Session, input: string): SubmitResult {
   const text = input.trim();
   const parsed = parseTerse(text);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const tick = session.sim.world.tick;
-  const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: parsed.command.type === 'exit-priorities' ? null : parsed.command.callsign, text };
+  const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: callsignOf(parsed.command), text };
   // On ground's frequency, before the radio hears the answer: its readback may air at once (3A.7).
   if (parsed.command.type === 'transmission') logTyped(session.radioLog, tick, parsed.command.callsign, text);
   applyCommand(session.sim, parsed.command);
@@ -370,13 +376,15 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
 }
 
 /**
- * The R key (PRD §4.5): asks tower for the next runway crossing on `callsign`'s route, as the
- * terse `request-crossing`. Tower answers after a beat, in a later frame's lines.
+ * The R key (PRD §4.5): asks tower for the next runway crossing on each of `callsigns`' routes, together (crossings 4:
+ * the player's selection, in the order selected), as the terse `request-crossing`. Tower answers after a beat, in a
+ * later frame's lines.
  */
-export function requestCrossing(session: Session, callsign: string): LogLine[] {
-  const result = submit(session, `${callsign} request-crossing`);
-  // The callsign comes from the map, so it always parses; a failure here is a bug.
-  if (!result.ok) throw new Error(`request-crossing for "${callsign}" didn't parse: ${result.error.message}`);
+export function requestCrossing(session: Session, ...callsigns: string[]): LogLine[] {
+  if (callsigns.length === 0) throw new Error('request-crossing for no aircraft');
+  const result = submit(session, `${callsigns.join(' ')} request-crossing`);
+  // The callsigns come from the map, so they always parse; a failure here is a bug.
+  if (!result.ok) throw new Error(`request-crossing for "${callsigns.join(' ')}" didn't parse: ${result.error.message}`);
   return result.lines;
 }
 

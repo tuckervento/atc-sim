@@ -241,6 +241,7 @@ describe("logEvents: tower's crossing replies", () => {
     designators: ['31L'],
     taxiway,
     holdShort: 'h1',
+    group: ['DAL4'],
   });
 
   it('approved: the runway as tower says it, and the taxiway', () => {
@@ -250,7 +251,7 @@ describe("logEvents: tower's crossing replies", () => {
   });
 
   it("held, with tower's reason; its later approval is the callback, and only that one", () => {
-    const held: SimEvent = { tick: 100, type: 'crossing-held', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], reason: 'traffic on final' };
+    const held: SimEvent = { tick: 100, type: 'crossing-held', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], reason: 'traffic on final', group: ['DAL4'] };
     const first = logEvents(initialLog(), [held], CONTEXT);
     expect(first.lines).toEqual([{ tick: 100, time: '0:10', kind: 'tower', callsign: 'DAL4', text: 'TWR: DAL4 hold short of 31L, traffic on final; will call back' }]);
     // In a later batch, as in the app: the log remembers the hold.
@@ -259,14 +260,29 @@ describe("logEvents: tower's crossing replies", () => {
     expect(logEvents(callback.state, [approved(1500, 'KE')], CONTEXT).lines.map((l) => l.text)).toEqual(['TWR: DAL4 cross 31L at KE approved']);
   });
 
+  it('a set asked for together: one line naming them all, on the first one\'s event (crossings 4)', () => {
+    const two = ['DAL4', 'UAL5'];
+    const at = (callsign: string, taxiway: string) => ({ ...approved(100, taxiway), callsign, group: two });
+    expect(lines(at('DAL4', 'D'), at('UAL5', 'D'))).toEqual([{ tick: 100, time: '0:10', kind: 'tower', callsign: 'DAL4', text: 'TWR: DAL4 and UAL5 cross 31L at D approved' }]);
+    expect(lines(at('DAL4', 'D'), at('UAL5', 'C')).map((l) => l.text)).toEqual(['TWR: DAL4 at D and UAL5 at C cross 31L approved']);
+    const three = { ...approved(100, 'D'), group: ['DAL4', 'UAL5', 'JBU7'] };
+    expect(lines(three, { ...three, callsign: 'UAL5' }, { ...three, callsign: 'JBU7' }).map((l) => l.text)).toEqual(['TWR: DAL4, UAL5 and JBU7 cross 31L at D approved']);
+    const held = (callsign: string): SimEvent => ({ tick: 100, type: 'crossing-held', callsign, runways: ['13R/31L'], designators: ['31L'], reason: 'no room beyond the runway', group: two });
+    const first = logEvents(initialLog(), [held('DAL4'), held('UAL5')], CONTEXT);
+    expect(first.lines.map((l) => l.text)).toEqual(['TWR: DAL4 and UAL5 hold short of 31L, no room beyond the runway; will call back']);
+    expect(logEvents(first.state, [at('DAL4', 'D'), at('UAL5', 'D')], CONTEXT).lines.map((l) => l.text)).toEqual(['TWR callback: DAL4 and UAL5 cross 31L at D approved']);
+    const unable = (callsign: string): SimEvent => ({ tick: 30, type: 'crossing-unable', callsign, reason: 'not the same runway: DAL4 31L, UAL5 4L', group: two });
+    expect(lines(unable('DAL4'), unable('UAL5')).map((l) => l.text)).toEqual(['TWR: DAL4 and UAL5 unable crossing: not the same runway: DAL4 31L, UAL5 4L']);
+  });
+
   it("unable and cancelled, with tower's reason; either ends a hold", () => {
-    const unable: SimEvent = { tick: 30, type: 'crossing-unable', callsign: 'DAL4', reason: "no runway crossing on DAL4's route" };
+    const unable: SimEvent = { tick: 30, type: 'crossing-unable', callsign: 'DAL4', reason: "no runway crossing on DAL4's route", group: ['DAL4'] };
     const cancelled: SimEvent = { tick: 40, type: 'crossing-cancelled', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], reason: 'landing traffic' };
     expect(lines(unable, cancelled)).toEqual([
       { tick: 30, time: '0:03', kind: 'tower', callsign: 'DAL4', text: "TWR: DAL4 unable crossing: no runway crossing on DAL4's route" },
       { tick: 40, time: '0:04', kind: 'tower', callsign: 'DAL4', text: 'TWR: DAL4 crossing 31L cancelled: landing traffic' },
     ]);
-    const held: SimEvent = { tick: 10, type: 'crossing-held', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], reason: 'traffic on final' };
+    const held: SimEvent = { tick: 10, type: 'crossing-held', callsign: 'DAL4', runways: ['13R/31L'], designators: ['31L'], reason: 'traffic on final', group: ['DAL4'] };
     for (const end of [unable, cancelled]) {
       const after = logEvents(initialLog(), [held, end], CONTEXT).state;
       expect(logEvents(after, [approved(900, 'KE')], CONTEXT).lines[0]?.text).toBe('TWR: DAL4 cross 31L at KE approved');

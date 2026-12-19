@@ -15,6 +15,12 @@
 //   reached): one within the crosser's half-span plus `spacingM` of the room's end takes the end to that far past it,
 //   and again for the next.
 // - It ends where the route does, if sooner.
+// Asked for together (crossings 4; tower.ts, "Crossing requests"), crossers whose rooms begin on the same edge out of the
+// areas go one behind another: each one's room reaches `aheadM` farther, the lengths plus spacing of those of its group
+// nearer that edge, so one room covers the whole line. A crosser doesn't stop for its group's rooms (traffic.ts), only
+// for their bodies. Not handled: two of a group from different hold lines whose rooms meet farther on, not on their
+// first edge. Each keeps its own room, not counted together.
+//
 // It lasts as long as the approval: until the crosser's body has been on the runway and is off it (used), or the
 // approval is cancelled or lapses (tower.ts, `trackApprovals`). Derived every tick from the approvals and the
 // crosser's route; it isn't state. If the player reroutes the crosser, the room follows the new route.
@@ -36,6 +42,8 @@ export interface RoomSpan {
 export interface Room {
   /** The crosser. */
   callsign: string;
+  /** Its group: the crossers approved with it, itself included (crossings 4). */
+  group: readonly string[];
   wingspanM: number;
   /** Along the crosser's track: where it leaves the protected areas, where its tail is clear of them, and the room's end. */
   exitS: number;
@@ -45,10 +53,11 @@ export interface Room {
 }
 
 /**
- * `ac`'s room past hold line `holdShortId` on its route (the header), keeping `spacingM` (traffic.ts's SPACING_M).
- * null: no route, the hold isn't on it, or its way on from there enters no protected area.
+ * `ac`'s room past hold line `holdShortId` on its route (the header), keeping `spacingM` (traffic.ts's SPACING_M), and
+ * `aheadM` more for those of `group` crossing ahead of it. null: no route, the hold isn't on it, or its way on from
+ * there enters no protected area.
  */
-export function roomOf(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>, ac: Aircraft, holdShortId: string, spacingM: number): Room | null {
+export function roomOf(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, RunwayId[]>, ac: Aircraft, holdShortId: string, spacingM: number, aheadM: number, group: readonly string[]): Room | null {
   const c = ac.clearance;
   const hold = c?.path.holdShorts.find((h) => h.id === holdShortId);
   if (!c || !hold) return null;
@@ -66,7 +75,7 @@ export function roomOf(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, Run
   const first = j + pathOffset;
   if (first >= track.nodes.length) return null;
   const exitS = nodeAt(track, first);
-  const clearAtS = exitS + ac.lengthM;
+  const clearAtS = exitS + aheadM + ac.lengthM;
   const reach = ac.wingspanM / 2 + spacingM;
   let endS = clearAtS + spacingM;
   for (let i = first + 1; i < track.nodes.length; i++) {
@@ -89,7 +98,7 @@ export function roomOf(index: AirportIndex, runwayAreas: ReadonlyMap<EdgeId, Run
     const [u0, u1] = edge.from === from ? [a, b] : [len - b, len - a];
     spans.push({ edge: id, u0, u1, edgeLengthM: len });
   }
-  return { callsign: ac.callsign, wingspanM: ac.wingspanM, exitS, clearAtS, endS, spans };
+  return { callsign: ac.callsign, group, wingspanM: ac.wingspanM, exitS, clearAtS, endS, spans };
 }
 
 /** The room of every crossing tower has approved and the crosser hasn't yet used (the header). */
@@ -98,7 +107,7 @@ export function crossingRooms(sim: Sim, spacingM: number): Room[] {
   for (const approval of sim.world.tower.approvals) {
     const ac = sim.world.aircraft.find((a) => a.callsign === approval.callsign);
     if (!ac || ac.airborne) continue;
-    const room = roomOf(sim.index, sim.runwayAreas, ac, approval.holdShort, spacingM);
+    const room = roomOf(sim.index, sim.runwayAreas, ac, approval.holdShort, spacingM, approval.aheadM, approval.group);
     if (room) rooms.push(room);
   }
   return rooms;

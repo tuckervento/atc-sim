@@ -135,6 +135,26 @@ was run in a scratch worktree for the baseline.
   4s-4L seed 3: 31 takeoffs against 39, from the bot gap logged in BACKLOG ("a departure re-timed near its line's
   front waits there and holds the line"): JBU3772 and AMX9939, each about 10 min at the front of 4L's one line.
 
+## Crossings task 4's smoke, soak and sweep (2026-12-18): a crossing asked for several at once
+
+Single requests take the same path through tower as before (one crosser: no mates to set aside, its group itself), so
+a run first differs from task 3's where the bot first asks for two or more together. Replayed with run.ts's sim and
+bot (no harness zaps, so exact only until a run's first zap), outside the project.
+
+- **Group requests by the bot, 120 min:** 31s seeds 1–3 none; 4s seed 1: 4, first at t29147 (48.6 min, `ANA9393
+  JBU6634`); seed 2: 3, first at t16175 (27.0, `JBU9218 ICE5485`); seed 3: 6, first at t26316 (43.9, `ICE3934
+  WJA5070`).
+- **Smoke:** 9 of 9, no sim faults. Takeoffs (task 3's): 31s 69, 61, 61 (the same); 4s 55, 55, 56 (52, 53, 56);
+  4s-4L 37, 32, 31 (the same). 4s seed 2's zaps: ANA1427 (40.0, HEAD's, BACKLOG: T7's VA closed) and JBU8567 (54.5,
+  new; task 3's ASA2399 and JBU2888 are gone). JBU8567 came off 4R at FA at 44.5 min. Every T5 route starts north on
+  F, and the bot held it as opposed by departures south on F to the 4L crossing, one after another (JBU6134 at 46 min,
+  CPA1752 at 50, CPA1752 and EIN5647 at 54). Replayed with ANA1427 zapped at 40.0, as in the run: the same. Each
+  crossing in that chain was asked for alone. BACKLOG: "an arrival with a gate but every route to it opposed".
+- **Soak, 10 seeds 180 min:** no sim faults, 20 of 20. 1,002 takeoffs and 17 zaps, both the same as task 3's seed for
+  seed (seed 9: 91). Not checked: whether any 31s soak seed asked for a group after 120 min, or in seeds 4–10.
+- **4s-31L sweep, seeds 1 and 2** (PLAN's Gotchas command): 54 and 55 takeoffs (task 2's 55, 55), 0 zaps each (task
+  2's seed 1 had 2, a K queue behind arrivals). No K4-line front zapped.
+
 ## THEORIES (unverified)
 
 1. Room is checked at approval and nobody keeps it: traffic already cleared into that space fills it while the crosser

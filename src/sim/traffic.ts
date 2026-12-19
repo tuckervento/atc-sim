@@ -124,7 +124,8 @@
 // - The crossing room (crossings 2; Q, 2026-12-18; crossing-room.ts): from tower's approval of a runway crossing until
 //   the crosser is clear, its room beyond the runway counts as an occupant with its callsign and wingspan, in line and at
 //   nodes (not a footprint). Others stop short of it, blocked by the crosser (so the gridlock graph and delay.ts follow
-//   it); the crosser doesn't stop for its own. Without it, a queue closing up into the room left the crosser stopped on
+//   it); the crosser doesn't stop for its own, nor for its group's (crossings 4: asked for together, they cross one
+//   behind another, and it follows them as bodies). Without it, a queue closing up into the room left the crosser stopped on
 //   the runway, holding its takeoffs (4s-31L at the peak). It's a rule for pilots about something only tower knows, the
 //   kind Q dropped for arrivals' ways out (exit-guards.ts, rule 7); Q chose it here knowing that.
 //   - Tower's own movements and the reservations' don't stop for a room: an arrival would sit on its runway, and the
@@ -192,8 +193,11 @@ interface Occupant {
   u1: number;
   /** The edge's length, as the occupant's track measures it. */
   edgeLengthM: number;
-  /** An approved crosser's room (crossing-room.ts), not a body: `callsign` and `wingspanM` are the crosser's. */
-  room?: true;
+  /**
+   * An approved crosser's room (crossing-room.ts), not a body: `callsign` and `wingspanM` are the crosser's; the
+   * value is its group (crossings 4), who don't stop for it.
+   */
+  room?: readonly string[];
 }
 
 /** A body's footprint (footprint.ts) and its bounding box: min x, min y, max x, max y. */
@@ -296,18 +300,29 @@ export function occupancyOf(sim: Sim): Occupancy {
 /** `room`'s spans as occupants of `byEdge`, with the crosser's callsign and wingspan. */
 function addRoom(byEdge: Map<EdgeId, Occupant[]>, room: Room): void {
   for (const sp of room.spans) {
-    const o: Occupant = { callsign: room.callsign, wingspanM: room.wingspanM, u0: sp.u0, u1: sp.u1, edgeLengthM: sp.edgeLengthM, room: true };
+    const o: Occupant = { callsign: room.callsign, wingspanM: room.wingspanM, u0: sp.u0, u1: sp.u1, edgeLengthM: sp.edgeLengthM, room: room.group };
     const list = byEdge.get(sp.edge);
     if (list) list.push(o);
     else byEdge.set(sp.edge, [o]);
   }
 }
 
-/** `occupancy` with `room` added, as if tower had approved it (tower.ts asks what it would stop). */
-export function withRoom(occupancy: Occupancy, room: Room): Occupancy {
+/** `occupancy` with `rooms` added, as if tower had approved them (tower.ts asks what they would stop). */
+export function withRooms(occupancy: Occupancy, rooms: readonly Room[]): Occupancy {
   const byEdge = new Map([...occupancy.byEdge].map(([id, list]) => [id, [...list]]));
-  addRoom(byEdge, room);
+  for (const room of rooms) addRoom(byEdge, room);
   return { ...occupancy, byEdge };
+}
+
+/**
+ * `occupancy` without `callsigns`' bodies and rooms (crossings 4): tower asks what would stop one of a set asked for
+ * together, its group mates aside, since they cross ahead of it and it follows them as bodies once they move.
+ */
+export function withoutAircraft(occupancy: Occupancy, callsigns: readonly string[]): Occupancy {
+  const keep = (o: { callsign: string }) => !callsigns.includes(o.callsign);
+  const filtered = <K, V extends { callsign: string }>(m: Map<K, V[]>) => new Map([...m].map(([k, list]) => [k, list.filter(keep)]));
+  const goingOn = new Map([...occupancy.goingOn].filter(([callsign]) => !callsigns.includes(callsign)));
+  return { ...occupancy, byEdge: filtered(occupancy.byEdge), byNode: filtered(occupancy.byNode), bodies: occupancy.bodies.filter(keep), approaches: filtered(occupancy.approaches), goingOn };
 }
 
 /**
@@ -428,7 +443,7 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
   };
   // Tower's own movements and the reservations' don't stop for a crossing's room (the header).
   const seesRooms = !(ac.controller === 'tower' && ac.motion === 'controller') && !occupancy.reserved.has(ac.callsign);
-  const counts = (o: Occupant) => o.callsign !== ac.callsign && (seesRooms || o.room !== true);
+  const counts = (o: Occupant) => o.callsign !== ac.callsign && (o.room === undefined || (seesRooms && !o.room.includes(ac.callsign)));
   const considerGraph = (at: number, behind: string) => {
     graphStops.set(behind, Math.min(at, graphStops.get(behind) ?? Infinity));
     consider(at, behind);

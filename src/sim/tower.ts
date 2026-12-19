@@ -14,6 +14,13 @@
 //   (1.14): one departure may still line up after the crossing is held; once one has rolled, the
 //   next waits until the crossing is done. One held for room or crossing traffic doesn't (it may be
 //   waiting on those departures).
+// - Several asked for together (crossings 4; Q, 2026-12-18) are answered as one set: all approved,
+//   each with its own approval (lapse, entry and the unauthorized check stay per aircraft), or all
+//   held, with the callback once all can go. Room is counted for all: those going out the same way
+//   cross one behind another, each one's room reaching past the ones ahead (crossing-room.ts). One
+//   that tower can't give a crossing on its own gets its own unable and the rest go on. A set whose
+//   hold lines are for different runways, or two at one runway node from opposite sides (head-on:
+//   never approvable together), is unable for all.
 // It decides at the start of each tick and moves its own aircraft after movement.ts has moved
 // the taxiing ones (sim.ts, `advance`; world.ts, "Controllers").
 //
@@ -144,12 +151,13 @@ import { roomOf, type Room } from './crossing-room.ts';
 import { nextFloat, nextInRange } from './rng.ts';
 import { nodeAt } from './stops.ts';
 import { buildTrack, placeOf, type Track } from './track.ts';
-import { occupancyOf, SPACING_M, trafficStop, withRoom, type Occupancy } from './traffic.ts';
+import { occupancyOf, SPACING_M, trafficStop, withoutAircraft, withRooms, type Occupancy } from './traffic.ts';
 import { wakeMinimumM } from './wake.ts';
 import {
   emit,
   type Aircraft,
   type CrossingApproval,
+  type CrossingRequestState,
   type CrossingTarget,
   type DepartureHold,
   type PlannedExit,
@@ -797,13 +805,21 @@ function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, path: Run
   // Only a crossing that runway traffic alone holds takes a turn (crossings 2; Q, 2026-12-18): one with no room beyond,
   // or crossing traffic, can be waiting on these very departures (4s-31L's K4 line, moving up only as 31L's go).
   const lastRoll = sim.world.tower.rolls.find((r) => r.runway === end.runway)?.tick ?? -1;
-  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick && onlyRunwayTraffic(sim, r.target, r.callsign))) return { kind: 'crossing-waiting' };
+  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick && onlyRunwayTraffic(sim, heldSet(sim, r)))) return { kind: 'crossing-waiting' };
   return null;
 }
 
-/** Whether only runway traffic holds the crossing of `target` (crossingBlocked's later checks pass): room beyond, no crossing traffic. */
-function onlyRunwayTraffic(sim: Sim, target: CrossingTarget, callsign: string): boolean {
-  return !crossingTraffic(sim, target, callsign) && roomBeyond(sim, target, callsign);
+/** Whether only runway traffic holds the crossing of `crossers` (crossingBlocked's later checks pass): room beyond, no crossing traffic. */
+function onlyRunwayTraffic(sim: Sim, crossers: readonly Crosser[]): boolean {
+  return crossers.every((c) => !crossingTraffic(sim, c.target, c.callsign)) && roomBeyond(sim, crossers);
+}
+
+/** The held set `request` is answered with (crossings 4), as crossers. Every held one has a crossing. */
+function heldSet(sim: Sim, request: CrossingRequestState): Crosser[] {
+  return setOf(sim, request).map((r) => {
+    if ('unable' in r.target) throw new Error(`tower: ${r.callsign}'s request is held with no crossing (${r.target.unable})`);
+    return { callsign: r.callsign, target: r.target };
+  });
 }
 
 /** Another aircraft approved to cross at the same runway node from another hold line: head-on there. */
@@ -956,73 +972,179 @@ export function wakeIntervalS(leader: AircraftTypeCode, follower: AircraftTypeCo
 // Crossing requests
 
 /**
- * Records the player's crossing request (PRD §4.5) for tower to answer after a beat: for
- * `runway` (a designator), or the next runway crossing on its route, or the next runway ahead
- * if it has no route. A new request replaces the aircraft's unanswered or held one.
+ * Records the player's crossing request (PRD §4.5) for tower to answer after a beat, for each of `acs`, asked for
+ * together (crossings 4): for `runway` (a designator), or each one's next runway crossing on its route, or the next
+ * runway ahead if it has no route. A new request replaces the aircraft's unanswered or held one.
  */
-export function requestCrossing(sim: Sim, ac: Aircraft, runway: string | null): void {
+export function requestCrossing(sim: Sim, acs: readonly Aircraft[], runway: string | null): void {
   const tower = sim.world.tower;
-  tower.requests = tower.requests.filter((r) => r.callsign !== ac.callsign);
-  tower.requests.push({
-    callsign: ac.callsign,
-    tick: sim.world.tick,
-    answerTick: sim.world.tick + TOWER_BEAT_S * TICK_HZ,
-    held: false,
-    reason: null,
-    target: crossingTarget(sim, ac, runway),
-  });
+  const group = acs.map((ac) => ac.callsign);
+  tower.requests = tower.requests.filter((r) => !group.includes(r.callsign));
+  for (const ac of acs) {
+    tower.requests.push({
+      callsign: ac.callsign,
+      tick: sim.world.tick,
+      answerTick: sim.world.tick + TOWER_BEAT_S * TICK_HZ,
+      held: false,
+      reason: null,
+      target: crossingTarget(sim, ac, runway),
+      group: [...group],
+    });
+  }
+}
+
+/** One of a crossing request's set (crossings 4): an aircraft and where it's asked for. */
+interface Crosser {
+  callsign: string;
+  target: CrossingTarget;
+}
+
+/** The requests answered with `request` as one set (crossings 4): asked together, and not asked for again since. */
+function setOf(sim: Sim, request: CrossingRequestState): CrossingRequestState[] {
+  const key = request.group.join(' ');
+  return sim.world.tower.requests.filter((r) => r.tick === request.tick && r.group.join(' ') === key);
 }
 
 function answerRequests(sim: Sim): void {
   const tower = sim.world.tower;
+  const answered = new Set<CrossingRequestState>();
   for (const request of [...tower.requests]) {
-    if (sim.world.tick < request.answerTick) continue;
+    if (answered.has(request) || sim.world.tick < request.answerTick) continue;
+    const set = setOf(sim, request);
+    set.forEach((r) => answered.add(r));
+    answerSet(sim, set);
+  }
+}
+
+/** Tower's answer to one set of requests asked for together (the header, "Crossing requests"). */
+function answerSet(sim: Sim, set: readonly CrossingRequestState[]): void {
+  const tower = sim.world.tower;
+  const tick = sim.world.tick;
+  const drop = (request: CrossingRequestState) => {
+    tower.requests = tower.requests.filter((r) => r !== request);
+  };
+  // Each on its own first: one gone is dropped, one tower can't give a crossing gets its own unable.
+  const members: (Crosser & { request: CrossingRequestState })[] = [];
+  for (const request of set) {
     const ac = sim.world.aircraft.find((a) => a.callsign === request.callsign);
-    const drop = () => {
-      tower.requests = tower.requests.filter((r) => r !== request);
-    };
     if (!ac) {
-      drop();
+      drop(request);
       continue;
     }
     const target = request.target;
-    const base = { tick: sim.world.tick, callsign: ac.callsign };
     if ('unable' in target || ac.controller !== 'ground') {
-      emit(sim, { ...base, type: 'crossing-unable', reason: 'unable' in target ? target.unable : `${ac.callsign} isn't on ground's frequency` });
-      drop();
+      const reason = 'unable' in target ? target.unable : `${ac.callsign} isn't on ground's frequency`;
+      emit(sim, { tick, callsign: ac.callsign, type: 'crossing-unable', reason, group: [ac.callsign] });
+      drop(request);
       continue;
     }
-    const { runways, taxiway, holdShort } = target;
-    const blocked = tower.approvals.some((a) => a.callsign === ac.callsign && a.holdShort === holdShort) ? null : crossingBlocked(sim, target, ac.callsign);
-    if (blocked === null) {
-      if (!tower.approvals.some((a) => a.callsign === ac.callsign && a.holdShort === holdShort)) {
-        tower.approvals.push({ ...target, callsign: ac.callsign, tick: sim.world.tick, entered: false });
-      }
-      emit(sim, { ...base, type: 'crossing-approved', runways, designators: designators(sim, runways), taxiway, holdShort });
-      drop();
-    } else {
-      // Kept up to date while held, for the player's panel (waiting.ts); the call is made once.
-      request.reason = blocked;
-      if (!request.held) {
-        request.held = true;
-        emit(sim, { ...base, type: 'crossing-held', runways, designators: designators(sim, runways), reason: blocked });
-      }
+    members.push({ callsign: ac.callsign, target, request });
+  }
+  if (members.length === 0) return;
+  const group = members.map((m) => m.callsign);
+  const notOne = notOneSet(sim, members);
+  if (notOne !== null) {
+    for (const m of members) {
+      emit(sim, { tick, callsign: m.callsign, type: 'crossing-unable', reason: notOne, group: [...group] });
+      drop(m.request);
+    }
+    return;
+  }
+  // One already approved at that hold keeps its approval, and is told again.
+  const toApprove = members.filter((m) => !tower.approvals.some((a) => a.callsign === m.callsign && a.holdShort === m.target.holdShort));
+  const blocked = toApprove.length === 0 ? null : crossingBlocked(sim, toApprove);
+  if (blocked === null) {
+    const ahead = aheadOf(sim, toApprove);
+    const approved = toApprove.map((m) => m.callsign);
+    for (const m of toApprove) tower.approvals.push({ ...m.target, callsign: m.callsign, tick, entered: false, group: [...approved], aheadM: aheadOfOne(ahead, m.callsign) });
+    for (const m of members) {
+      const { runways, taxiway, holdShort } = m.target;
+      emit(sim, { tick, callsign: m.callsign, type: 'crossing-approved', runways, designators: designators(sim, runways), taxiway, holdShort, group: [...group] });
+      drop(m.request);
+    }
+    return;
+  }
+  for (const m of members) {
+    // Kept up to date while held, for the player's panel (waiting.ts); the call is made once.
+    m.request.reason = blocked;
+    if (!m.request.held) {
+      m.request.held = true;
+      const { runways } = m.target;
+      emit(sim, { tick, callsign: m.callsign, type: 'crossing-held', runways, designators: designators(sim, runways), reason: blocked, group: [...group] });
     }
   }
 }
 
-/** Why a crossing can't be approved now, or null. */
-function crossingBlocked(sim: Sim, target: CrossingTarget, callsign: string): string | null {
-  for (const m of activeMovements(sim)) {
-    if (target.areas.includes(m.runway)) return m.kind === 'arrival' ? 'landing traffic' : 'departing traffic';
+/**
+ * Why `members` can't be answered as one set, or null (crossings 4; Q, 2026-12-18): their hold lines are for different
+ * runways, or two of them meet at one runway node from different hold lines (head-on), which tower could never approve
+ * together.
+ */
+function notOneSet(sim: Sim, members: readonly Crosser[]): string | null {
+  const key = (t: CrossingTarget) => [...t.runways].sort().join(' ');
+  const said = (t: CrossingTarget) => designators(sim, t.runways).join(' and ');
+  const first = members[0];
+  if (first && members.some((m) => key(m.target) !== key(first.target))) {
+    return `not the same runway: ${members.map((m) => `${m.callsign} ${said(m.target)}`).join(', ')}`;
   }
-  for (const a of sim.world.tower.arrivals) {
-    if (a.committed) continue;
-    if (target.areas.includes(setupOf(sim, a.runwayEnd).runway) && toThreshold(sim, a) / APPROACH_MPS <= CROSSING_WINDOW_S) return 'traffic on final';
+  for (const [i, a] of members.entries()) {
+    const b = members.slice(i + 1).find((m) => m.target.runwayNode === a.target.runwayNode && m.target.holdShort !== a.target.holdShort);
+    if (b) return `${a.callsign} and ${b.callsign} meet head-on at ${said(a.target)}; ask one at a time`;
   }
-  if (crossingTraffic(sim, target, callsign)) return 'crossing traffic';
-  if (!roomBeyond(sim, target, callsign)) return 'no room beyond the runway';
   return null;
+}
+
+/** Why the crossing of `crossers`, asked for together (one, or a set: crossings 4), can't be approved now, or null. */
+function crossingBlocked(sim: Sim, crossers: readonly Crosser[]): string | null {
+  const movements = activeMovements(sim);
+  for (const { target } of crossers) {
+    for (const m of movements) {
+      if (target.areas.includes(m.runway)) return m.kind === 'arrival' ? 'landing traffic' : 'departing traffic';
+    }
+  }
+  for (const { target } of crossers) {
+    for (const a of sim.world.tower.arrivals) {
+      if (a.committed) continue;
+      if (target.areas.includes(setupOf(sim, a.runwayEnd).runway) && toThreshold(sim, a) / APPROACH_MPS <= CROSSING_WINDOW_S) return 'traffic on final';
+    }
+  }
+  if (crossers.some((c) => crossingTraffic(sim, c.target, c.callsign))) return 'crossing traffic';
+  if (!roomBeyond(sim, crossers)) return 'no room beyond the runway';
+  return null;
+}
+
+/**
+ * How much farther each crosser's room reaches for those of `crossers` ahead of it (crossings 4; crossing-room.ts): ones
+ * whose rooms begin on the same edge out of the areas cross one behind another, nearest that edge first (ties by
+ * callsign), each adding its length and SPACING_M for those behind. 0 for the first, and for one that shares no way out.
+ */
+function aheadOf(sim: Sim, crossers: readonly Crosser[]): Map<string, number> {
+  const ahead = new Map<string, number>(crossers.map((c) => [c.callsign, 0]));
+  const lines = new Map<EdgeId, { ac: Aircraft; toExitM: number }[]>();
+  for (const { callsign, target } of crossers) {
+    const ac = aircraftOf(sim, callsign);
+    const room = roomOf(sim.index, sim.runwayAreas, ac, target.holdShort, SPACING_M, 0, [callsign]);
+    const first = room?.spans[0]?.edge;
+    if (!room || first === undefined) continue;
+    const line = lines.get(first) ?? [];
+    line.push({ ac, toExitM: room.exitS - ac.s });
+    lines.set(first, line);
+  }
+  for (const line of lines.values()) {
+    line.sort((a, b) => a.toExitM - b.toExitM || (a.ac.callsign < b.ac.callsign ? -1 : 1));
+    let sum = 0;
+    for (const { ac } of line) {
+      ahead.set(ac.callsign, sum);
+      sum += ac.lengthM + SPACING_M;
+    }
+  }
+  return ahead;
+}
+
+function aheadOfOne(ahead: ReadonlyMap<string, number>, callsign: string): number {
+  const m = ahead.get(callsign);
+  if (m === undefined) throw new Error(`tower: no room reach for ${callsign}`);
+  return m;
 }
 
 /**
@@ -1034,13 +1156,31 @@ function crossingBlocked(sim: Sim, target: CrossingTarget, callsign: string): st
  * Otherwise it could cross and stop on the runway, which jams it (safe, but stuck). Until 2026-12-18
  * it looked only at bodies on the route's own edges and nodes, and missed ones beside them that
  * see-and-avoid stops for (4s-31L seeds 1 and 2: a K4-line plane by K/K4; investigations/crossing-room.md).
- * With no route there's nothing to look along, so it's true.
+ * With no route there's nothing to look along, so it's true. For a set asked for together (crossings 4), each needs its
+ * room reaching past the ones ahead of it (`aheadOf`), with its group mates set aside (they cross ahead of it).
  */
-function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean {
+function roomBeyond(sim: Sim, crossers: readonly Crosser[]): boolean {
+  const group = crossers.map((c) => c.callsign);
+  const ahead = aheadOf(sim, crossers);
+  let occupancy: Occupancy | null = null;
+  const rooms: Room[] = [];
+  for (const { callsign, target } of crossers) {
+    const room = roomFor(sim, callsign, target, aheadOfOne(ahead, callsign), group, () => (occupancy ??= occupancyOf(sim)));
+    if (room === false) return false;
+    if (room !== null) rooms.push(room);
+  }
+  return occupancy === null || rooms.length === 0 || !overrunsRoom(sim, occupancy, rooms);
+}
+
+/**
+ * One crosser's part of `roomBeyond`: false where it would stop on the runway; else its room, or null where none is
+ * needed (no route, or its way on from the hold enters no area).
+ */
+function roomFor(sim: Sim, callsign: string, target: CrossingTarget, aheadM: number, group: readonly string[], occupancyNow: () => Occupancy): Room | null | false {
   const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
   const path = ac?.clearance?.path;
   const hold = path?.holdShorts.find((h) => h.id === target.holdShort);
-  if (!ac || !path || !hold) return true;
+  if (!ac || !path || !hold) return null;
   // Past the protected areas: on from the hold, through the area, to the first edge out of it.
   let j = hold.index;
   let inside = false;
@@ -1049,38 +1189,42 @@ function roomBeyond(sim: Sim, target: CrossingTarget, callsign: string): boolean
     if (inArea) inside = true;
     else if (inside) break;
   }
-  if (!inside) return true;
+  if (!inside) return null;
   // Nor meet a committed arrival's way out so soon that it would stop on the runway (exit-guards.ts).
   if (!roomBeforeGuards(sim, ac, path, hold.index, j)) return false;
-  const room = roomOf(sim.index, sim.runwayAreas, ac, target.holdShort, SPACING_M);
-  if (!room) return true;
+  const room = roomOf(sim.index, sim.runwayAreas, ac, target.holdShort, SPACING_M, aheadM, group);
+  if (!room) return null;
   // What see-and-avoid would stop it for, set at its hold line: every rule it would cross under (crossings 2; the
   // 4s-31L strands were bodies beside the room, by K/K4, that a look along the route's own edges missed).
   if (!ac.clearance) throw new Error(`${callsign}: a route with no clearance`);
   const holdS = nodeAt(ac.track, hold.index + ac.clearance.pathOffset);
   const placed = { ...ac, s: Math.max(ac.s, holdS), v: 0 };
-  const occupancy = occupancyOf(sim);
-  const stop = trafficStop(sim.index, occupancy, placed, room.endS + SPACING_M - placed.s);
+  const occupancy = occupancyNow();
+  const mates = group.filter((c) => c !== callsign);
+  const seen = mates.length === 0 ? occupancy : withoutAircraft(occupancy, mates);
+  const stop = trafficStop(sim.index, seen, placed, room.endS + SPACING_M - placed.s);
   if (stop !== null && stop.at < room.clearAtS) return false;
-  return !overrunsRoom(sim, occupancy, room);
+  return room;
 }
 
 /**
- * Whether an aircraft taxiing now couldn't stop for `room` if tower approved it (crossings 2): see-and-avoid, with the
- * room added, would stop it nearer than it can stop braking at DECEL_MPS2. It would run on into the room. Only those
- * whose track ahead (within LOOKAHEAD_M) touches the room are asked; tower's own movements and the reservations'
- * don't stop for rooms (traffic.ts).
+ * Whether an aircraft taxiing now couldn't stop for `rooms` if tower approved them (crossings 2): see-and-avoid, with the
+ * rooms added, would stop it nearer than it can stop braking at DECEL_MPS2. It would run on into a room. Only those
+ * whose track ahead (within LOOKAHEAD_M) touches a room are asked, and none of the rooms' group (crossings 4); tower's
+ * own movements and the reservations' don't stop for rooms (traffic.ts).
  */
-function overrunsRoom(sim: Sim, occupancy: Occupancy, room: Room): boolean {
-  const edges = new Set(room.spans.map((sp) => sp.edge));
-  const nodes = new Set(room.spans.flatMap((sp) => {
+function overrunsRoom(sim: Sim, occupancy: Occupancy, rooms: readonly Room[]): boolean {
+  const group = new Set(rooms.flatMap((r) => r.group));
+  const spans = rooms.flatMap((r) => r.spans.map((sp) => ({ sp, callsign: r.callsign })));
+  const edges = new Set(spans.map(({ sp }) => sp.edge));
+  const nodes = new Set(spans.flatMap(({ sp, callsign }) => {
     const edge = sim.index.edges.get(sp.edge);
-    if (!edge) throw new Error(`room of ${room.callsign}: unknown edge "${sp.edge}"`);
+    if (!edge) throw new Error(`room of ${callsign}: unknown edge "${sp.edge}"`);
     return [edge.from, edge.to];
   }));
   let added: Occupancy | null = null;
   for (const ac of sim.world.aircraft) {
-    if (ac.callsign === room.callsign || ac.airborne || ac.v === 0 || ac.motion !== 'taxi' || occupancy.reserved.has(ac.callsign)) continue;
+    if (group.has(ac.callsign) || ac.airborne || ac.v === 0 || ac.motion !== 'taxi' || occupancy.reserved.has(ac.callsign)) continue;
     const { edges: trackEdges, nodes: trackNodes, nodeAt: trackAt } = ac.track;
     let touches = false;
     for (let i = placeOf(ac.track, ac.s).i; i < trackEdges.length; i++) {
@@ -1092,18 +1236,19 @@ function overrunsRoom(sim: Sim, occupancy: Occupancy, room: Room): boolean {
       }
     }
     if (!touches) continue;
-    added ??= withRoom(occupancy, room);
+    added ??= withRooms(occupancy, rooms);
     const stop = trafficStop(sim.index, added, ac, LOOKAHEAD_M);
-    if (stop !== null && stop.behind === room.callsign && stop.at - ac.s < ac.v ** 2 / (2 * DECEL_MPS2)) return true;
+    if (stop !== null && group.has(stop.behind) && stop.at - ac.s < ac.v ** 2 / (2 * DECEL_MPS2)) return true;
   }
   return false;
 }
 
 /**
  * Where the request is for: the next runway hold line on the route whose crossing tower owns (`needsTower`), or
- * straight ahead. A request for only crossings that are ground's is unable, and says so.
+ * straight ahead. A request for only crossings that are ground's is unable, and says so. The bot asks it too, to find
+ * who else is coming up to the crossing it asks for (bot.ts, "Crossings").
  */
-function crossingTarget(sim: Sim, ac: Aircraft, runway: string | null): CrossingTarget | { unable: string } {
+export function crossingTarget(sim: Sim, ac: Aircraft, runway: string | null): CrossingTarget | { unable: string } {
   if (ac.controller !== 'ground') return { unable: `${ac.callsign} isn't on ground's frequency` };
   let only: RunwayId | null = null;
   if (runway !== null) {

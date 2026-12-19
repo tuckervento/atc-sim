@@ -229,7 +229,15 @@ into the plan (draft-plan / iterate-plan) when it's picked up.
     same run is the same kind): in line on K behind EIN5647, behind ETD129, which stood 6 min behind the line's front.
     Queue capacity at the peak.
   - Also seen: an arrival with a gate but every route to it opposed waits where it is; the bot doesn't try a holding
-    area, even when those routes are free (4s seed 1, EIN3547 off 4R on F, 2026-12-18).
+    area, even when those routes are free (4s seed 1, EIN3547 off 4R on F, 2026-12-18). Again in crossings task 4's
+    4s smoke seed 2 (JBU8567, off 4R at FA at 44.5 min, zapped at 54.5): every T5 route starts north on F, and a
+    stream of departures south on F to cross 4L (JBU6134, CPA1752, EIN5647) opposed each in turn. No group request or
+    room in that chain; the run first differs from HEAD at 27.0 min (a group request).
+
+- **Bot: add one to a crossing already asked for and held** (crossings task 4, 2026-12-18; not done). The bot asks for
+  those coming up behind (within GROUP_REACH_M) only when the one at the hold asks. One that arrives behind a held
+  request waits until the one ahead has crossed, then asks alone. Asking again for both would group them, but resets
+  tower's answer (and `answerTick`, which the departures' turn-taking reads).
 
 - **Watch: soak seed 9's takeoffs** (Q, 2026-12-18: "seed 9 stands, log … because i'm curious how it changes in the
   future"). Crossings task 2 took seed 9 from 106 takeoffs to 91 (the soak's other seeds: −4 to +8; 993 in all

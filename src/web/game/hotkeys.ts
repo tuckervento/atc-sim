@@ -1,5 +1,6 @@
 // The game's keys (PRD §5 controls; PLAN 1.13). Pure: a key press in, an action or nothing out.
-// - R: request a runway crossing for the selected aircraft (PRD §4.5; R since 3A.8, Q).
+// - R: request a runway crossing for the selected aircraft, all of them together (PRD §4.5; R since 3A.8, Q;
+//   several: crossings 4).
 // - T: call a tug for the selected aircraft (3A.8, PRD §8.7; Q picked T).
 // - Space: push-to-talk (Phase 2 PLAN, 2.6): held to talk; the page handles its keyup. In the
 //   console it types a space.

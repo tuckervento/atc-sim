@@ -281,9 +281,9 @@ describe('the sim speaks', () => {
 
 describe("tower's crossing answers are text only (P.12)", () => {
   const events: Array<[string, SimEvent, string]> = [
-    ['crossing-approved', { type: 'crossing-approved', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN' }, 'TWR: DAL4 cross 27 at D approved'],
-    ['crossing-held', { type: 'crossing-held', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'no room beyond the runway' }, 'TWR: DAL4 hold short of 27, no room beyond the runway; will call back'],
-    ['crossing-unable', { type: 'crossing-unable', tick: 300, callsign: 'DAL4', reason: 'runway in use' }, 'TWR: DAL4 unable crossing: runway in use'],
+    ['crossing-approved', { type: 'crossing-approved', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN', group: ['DAL4'] }, 'TWR: DAL4 cross 27 at D approved'],
+    ['crossing-held', { type: 'crossing-held', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'no room beyond the runway', group: ['DAL4'] }, 'TWR: DAL4 hold short of 27, no room beyond the runway; will call back'],
+    ['crossing-unable', { type: 'crossing-unable', tick: 300, callsign: 'DAL4', reason: 'runway in use', group: ['DAL4'] }, 'TWR: DAL4 unable crossing: runway in use'],
     ['crossing-cancelled', { type: 'crossing-cancelled', tick: 300, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'traffic on final' }, 'TWR: DAL4 crossing 27 cancelled: traffic on final'],
   ];
 

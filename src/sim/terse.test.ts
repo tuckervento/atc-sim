@@ -380,11 +380,22 @@ describe('C12 delay and restriction advisories', () => {
 
 describe('crossing request (key press, not a radio call)', () => {
   it('for the next crossing on the route', () => {
-    expect(parse('DAL4 request-crossing')).toEqual({ type: 'crossing-request', callsign: 'DAL4', runway: null });
+    expect(parse('DAL4 request-crossing')).toEqual({ type: 'crossing-request', callsigns: ['DAL4'], runway: null });
   });
 
   it('for a specific runway', () => {
-    expect(parse('DAL4 request-crossing 04L')).toEqual({ type: 'crossing-request', callsign: 'DAL4', runway: '4L' });
+    expect(parse('DAL4 request-crossing 04L')).toEqual({ type: 'crossing-request', callsigns: ['DAL4'], runway: '4L' });
+  });
+
+  it('for several aircraft at once, in the order given (crossings 4)', () => {
+    expect(parse('DAL4 UAL52 request-crossing')).toEqual({ type: 'crossing-request', callsigns: ['DAL4', 'UAL52'], runway: null });
+    expect(parse('dal4 ual52 jbu7 request-crossing 31L')).toEqual({ type: 'crossing-request', callsigns: ['DAL4', 'UAL52', 'JBU7'], runway: '31L' });
+  });
+
+  it('names each aircraft once, and several only to ask for a crossing (crossings 4)', () => {
+    expect(errorOf('DAL4 UAL52 DAL4 request-crossing')).toEqual({ message: "'DAL4' is named twice", offset: 11 });
+    expect(errorOf('DAL4 UAL52 taxi 31L')).toEqual({ message: "several callsigns go only with 'request-crossing', got 'taxi'", offset: 11 });
+    expect(errorOf('DAL4 UAL52').message).toBe("several callsigns go only with 'request-crossing', got end of input");
   });
 });
 

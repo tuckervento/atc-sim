@@ -28,6 +28,22 @@ export function applyCommand(sim: Sim, command: Command): void {
     setExitPriorities(sim, command.runwayEnd, command.exits);
     return;
   }
+  if (command.type === 'crossing-request') {
+    // The player asking tower (PRD §4.5), not the pilot, for one aircraft or several together (crossings 4). Tower
+    // answers after a beat.
+    const asked: Aircraft[] = [];
+    for (const callsign of command.callsigns) {
+      const ac = sim.world.aircraft.find((a) => a.callsign === callsign);
+      if (!ac) {
+        emit(sim, { tick: sim.world.tick, type: 'unknown-callsign', callsign });
+        continue;
+      }
+      emit(sim, { tick: sim.world.tick, callsign, type: 'crossing-requested', runway: command.runway });
+      asked.push(ac);
+    }
+    if (asked.length > 0) requestCrossing(sim, asked, command.runway);
+    return;
+  }
   if (command.callsign === null) {
     emit(sim, { tick: sim.world.tick, type: 'say-again-callsign', callsign: null });
     return;
@@ -35,12 +51,6 @@ export function applyCommand(sim: Sim, command: Command): void {
   const ac = sim.world.aircraft.find((a) => a.callsign === command.callsign);
   if (!ac) {
     emit(sim, { tick: sim.world.tick, type: 'unknown-callsign', callsign: command.callsign });
-    return;
-  }
-  if (command.type === 'crossing-request') {
-    // The player asking tower (PRD §4.5), not the pilot. Tower answers it after a beat.
-    emit(sim, { tick: sim.world.tick, callsign: ac.callsign, type: 'crossing-requested', runway: command.runway });
-    requestCrossing(sim, ac, command.runway);
     return;
   }
   if (ac.controller !== 'ground') {

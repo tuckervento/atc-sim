@@ -464,7 +464,7 @@ const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = 
   },
   {
     title: 'Keys (for the selected aircraft)',
-    lines: ['R asks tower for its runway crossing', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4, 8 set the speed', 'L shows the radio log · ? shows this help'],
+    lines: ['R asks tower for the selected aircraft\'s runway crossings', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4, 8 set the speed', 'L shows the radio log · ? shows this help'],
   },
 ];
 

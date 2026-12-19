@@ -403,8 +403,8 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     else if (key === 'deselect') select(clear(selection));
     else if (key === 'focus-console') panel.focusInput();
     else if (key === 'request-crossing') {
-      const lead = primary(selection);
-      if (lead) panel.appendLines(requestCrossing(session, lead));
+      // Every selected aircraft, together (crossings 4), in the order selected.
+      if (selection.length > 0) panel.appendLines(requestCrossing(session, ...selection.map((s) => s.callsign)));
       refreshStrips();
     } else if (key === 'tow') {
       const lead = primary(selection);

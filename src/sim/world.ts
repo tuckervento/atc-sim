@@ -535,6 +535,11 @@ export interface CrossingRequestState {
   reason: string | null;
   /** Where it's for, or why tower will say unable. */
   target: CrossingTarget | { unable: string };
+  /**
+   * The aircraft asked for together, in the order asked, this one included (crossings 4). Requests with the same `tick`
+   * and `group` are answered as one set; one asked for again on its own has left it.
+   */
+  group: string[];
 }
 
 export interface CrossingApproval extends CrossingTarget {
@@ -543,6 +548,13 @@ export interface CrossingApproval extends CrossingTarget {
   tick: number;
   /** The aircraft's body has been in one of the runways' areas since. */
   entered: boolean;
+  /** The aircraft approved with it, in the order asked, this one included (crossings 4): they don't stop for each other's rooms. */
+  group: string[];
+  /**
+   * How much farther its room reaches for those of its group crossing ahead of it on the same way out: their lengths
+   * plus spacing (crossing-room.ts). 0 alone or first. Set at approval.
+   */
+  aheadM: number;
 }
 
 /**
@@ -783,13 +795,18 @@ export type SimEvent =
   | (AircraftEvent & { type: 'crossing-requested'; runway: string | null })
   /**
    * Tower: "cross … at … approved", as its answer or, after a hold, its callback. `runways` are
-   * ids; `designators` say them as tower would (the end in use, else the first end).
+   * ids; `designators` say them as tower would (the end in use, else the first end). On this and
+   * tower's other answers, `group` is every aircraft the one answer covers, in the order asked
+   * (crossings 4): one event each, the same `group` on each; alone, just this one.
    */
-  | (AircraftEvent & { type: 'crossing-approved'; runways: RunwayId[]; designators: string[]; taxiway: string | null; holdShort: HoldShortId })
+  | (AircraftEvent & { type: 'crossing-approved'; runways: RunwayId[]; designators: string[]; taxiway: string | null; holdShort: HoldShortId; group: string[] })
   /** Tower: "hold short, traffic …". It calls back with `crossing-approved` when it's clear. */
-  | (AircraftEvent & { type: 'crossing-held'; runways: RunwayId[]; designators: string[]; reason: string })
-  /** Tower can't give that crossing: none ahead, or the aircraft isn't ground's. */
-  | (AircraftEvent & { type: 'crossing-unable'; reason: string })
+  | (AircraftEvent & { type: 'crossing-held'; runways: RunwayId[]; designators: string[]; reason: string; group: string[] })
+  /**
+   * Tower can't give that crossing: none ahead, the aircraft isn't ground's, or (for several asked together) they
+   * aren't one set.
+   */
+  | (AircraftEvent & { type: 'crossing-unable'; reason: string; group: string[] })
   /** Tower withdrew an approval the aircraft hadn't used: landing traffic, or unused too long. */
   | (AircraftEvent & { type: 'crossing-cancelled'; runways: RunwayId[]; designators: string[]; reason: string })
   /** A transmission to an aircraft on another controller's frequency: no reply, no effect. */
