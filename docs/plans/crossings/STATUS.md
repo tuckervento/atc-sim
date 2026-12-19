@@ -1,13 +1,14 @@
 # STATUS
 
-_Last updated: 2026-12-18 (4)_
+_Last updated: 2026-12-18 (5, plan complete)_
 
 ## Snapshot
 
-4 of 5 tasks done. The player can ask tower for several aircraft's crossings at once (shift-select, R): tower answers
-the set together, all approved or all held, with room beyond the runway for all of them nose to tail. The bot asks
-that way for a line at a hold. Smoke 9 of 9 and soak 20 of 20 with no sim faults; the soak matches task 3 seed for
-seed (1,002 takeoffs, 17 zaps). Next is 5: Q plays the crossings.
+5 of 5 tasks done; the plan is complete. Q played the crossings and accepted tasks 2–4 (2026-12-18), and
+runway-configs 3.6 is unblocked. The player can ask tower for several aircraft's crossings at once (shift-select, R):
+tower answers the set together, all approved or all held, with room beyond the runway for all of them nose to
+tail. The bot asks that way for a line at a hold. Smoke 9 of 9 and soak 20 of 20 with no sim faults; the soak matches
+task 3 seed for seed (1,002 takeoffs, 17 zaps).
 
 ## Completed
 
@@ -87,6 +88,14 @@ seed (1,002 takeoffs, 17 zaps). Next is 5: Q plays the crossings.
     runs agree by seed on takeoffs and zaps.
   - The 4s-31L sweep, seeds 1 and 2: 54 and 55 takeoffs (task 2's 55, 55), 0 zaps each; no K4-line front zapped.
 
+- [x] 5 — Q plays the crossings; 3.6 unblocked — done 2026-12-18 — verified:
+  - Q played on the dev server (typed, no voice), with `?config=4s&level=peak` and `?config=4s-31L&level=peak`
+    offered and a checklist for each task: the room and its card line (2); 13L/31R not in use, its card line and R's
+    "isn't in use" (3); shift-select and one R for a set, the head-on unable (4).
+  - Q's verdict on 2, 3 and 4, given once for all three: "looks good". No fixes asked for; nothing logged.
+  - `docs/plans/runway-configs/STATUS.md`: 3.6 out of Blocked and into Next Up, still partial, pointing here.
+  - No code changed in this task.
+
 ## In Progress
 
 ## Blocked
@@ -155,4 +164,4 @@ seed (1,002 takeoffs, 17 zaps). Next is 5: Q plays the crossings.
 
 ## Next Up
 
-- 5 — Q plays the crossings; 3.6 unblocked
+- None: the plan is complete. The work goes on in runway-configs 3.6 (`docs/plans/runway-configs/STATUS.md`).

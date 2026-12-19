@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-12-18 (3.6 blocked)_
+_Last updated: 2026-12-18 (3.6 unblocked)_
 
 ## Snapshot
 
@@ -9,9 +9,9 @@ failures are left, all accepted. Five new configurations are in and playable: la
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
 collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
 one departing runway's metering holds it there); and 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
-takeoffs). ATIS centres its wind between the landing runways. 3.6 (land 4R and 4L, depart 4L and 31L) is blocked on the
-crossing work, its own effort (`docs/plans/crossings/`; Blocked, below), and committed as partial; 3.7 and 4.1 wait on
-3.6.
+takeoffs). ATIS centres its wind between the landing runways. 3.6 (land 4R and 4L, depart 4L and 31L) is committed as
+partial and unblocked: the crossing work it waited on (`docs/plans/crossings/`) is done and Q accepted it in play. 3.7
+and 4.1 wait on 3.6.
 
 ## Completed
 
@@ -253,23 +253,6 @@ crossing work, its own effort (`docs/plans/crossings/`; Blocked, below), and com
 
 ## Blocked
 
-- 3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L — blocked 2026-12-18 on **tower's crossing room**. A plane
-  crossing 31L at K stops on 31L when the queue it joins beyond has closed up, which holds the K4 line's takeoff, which
-  holds the queue: sizing seeds 1 and 2 at 36 / 30 lock up this way (`investigations/crossing-room.md`). Planned as its
-  own effort, `docs/plans/crossings/` (Q, 2026-12-18): pilots stop short of an approved crosser's room, group crossing
-  requests, unused runways crossed without tower, then Q plays. 3.6 waits for all five of its tasks (Q).
-  - **Committed as partial** (crossings task 1, 2026-12-18): the K4 line and 4s-31L (peak 24 + 12 and 30, a placeholder
-    until sizing); the bot's avoids for 4s-31L and its overflow (`bot.ts` `OVERFLOW_FROM`), with `routes.ts`'s goal for
-    a named line; tests in `kjfk`, `tower` (the acceptance), `session`, `atis`, `routes` and `bot`, each seen failing
-    first; setup and airports lists; smoke files for 4s-31L, kept as the crossings repro but not in the routine set
-    (`vitest.smoke.config.ts` is back on 4s-4L's).
-  - **Q's verdict on the two new trips (2026-12-18): accepted** as #68 and #69 (`kjfk-route-verdicts.ts`;
-    `investigations/junction-audit.md`, Verdicts). T4 KF and KG to the K4 line go the long way said plainly (`taxi 31L
-    via KF L:A J R:K R:K4 R:KE`, 1,079 m against 477 m; KG 1,178 against 575). The short way, `KF B KE`, crosses 31L on
-    KE and meets the line's hold from the runway side. `npm test` 1502 of 1502.
-  - **Left to do once unblocked:** sizing (from 36 / 30, as in the plan Q approved); notes; the 4s-31L smoke back in
-    `vitest.smoke.config.ts`, 9 of 9 with the 31s and 4s seed for seed; the browser.
-
 ## Deviations & Decisions
 
 - **PLAN.md's junction figures are wrong** (1.1, 2026-12-16). The scratch probe behind them (1,196 turns, 81
@@ -407,5 +390,18 @@ crossing work, its own effort (`docs/plans/crossings/`; Blocked, below), and com
 
 ## Next Up
 
-- None eligible: 3.6 is blocked, and 3.7 and 4.1 depend on it. The crossing work goes first, in
-  `docs/plans/crossings/` (Q, 2026-12-18).
+- 3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L — partial; **unblocked 2026-12-18**. It was blocked on tower's
+  crossing room (a plane crossing 31L at K stopped on 31L, holding the K4 line's takeoff: sizing seeds 1 and 2 at
+  36 / 30 locked up; `investigations/crossing-room.md`). The crossings effort is done, all five tasks, and Q accepted
+  it in play (`docs/plans/crossings/STATUS.md`, task 5).
+  - **Committed as partial** (crossings task 1, 2026-12-18): the K4 line and 4s-31L (peak 24 + 12 and 30, a placeholder
+    until sizing); the bot's avoids for 4s-31L and its overflow (`bot.ts` `OVERFLOW_FROM`), with `routes.ts`'s goal for
+    a named line; tests in `kjfk`, `tower` (the acceptance), `session`, `atis`, `routes` and `bot`, each seen failing
+    first; setup and airports lists; smoke files for 4s-31L, kept as the crossings repro but not in the routine set
+    (`vitest.smoke.config.ts` is back on 4s-4L's).
+  - **Q's verdict on the two new trips (2026-12-18): accepted** as #68 and #69 (`kjfk-route-verdicts.ts`;
+    `investigations/junction-audit.md`, Verdicts). T4 KF and KG to the K4 line go the long way said plainly (`taxi 31L
+    via KF L:A J R:K R:K4 R:KE`, 1,079 m against 477 m; KG 1,178 against 575). The short way, `KF B KE`, crosses 31L on
+    KE and meets the line's hold from the runway side. `npm test` 1502 of 1502.
+  - **Left to do:** sizing (from 36 / 30, as in the plan Q approved); notes; the 4s-31L smoke back in
+    `vitest.smoke.config.ts`, 9 of 9 with the 31s and 4s seed for seed; the browser.
