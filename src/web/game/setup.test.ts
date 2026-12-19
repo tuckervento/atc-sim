@@ -33,6 +33,37 @@ describe('setupChoices', () => {
     expect(c.errors).toEqual(['off', 'low', 'medium', 'high']);
   });
 
+  it("KJFK (runway-configs 3.7): all eight grouped by the wind their landing runways suit, the 31s first, each with its data's traffic", () => {
+    const airport = loadAirport(kjfkBase, kjfkOverrides);
+    const groups = setupChoices(airport).windGroups;
+    expect(groups.map((g) => [g.windFrom, g.configurations.map((x) => x.id)])).toEqual([
+      ['NW', ['31s']],
+      ['NE', ['4s', '4s-4L', '4s-31L']],
+      ['SW', ['22L-22R', '22s']],
+      ['SE', ['13s']],
+      ['S', ['13L-22L']],
+    ]);
+    for (const choice of groups.flatMap((g) => g.configurations)) {
+      const peak = airport.configurations.find((x) => x.id === choice.id)?.peakTraffic;
+      if (peak === undefined) throw new Error(`${choice.id}: no peak traffic in the data`);
+      const arrivals = Object.values(peak.arrivalsPerHour).reduce((a, b) => a + b, 0);
+      expect([choice.id, choice.levels?.map((l) => l.level), choice.levels?.at(-1)]).toEqual([
+        choice.id,
+        ['light', 'moderate', 'busy', 'peak'],
+        { level: 'peak', arrivalsPerHour: arrivals, departuresPerHour: peak.departuresPerHour },
+      ]);
+    }
+  });
+
+  it('TEST: grouped by wind; west (27 and 36) from the north-west, east (lands 18) from the south, west-27 from the west', () => {
+    const groups = setupChoices(loadAirport(testAirport)).windGroups;
+    expect(groups.map((g) => [g.windFrom, g.configurations.map((x) => x.id)])).toEqual([
+      ['NW', ['west']],
+      ['S', ['east']],
+      ['W', ['west-27']],
+    ]);
+  });
+
   it('TEST: west has traffic; east and west-27 have none in their data, so no levels', () => {
     const c = setupChoices(loadAirport(testAirport));
     expect(c.configurations.map((x) => [x.id, x.levels === null])).toEqual([

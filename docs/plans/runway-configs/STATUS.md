@@ -1,16 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-18 (3.6)_
+_Last updated: 2026-12-18 (3.7)_
 
 ## Snapshot
 
-15 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
+16 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
 failures are left, all accepted. All six new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
 collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
 one departing runway's metering holds it there); 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
 takeoffs); and 4s-31L (3.6, peak 24 + 12 and 30, 31L from the K4 line, KD and KE). ATIS centres its wind between the
-landing runways. Next: the setup screen's eight choices (3.7), then the full soak of all eight (4.1).
+landing runways. The setup screen offers all eight, grouped by the wind their landing runways suit (3.7). Next: the full
+soak of all eight (4.1).
 
 ## Completed
 
@@ -267,6 +268,26 @@ landing runways. Next: the setup screen's eight choices (3.7), then the full soa
     error is the voice server's refused WebSocket (none running; the page says "Voice off").
   - **Not run:** the 31s' and 4s' long soaks (no code or data changed for them).
 
+- [x] 3.7 — Eight choices on the setup screen — done 2026-12-18 — verified:
+  - **Grouped by wind:** under "Runway configuration", five headings in the order each first appears in the data: north-west
+    (31s), north-east (4s, 4s-4L, 4s-31L), south-west (22L-22R, 22s), south-east (13s), south (13L-22L). The 31s are still
+    first and the default. Each choice is its data name ("Land 13L and 22L, depart 13R").
+  - **Tests:** `setup.test.ts` has 2 new ones, each seen failing first (no `windGroups`): KJFK's five groups with all eight
+    in order, each with its four levels and a peak equal to its data's `peakTraffic`; TEST's west → NW, east → S,
+    west-27 → W. `atis.test.ts` 9 of 9 unchanged after its wind heading took a configuration.
+  - typecheck exit 0; `npm test` **1532 of 1532** (1530 + 2).
+  - Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 3.6 seed for seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L
+    54, 55, 57.
+  - **In the browser** (headless Chrome, 1280×800): `elementFromPoint` hit every one of the eight radios and Start once
+    scrolled to; clicking each redrew Traffic with its peak (31s 40/41, 4s 30/31, 4s-4L 28/22, 4s-31L 36/30, 22L-22R
+    26/20, 22s 30/30, 13s 32/25, 13L-22L 32/25). For each of the eight, `?config=<id>` opened setup with it selected, and
+    `?config=<id>&seed=1&errors=low` started the game with the status bar and ATIS "Runways in use" naming its runways
+    (e.g. "13L ARR · 22L ARR · 13R DEP", "Landing 13L and 22L, departing 13R"). No uncaught errors; the console's only
+    error is the voice server's refused WebSocket (none running), once per start.
+  - **The focus fix** (added after review): setup opens at scrollTop 0 with Start focused, and Enter on a fresh
+    `?config=13L-22L` started the game with `config=13L-22L`. Typecheck exit 0 after it; it is DOM only, so not unit-tested.
+  - **Not run:** the long soak (no sim code or data changed).
+
 ## In Progress
 
 ## Blocked
@@ -411,8 +432,16 @@ landing runways. Next: the setup screen's eight choices (3.7), then the full soa
 - **The planned identity check for the 31s and 4s was skipped** (3.6): `data/` has no diff from HEAD and no code changed,
   so there was nothing to compare.
 - **The 4s-4L smoke left the routine set** (3.6), and 4s-31L's came back.
+- **The wind groups come from the runways, not the data** (3.7; in the plan Q approved). The heading is ATIS's
+  (`windHeadingOf`, `atis.ts`: the mean of the landing ends), named on an 8-point compass, so a configuration's group and
+  its ATIS wind agree and the airport format is unchanged. 13L-22L (175°) is "south", alone, not with the 13s; Q's table
+  says S–SE. Quadrants would put it with the 13s but call TEST's 18 "south-west".
+- **The setup screen no longer scrolls to Start when it opens** (3.7; Q, 2026-12-18: "add the focus fix too"). The card is
+  1,247 px tall at 1280×800, and `start.focus()` opened it 448 px down, with the configurations out of view. Start is still
+  focused, now with `preventScroll`, so Enter still starts.
 
 ## Next Up
 
-- 3.7 — Eight choices on the setup screen: group them by wind direction, each saying what lands and departs; `31s` stays
-  the default. All six of its dependencies (3.1-3.6) are done.
+- 4.1 — The full soak, all eight: 10 seeds × 180 min at each configuration's peak through `soak-sweep --config`, every
+  failure sorted with Q, and the routine smoke set settled. Its dependencies (1.3–1.6, 3.1–3.6) are done. Running the seeds
+  on Fly.io costs money and needs Q's go-ahead; on the laptop it's about 2 h 40 min.

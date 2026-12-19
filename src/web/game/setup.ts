@@ -1,8 +1,11 @@
 // The setup screen (Phase 3, 3A.4; PRD §4.1): before a session the player picks the runway
 // configuration, the traffic level, the pilot error rate, hard mode's ground stops (3B.5) and the seed. `setupChoices` is the pure
 // part (what's offered); `showSetup` is the DOM, a card in place of the page until Start.
+// The configurations are grouped by the wind their landing runways suit, named on an 8-point compass (runway-configs 3.7):
+// the heading is ATIS's own (`windHeadingOf`), so a configuration's group and its ATIS wind agree.
 
 import type { Airport } from '../../airport/types.ts';
+import { windHeadingOf } from './atis.ts';
 import { DEFAULT_ERROR_RATE, ERROR_RATES, type ErrorRate, type Setup } from './params.ts';
 import { levelRates, peakTrafficOf, TRAFFIC_LEVELS, type TrafficLevel } from './traffic.ts';
 
@@ -19,9 +22,29 @@ export interface ConfigurationChoice {
   levels: LevelChoice[] | null;
 }
 
-export interface SetupChoices {
+export type CompassPoint = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+
+export interface WindGroup {
+  /** Where the wind blows from that suits these configurations' landing runways. */
+  windFrom: CompassPoint;
   configurations: ConfigurationChoice[];
+}
+
+export interface SetupChoices {
+  /** In the airport's data order. */
+  configurations: ConfigurationChoice[];
+  /** The same choices by wind: groups in the order each first appears in the data, data order within one. */
+  windGroups: WindGroup[];
   errors: readonly ErrorRate[];
+}
+
+const COMPASS_POINTS: readonly CompassPoint[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+/** The compass point nearest `heading` (degrees, 0–359): each covers 45°, centred on it. */
+export function compassPoint(heading: number): CompassPoint {
+  const point = COMPASS_POINTS[Math.round((((heading % 360) + 360) % 360) / 45) % 8];
+  if (point === undefined) throw new Error(`compassPoint: heading ${heading} is not a number of degrees`);
+  return point;
 }
 
 export function setupChoices(airport: Airport): SetupChoices {
@@ -36,8 +59,28 @@ export function setupChoices(airport: Airport): SetupChoices {
           });
     return { id: c.id, name: c.name, levels };
   });
-  return { configurations, errors: ERROR_RATES };
+  const windGroups: WindGroup[] = [];
+  airport.configurations.forEach((c, i) => {
+    const choice = configurations[i];
+    if (choice === undefined) throw new Error(`setupChoices: no choice made for configuration '${c.id}'`);
+    const windFrom = compassPoint(windHeadingOf(c));
+    const group = windGroups.find((g) => g.windFrom === windFrom);
+    if (group) group.configurations.push(choice);
+    else windGroups.push({ windFrom, configurations: [choice] });
+  });
+  return { configurations, windGroups, errors: ERROR_RATES };
 }
+
+const WIND_NAMES: Record<CompassPoint, string> = {
+  N: 'north',
+  NE: 'north-east',
+  E: 'east',
+  SE: 'south-east',
+  S: 'south',
+  SW: 'south-west',
+  W: 'west',
+  NW: 'north-west',
+};
 
 /** "20.5" or "20": an hourly number as the screen shows it. */
 function perHour(n: number): string {
@@ -71,11 +114,14 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
   const errorSection = section('Pilot mistakes');
   errorSection.append(el('p', 'dim', 'A pilot hears a taxi wrong, reads it back wrong, and does it unless you correct them. With mistakes, departures report the ATIS letter, sometimes an old one.'));
 
-  for (const c of choices.configurations) {
-    configSection.append(radio('config', c.id, `${c.name}${c.levels === null ? ' — no traffic in its data' : ''}`, c.id === chosen.config, () => {
-      chosen = { ...chosen, config: c.id };
-      drawLevels();
-    }));
+  for (const group of choices.windGroups) {
+    configSection.append(el('p', 'wind-group', `Wind from the ${WIND_NAMES[group.windFrom]}`));
+    for (const c of group.configurations) {
+      configSection.append(radio('config', c.id, `${c.name}${c.levels === null ? ' — no traffic in its data' : ''}`, c.id === chosen.config, () => {
+        chosen = { ...chosen, config: c.id };
+        drawLevels();
+      }));
+    }
   }
 
   const levelList = el('div', '');
@@ -138,7 +184,8 @@ export function showSetup(container: HTMLElement, airport: Airport, initial: Set
   card.append(configSection, levelSection, errorSection, hardSection, assistSection, seedSection, ...(voiceField === null ? [] : [voiceSection]), start);
   page.append(card);
   container.replaceChildren(page);
-  start.focus();
+  // Focused for Enter, but not scrolled to: the card is taller than a laptop screen, and its top is the configurations (3.7).
+  start.focus({ preventScroll: true });
 
   return new Promise((resolve) => {
     card.addEventListener('submit', (ev) => {
