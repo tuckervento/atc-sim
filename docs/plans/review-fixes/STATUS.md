@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (2.4)_
+_Last updated: 2026-12-19 (2.5)_
 
 ## Snapshot
 
-11 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+12 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -14,8 +14,9 @@ a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half 
 Phase 2, the voice loop: 2.1 (a spoken taxi with no destination or hold-short gets the pilot asking for one, not "say
 again"), 2.2 (the interpreter gets one real request when voice connects, so the player's first transmission isn't the slow
 first one; the saving isn't measured yet), 2.3 (a pilot's call is fetched when it's next to air, so one dropped before then
-costs nothing) and 2.4 (the browser gives up on a transcript, an interpreter answer or a line's audio that doesn't come, so a
-stalled request no longer holds the frequency). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.5.
+costs nothing), 2.4 (the browser gives up on a transcript, an interpreter answer or a line's audio that doesn't come, so a
+stalled request no longer holds the frequency) and 2.5 (a page whose prompt or hints aren't the hosted server's turns voice off
+and says to reload, instead of "say again" to every transmission). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.6.
 
 ## Completed
 
@@ -200,6 +201,22 @@ stalled request no longer holds the frequency). 3.2–3.4 and 4.1 wait for runwa
   - **Not checked:** a connection that is itself dead (in tests only), a stalled transcript in Chrome, or a paid voice run.
   - **Not run:** the long soak (nothing in `src/sim/` changed).
 
+- [x] 2.5 — Page and server know when they disagree — done 2026-12-19 — verified:
+  - **The hash:** `requestsHash` (`src/voice/requests.ts`, new) of an airport's prompt and hint list, built by both sides. The hosted
+    server's `hello` carries one for each airport it allows; a local server's carries null. `PROTOCOL_VERSION` is 2.
+  - **The page** (`connectVoice`) compares its own before it sends anything but the password. If it differs, or the server doesn't list the
+    airport: "Voice off: this page and the voice server are from different versions of the game. Reload the page." The password is kept.
+  - **New tests, 6**, each seen failing first, or shown to by breaking the code: `airports.test.ts` 2 (a renamed taxiway changes its
+    airport's hash alone; the same hash in every runway configuration), `server.test.ts` 1, `voice-client.test.ts` 2,
+    `voice-setup.test.ts` 1. No existing test's expectation changed.
+  - typecheck exit 0; `npm test` **1591 of 1591** (1585 + 6). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 2.4 seed for
+    seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57. The same 5 zaps.
+  - In Chrome, KJFK, seed 1, production builds against public-mode servers with fake providers and the real hosted limits (no spend):
+    with the same data voice came on, the priming request was answered and a call aired; with the server's KE renamed, the message
+    above, no request at the server, and a typed hold read back in the radio log.
+  - **Not checked:** the live page and server (nothing is pushed), or a paid voice run.
+  - **Not run:** the long soak (nothing in `src/sim/` changed).
+
 ## In Progress
 
 
@@ -285,9 +302,18 @@ stalled request no longer holds the frequency). 3.2–3.4 and 4.1 wait for runwa
   could be wrong. The sim's own log lines for that command are lost with it.
 - **2.4: on a dead connection the player reads the failure but hears nothing** (in the plan Q approved): "say again" needs the voice
   server too. Typed commands still work, and their readbacks are skipped in turn.
+- **2.5: a reload may not help for a short while after a push** (2026-12-19; in the plan Q approved): CI deploys the server before Pages,
+  so until Pages is published a reload gets the same old page.
+- **2.5's version raise turns voice off for a page loaded before it's pushed**, on its next connection, even if its prompts match (in the
+  plan Q approved; PLAN asks for the raise). It gets the older "speaks protocol" message, which also says to reload.
+- **2.5: TEST on the hosted page says to reload, which won't help** (in the plan Q approved): the server leaves TEST out on purpose. It got
+  "say again" every time before.
+- **2.5 covers prompts and hint lists only** (as PLAN scopes it): a page and server that differ in the text length limits still find out by a
+  refused request.
+- **2.5's tests named for `connection.test.ts` are in `server.test.ts`** (in the plan Q approved; see 2.2).
 
 ## Next Up
 
-- 2.5 — Page and server know when they disagree: the server's `hello` carries a hash of each airport's allowed prompts and hint lists, and
-  a page with a different one turns voice off with "reload the page" before sending anything. Raises `PROTOCOL_VERSION`, so page and
-  server must deploy together. Its tests named for `connection.test.ts` go in `server.test.ts` (see 2.2). Depends on nothing.
+- 2.6 — An empty transcript doesn't reach the interpreter: one that is empty after trimming is settled at once as not understood, so
+  "station calling Ground, say again" airs with no `interpret` request. It must not catch 2.2's priming request, which is empty on
+  purpose (it doesn't go through the transmitter's queue). Depends on nothing.

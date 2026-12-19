@@ -109,7 +109,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
   const timeoutMs = server.password === null ? CONNECT_TIMEOUT_MS : HOSTED_CONNECT_TIMEOUT_MS;
   try {
     client = await Promise.race([
-      connectVoice(socket, server.password === null ? {} : { password: server.password }),
+      connectVoice(socket, server.password === null ? null : { password: server.password, airport }),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(() => reject(new Error(`no hello in ${timeoutMs} ms`)), timeoutMs);
       }),
@@ -124,7 +124,7 @@ export async function startVoice(airport: Airport, seed: number, interp: InterpM
       window.history.replaceState(null, '', `${window.location.pathname}${searchWithoutSeed(window.location.search)}`);
       return { on: false, reason: `${why}. Reload to try again.` };
     }
-    // A code the server chose has its own words (closeReason), and a version mismatch says to reload;
+    // A code the server chose has its own words (closeReason), and a page and server that differ say to reload;
     // anything else is for a friend, not for the console.
     if (e instanceof ProtocolMismatchError || (e instanceof VoiceCloseError && closeReason(e.code) !== null)) return { on: false, reason: why };
     return { on: false, reason: "the voice server couldn't be reached, so you're playing typed." };

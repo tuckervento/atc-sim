@@ -15,7 +15,7 @@ import { parseLogRow, type BrowserRow } from './session-log.ts';
  * Sent in `hello`; the client refuses any other. Raise it when a change here would break a page or
  * a server that's a deploy behind (the hosted page and server deploy separately).
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Microphone audio, client to server: PCM16LE mono at this rate (Deepgram's linear16). */
 export const MIC_SAMPLE_RATE = 16_000;
@@ -172,8 +172,12 @@ export interface SpeakTimings {
 }
 
 export type ServerMessage =
-  /** On connect (in public mode, after the password): the voices this server can speak in, and its PROTOCOL_VERSION. */
-  | { type: 'hello'; voices: string[]; protocol: number }
+  /**
+   * On connect (in public mode, after the password): the voices this server can speak in, its
+   * PROTOCOL_VERSION, and for each airport it allows, by id, the hash of the requests it takes
+   * (requests.ts). `hashes` is null from a local server, which takes any.
+   */
+  | { type: 'hello'; voices: string[]; protocol: number; hashes: Readonly<Record<string, string>> | null }
   | { type: 'transcript'; id: number; text: string; timings: SttTimings }
   | { type: 'answer'; id: number; text: string; timings: InterpretTimings }
   /** Audio frames with this id follow, then `speak-end`. */

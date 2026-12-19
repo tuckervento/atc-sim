@@ -28,6 +28,8 @@ export interface RequestLimits {
   prompts: ReadonlySet<string>;
   /** JSON.stringify of each hint list allowed in stt-start. */
   hintLists: ReadonlySet<string>;
+  /** Each allowed airport's requestsHash by its id, sent in `hello` so a page that differs can tell (src/voice/requests.ts). */
+  hashes: Readonly<Record<string, string>>;
   maxContextChars: number;
   maxTranscriptChars: number;
   maxSpeakChars: number;
@@ -299,5 +301,5 @@ export function serveConnection(ws: WebSocket, deps: ConnectionDeps): void {
   });
 
   record({ kind: 'session', maxSpendUsd: deps.budget.capUsd });
-  send({ type: 'hello', voices: VOICES.map((v) => v.name), protocol: PROTOCOL_VERSION });
+  send({ type: 'hello', voices: VOICES.map((v) => v.name), protocol: PROTOCOL_VERSION, hashes: deps.limits?.hashes ?? null });
 }

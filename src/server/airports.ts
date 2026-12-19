@@ -6,8 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadAirport } from '../airport/load.ts';
 import type { Airport } from '../airport/types.ts';
-import { terseStaticPrompt } from '../voice/prompt.ts';
-import { sttHints } from '../voice/vocab.ts';
+import { gameRequests, requestsHash } from '../voice/requests.ts';
 import type { RequestLimits } from './connection.ts';
 
 /** The tests' fixture, which the page lists too but no friend plays. */
@@ -33,11 +32,12 @@ const MAX_INPUT_CHARS = 24_000;
 
 /** What a hosted client may ask for. The page always reads tersely (no ?interp=), so only terse prompts. */
 export function requestLimitsFor(airports: readonly Airport[]): RequestLimits {
-  const prompts = airports.map(terseStaticPrompt);
+  const requests = airports.map(gameRequests);
   return {
-    prompts: new Set(prompts),
-    hintLists: new Set(airports.map((a) => JSON.stringify(sttHints(a)))),
-    maxContextChars: MAX_INPUT_CHARS - Math.max(...prompts.map((p) => p.length)),
+    prompts: new Set(requests.map((r) => r.prompt)),
+    hintLists: new Set(requests.map((r) => JSON.stringify(r.hints))),
+    hashes: Object.fromEntries(airports.map((a) => [a.id, requestsHash(a)])),
+    maxContextChars: MAX_INPUT_CHARS - Math.max(...requests.map((r) => r.prompt.length)),
     maxTranscriptChars: 1000,
     maxSpeakChars: 300,
   };

@@ -422,7 +422,7 @@ describe('the voice server', () => {
     expect(meter.spent).toBeCloseTo(0.0003, 12);
   });
 
-  const LIMITS: RequestLimits = { prompts: new Set(['The prompt.']), hintLists: new Set(['["Kilo"]']), maxContextChars: 20, maxTranscriptChars: 10, maxSpeakChars: 12 };
+  const LIMITS: RequestLimits = { prompts: new Set(['The prompt.']), hintLists: new Set(['["Kilo"]']), hashes: { KJFK: '0badcafe', KLGA: 'deadbeef' }, maxContextChars: 20, maxTranscriptChars: 10, maxSpeakChars: 12 };
 
   it('with limits, refuses an unknown prompt, a schema, unknown hints and long text, and calls no service', async () => {
     const f = fakes();
@@ -463,6 +463,14 @@ describe('the voice server', () => {
     await c.next('answer', 2);
     c.send({ type: 'speak', id: 3, voice: 'Gary', text: 's'.repeat(12) });
     await c.next('speak-end', 3);
+  });
+
+  it("says hello with each airport's hash under limits, and with none in local mode (review-fixes 2.5)", async () => {
+    const limited = await start(fakes().services, undefined, undefined, { limits: LIMITS });
+    expect((await limited.next('hello')).hashes).toEqual({ KJFK: '0badcafe', KLGA: 'deadbeef' });
+    await server?.close();
+    const local = await start(fakes().services);
+    expect((await local.next('hello')).hashes).toBeNull();
   });
 
   it("with the hosted server's own limits, answers the page's priming request: KJFK's prompt, no flights, nothing said (review-fixes 2.2)", async () => {

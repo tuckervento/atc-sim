@@ -2,10 +2,12 @@
 // here gets as far as the AudioContext, which only a connected server leads to.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import { loadAirport } from '../../airport/load.ts';
 import type { Airport } from '../../airport/types.ts';
 import { CLOSE, PROTOCOL_VERSION } from '../../voice/protocol.ts';
 import type { Clip } from '../../voice/radio.ts';
-import { voiceNamed } from '../../voice/voices.ts';
+import { VOICES, voiceNamed } from '../../voice/voices.ts';
 import { failedLineRow, startVoice, VOICE_SERVER_URL, type VoiceServer } from './voice-setup.ts';
 
 class StubSocket {
@@ -91,6 +93,14 @@ describe('startVoice', () => {
     StubSocket.last.onmessage?.({ data: JSON.stringify({ type: 'hello', voices: [], protocol: PROTOCOL_VERSION + 1 }) } as MessageEvent);
     expect(await starting).toEqual({ on: false, reason: `the voice server speaks protocol ${PROTOCOL_VERSION + 1} and this page speaks ${PROTOCOL_VERSION}. Reload the page.` });
     expect(stored.get('atc.voicePassword')).toBe('correct horse');
+  });
+
+  it("tells a player whose page asks for what the server doesn't take to reload, and keeps the password and the URL (review-fixes 2.5)", async () => {
+    const starting = startVoice(loadAirport(testAirport), 7, 'terse', 'on', null, hosted);
+    StubSocket.last.onmessage?.({ data: JSON.stringify({ type: 'hello', voices: VOICES.map((v) => v.name), protocol: PROTOCOL_VERSION, hashes: { TEST: 'deadbeef' } }) } as MessageEvent);
+    expect(await starting).toEqual({ on: false, reason: 'this page and the voice server are from different versions of the game. Reload the page.' });
+    expect(stored.get('atc.voicePassword')).toBe('correct horse');
+    expect(replaced).toEqual([]);
   });
 
   it("keeps the dev build's text for the local server, whatever the failure", async () => {

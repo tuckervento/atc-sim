@@ -502,7 +502,7 @@ describe("a voice server that stops answering (review-fixes 2.4): the real clien
     const socket: SocketLike = { binaryType: 'blob', onopen: null, onmessage: null, onclose: null, onerror: null, send: () => {}, close: () => {} };
     const says = (m: ServerMessage) => socket.onmessage?.({ data: JSON.stringify(m) } as MessageEvent);
     const connecting = connectVoice(socket);
-    says({ type: 'hello', voices: VOICES.map((x) => x.name), protocol: PROTOCOL_VERSION });
+    says({ type: 'hello', voices: VOICES.map((x) => x.name), protocol: PROTOCOL_VERSION, hashes: null });
     const v = setup('terse', await connecting);
     /** Time passes for the radio's clock and the client's timers alike. */
     const wait = async (ms: number) => {

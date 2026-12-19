@@ -17,7 +17,9 @@
 // transcript, from its release, and an `interpret`. It fails like any other, so the player hears "say
 // again"; an answer that comes after that is ignored. A `speak` has its deadline in radio-audio.ts.
 
+import type { Airport } from '../../airport/types.ts';
 import { closeReason, decodeAudio, encodeAudio, PROTOCOL_VERSION, type InterpretTimings, type JsonSchema, type ServerMessage, type SttTimings } from '../../voice/protocol.ts';
+import { requestsHash } from '../../voice/requests.ts';
 import type { BrowserRow } from '../../voice/session-log.ts';
 import { VOICES } from '../../voice/voices.ts';
 import type { PcmSource } from './radio-audio.ts';
@@ -52,7 +54,10 @@ export class VoiceCloseError extends Error {
   }
 }
 
-/** The server's hello had another PROTOCOL_VERSION: a page or a server a deploy behind. Reloading the page can fix it. */
+/**
+ * The server's hello had another PROTOCOL_VERSION, or a hosted server's had another hash for the page's
+ * airport (src/voice/requests.ts): a page or a server a deploy behind. Reloading the page can fix it.
+ */
 export class ProtocolMismatchError extends Error {}
 
 export interface Transcript {
@@ -109,15 +114,16 @@ interface Handler {
 /**
  * Resolves once the server says hello with this page's protocol version and every voice in
  * src/voice/voices.ts; rejects if the socket closes or fails first (a VoiceCloseError, with
- * closeReason's text for a code the server chose), if the versions differ, or if the server lacks a
- * voice the radio may ask for. With a `password` the socket's first message is `auth`, sent on open;
- * without one nothing is sent on open.
+ * closeReason's text for a code the server chose), if the versions differ, if a server that limits
+ * requests doesn't take this page's at the airport (review-fixes 2.5: it would refuse every
+ * transmission), or if the server lacks a voice the radio may ask for. `hosted` is for a server in public
+ * mode: the socket's first message is `auth` with its password, sent on open. Without it nothing is
+ * sent on open. Nothing else is sent before the hello is accepted.
  */
-export function connectVoice(socket: SocketLike, options: { password?: string } = {}): Promise<VoiceClient> {
+export function connectVoice(socket: SocketLike, hosted: { password: string; airport: Airport } | null = null): Promise<VoiceClient> {
   socket.binaryType = 'arraybuffer';
-  const { password } = options;
   socket.onopen = () => {
-    if (password !== undefined) socket.send(JSON.stringify({ type: 'auth', password }));
+    if (hosted !== null) socket.send(JSON.stringify({ type: 'auth', password: hosted.password }));
   };
   const open = new Map<number, Handler>();
   /** Requests failed at their deadline, whose one answer may still come. */
@@ -274,6 +280,12 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
         if (m.protocol !== PROTOCOL_VERSION) {
           socket.close();
           reject(new ProtocolMismatchError(`the voice server speaks protocol ${m.protocol ?? 'unversioned'} and this page speaks ${PROTOCOL_VERSION}. Reload the page.`));
+          return;
+        }
+        // An airport the server doesn't list is refused too. Null is a local server, which takes any request.
+        if (hosted !== null && m.hashes !== null && m.hashes[hosted.airport.id] !== requestsHash(hosted.airport)) {
+          socket.close();
+          reject(new ProtocolMismatchError('this page and the voice server are from different versions of the game. Reload the page.'));
           return;
         }
         const missing = VOICES.filter((v) => !m.voices.includes(v.name)).map((v) => v.name);

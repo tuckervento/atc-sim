@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
+import { loadAirport } from '../../airport/load.ts';
 import type { RadioLine } from '../../voice/lines.ts';
 import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ServerMessage } from '../../voice/protocol.ts';
 import type { Clip } from '../../voice/radio.ts';
+import { requestsHash } from '../../voice/requests.ts';
 import type { LineRow } from '../../voice/session-log.ts';
 import { VOICES, voiceNamed } from '../../voice/voices.ts';
-import { connectVoice, INTERPRET_TIMEOUT_MS, STT_END_TIMEOUT_MS, VoiceCloseError, type SocketLike } from './voice-client.ts';
+import { connectVoice, INTERPRET_TIMEOUT_MS, ProtocolMismatchError, STT_END_TIMEOUT_MS, VoiceCloseError, type SocketLike } from './voice-client.ts';
+
+const TEST = loadAirport(testAirport);
 
 class FakeSocket implements SocketLike {
   binaryType = 'blob';
@@ -34,8 +39,8 @@ class FakeSocket implements SocketLike {
     const frame = encodeAudio({ kind: 'voice', id, pcm: new Uint8Array(bytes) });
     this.onmessage?.({ data: frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength) } as MessageEvent);
   }
-  hello(voices = VOICES.map((v) => v.name), protocol = PROTOCOL_VERSION): void {
-    this.server({ type: 'hello', voices, protocol });
+  hello(voices = VOICES.map((v) => v.name), protocol = PROTOCOL_VERSION, hashes: Record<string, string> | null = null): void {
+    this.server({ type: 'hello', voices, protocol, hashes });
   }
 }
 
@@ -151,7 +156,7 @@ describe('the voice client', () => {
 
   it('sends auth first when given a password, and nothing on open when not', async () => {
     const socket = new FakeSocket();
-    const connecting = connectVoice(socket, { password: 'correct horse' });
+    const connecting = connectVoice(socket, { password: 'correct horse', airport: TEST });
     expect(socket.sent).toEqual([]);
     socket.open();
     expect(socket.sent).toEqual([{ type: 'auth', password: 'correct horse' }]);
@@ -180,6 +185,35 @@ describe('the voice client', () => {
     const connectingOld = connectVoice(old);
     old.onmessage?.({ data: JSON.stringify({ type: 'hello', voices: VOICES.map((v) => v.name) }) } as MessageEvent);
     await expect(connectingOld).rejects.toThrow(`the voice server speaks protocol unversioned and this page speaks ${PROTOCOL_VERSION}. Reload the page.`);
+  });
+
+  it("rejects a hosted server whose requests for the page's airport aren't the page's, before asking for anything (review-fixes 2.5)", async () => {
+    const servers: Array<Record<string, string>> = [{ KJFK: '0badcafe', TEST: 'deadbeef' }, { KJFK: '0badcafe' }];
+    for (const hashes of servers) {
+      const socket = new FakeSocket();
+      const connecting = connectVoice(socket, { password: 'correct horse', airport: TEST });
+      socket.open();
+      socket.hello(undefined, undefined, hashes);
+      const error = await connecting.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(ProtocolMismatchError);
+      expect((error as Error).message).toBe('this page and the voice server are from different versions of the game. Reload the page.');
+      expect(socket.closed).toBe(true);
+      expect(socket.sent).toEqual([{ type: 'auth', password: 'correct horse' }]);
+    }
+  });
+
+  it("connects to a hosted server that takes this page's requests, whatever it takes at another airport", async () => {
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket, { password: 'correct horse', airport: TEST });
+    socket.open();
+    socket.hello(undefined, undefined, { KJFK: '0badcafe', TEST: requestsHash(TEST) });
+    const client = await connecting;
+    client.speak(clip(1, 'One.'), () => {}, () => {});
+    expect(socket.sent).toHaveLength(2);
+    expect(socket.closed).toBe(false);
   });
 
   it('a speech-to-text turn: stt-start with the hints, mic frames under its id, stt-end at release, then the transcript; interpret gives the answer', async () => {

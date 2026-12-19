@@ -42,6 +42,8 @@ in one always-on shared-cpu-1x (256 MB) machine in `iad`. In public mode the ser
 - checks the `Host` and `Origin` headers, then asks the browser for the password as its first
   message (5 s allowed). Five wrong passwords in 10 minutes lock that IP out for 10 minutes.
 - allows 3 concurrent sessions, and refuses requests whose prompts, hints or text it doesn't expect.
+- sends the page a hash of the prompt and hints it takes at each airport. A page built from others turns
+  voice off and tells the player to reload, before it asks for anything.
 - keeps a daily budget of $10 (UTC) in `spend.json` on the volume. It reserves before each
   provider call and settles after, so the total survives restarts. When it is spent, voice stops
   and the game plays typed.

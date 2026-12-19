@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { withConfiguration } from '../airport/graph.ts';
 import { staticPrompt, terseStaticPrompt } from '../voice/prompt.ts';
+import { requestsHash } from '../voice/requests.ts';
 import { sttHints } from '../voice/vocab.ts';
 import { loadAirportsFrom, requestLimitsFor } from './airports.ts';
 
@@ -29,6 +30,22 @@ describe('the hosted server’s airports', () => {
     const { hintLists } = requestLimitsFor(airports);
     expect(hintLists.has(JSON.stringify(sttHints(kjfk)))).toBe(true);
     expect(hintLists.has('[]')).toBe(false);
+  });
+
+  it("gives each airport's requests a hash, which a renamed taxiway changes for that airport alone (review-fixes 2.5)", () => {
+    const { hashes } = requestLimitsFor(airports);
+    expect(Object.keys(hashes)).toEqual(['KJFK', 'KLGA']);
+    const renamed = { ...kjfk, edges: kjfk.edges.map((e) => (e.kind === 'taxiway' && e.name === 'KE' ? { ...e, name: 'KX' } : e)) };
+    const other = requestLimitsFor(airports.map((a) => (a === kjfk ? renamed : a))).hashes;
+    expect(other.KJFK).not.toBe(hashes.KJFK);
+    expect(other.KLGA).toBe(hashes.KLGA);
+  });
+
+  it("the page's hash is the server's, whatever runway configuration the player picked", () => {
+    const { hashes } = requestLimitsFor(airports);
+    for (const a of airports) {
+      for (const { id } of a.configurations) expect(requestsHash(withConfiguration(a, id)), `${a.id} ${id}`).toBe(hashes[a.id]);
+    }
   });
 
   it('leaves at least 4000 characters of context', () => {
