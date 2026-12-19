@@ -9,7 +9,7 @@
 // Only ground's frequency: a crossing request (R), a tug (T) and exit priorities aren't to the pilots, and aren't in it.
 
 import { TICK_HZ, type SimEvent } from '../../sim/sim.ts';
-import type { Interpretation } from '../../voice/answer.ts';
+import type { Interpretation, NotUnderstood } from '../../voice/answer.ts';
 import type { TypedRow } from '../../voice/session-log.ts';
 import { answerText, formatSimTime, type LogContext } from './event-log.ts';
 import { ANSWER_TYPES } from './voice.ts';
@@ -29,7 +29,7 @@ export type RadioLogEntry =
       tick: number;
       time: string;
       callsign: string | null;
-      /** The command in terse syntax, as typed or drawn, or as the game understood it; "not understood". */
+      /** The command in terse syntax, as typed or drawn, or as the game understood it; "not understood", with what was missing where the pilot asks for it. */
       said: string;
       /** Spoken only: the transcript, or "(nothing heard)" when speech-to-text failed. Undefined for typed or drawn. */
       heard?: string;
@@ -39,6 +39,11 @@ export type RadioLogEntry =
 export const NOT_UNDERSTOOD = 'not understood';
 /** What `heard` is when speech-to-text failed. */
 export const NOTHING_HEARD = '(nothing heard)';
+
+/** The words for a spoken transmission the game couldn't work out, in both logs: with what was missing, where the pilot asks for it. */
+export function notUnderstoodText(failed: NotUnderstood): string {
+  return failed.missing === 'taxi-limit' ? `${NOT_UNDERSTOOD}: the taxi has no destination or hold-short` : NOT_UNDERSTOOD;
+}
 
 const at = (tick: number) => ({ tick, time: formatSimTime(tick / TICK_HZ) });
 
@@ -53,7 +58,7 @@ export function logSpoken(log: RadioLogEntry[], tick: number, heard: string | nu
     kind: 'player',
     ...at(tick),
     callsign: interpretation.ok ? interpretation.command.callsign : interpretation.callsign,
-    said: interpretation.ok ? interpretation.terse : NOT_UNDERSTOOD,
+    said: interpretation.ok ? interpretation.terse : notUnderstoodText(interpretation),
     heard: heard ?? NOTHING_HEARD,
   });
 }

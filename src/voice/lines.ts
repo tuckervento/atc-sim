@@ -254,6 +254,16 @@ export function sayAgainLine(callsign: string, ctx: LineContext): RadioLine {
   return { speaker: 'pilot', callsign, text: pick(ctx.rng, [`Say again for ${cs}.`, `Say again, ${cs}.`, `Sorry, say again for ${cs}.`]) };
 }
 
+/**
+ * A taxi with a route and neither a destination nor a hold-short (review-fixes 2.1): the pilot says what's missing. Each
+ * wording names the route, as the player has to give it again: a hold-short alone isn't joined to it.
+ */
+export function missingLimitLine(callsign: string, ctx: LineContext): RadioLine {
+  const cs = ctx.spokenCallsign(callsign);
+  const asks = ['Need a destination or a hold short with that route', 'That route needs a destination or a hold short', 'Give us that route with a destination or a hold short'];
+  return { speaker: 'pilot', callsign, text: `${pick(ctx.rng, asks)}, ${cs}.` };
+}
+
 /** When the game can't work out who was addressed (PRD §6.1). */
 export function stationCallingLine(): RadioLine {
   return { speaker: 'pilot', callsign: null, text: 'Station calling Ground, say again.' };

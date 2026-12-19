@@ -18,6 +18,7 @@
 //   - a tug (T, 3A.8) is no radio call: no reply; the tug's events are log text only
 // - Spoken transmissions (2.6) answer into the reply opened at key-up, the same way; one the game
 //   couldn't work out gets the pilot's "say again", or "station calling Ground" with no callsign.
+//   A taxi with a route and no destination or hold-short gets the pilot asking for one (review-fixes 2.1).
 // - Voices: a flight keeps the voice it gets on its first line, chosen unlike its 4 nearest
 //   neighbours on ground's frequency.
 // - The trace: every airing of a line, with its clock times, for the dev page to show; and, as
@@ -29,7 +30,7 @@ import { isAircraftType, type AircraftTypeCode } from '../../sim/aircraft-types.
 import type { AddressedTransmission, Instruction } from '../../sim/commands.ts';
 import { listAircraft, type AircraftView, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { callsignSpoken } from '../../voice/callsigns.ts';
-import { eventLine, readback, sayAgainLine, stationCallingLine, styleFor, type LineContext, type RadioLine } from '../../voice/lines.ts';
+import { eventLine, missingLimitLine, readback, sayAgainLine, stationCallingLine, styleFor, type LineContext, type RadioLine } from '../../voice/lines.ts';
 import { radioNames } from '../../voice/names.ts';
 import type { Radio, Reply } from '../../voice/radio.ts';
 import { pick, seededRng } from '../../voice/rng.ts';
@@ -217,9 +218,9 @@ export function createSpeaker(options: { airport: Airport; seed: number; radio: 
       if (said === null) reply.none();
       else reply.answer(said.line, said.voice);
     },
-    notUnderstood(callsign, sim, reply) {
+    notUnderstood({ callsign, missing }, sim, reply) {
       look(sim);
-      const line = callsign === null ? stationCallingLine() : sayAgainLine(callsign, ctx);
+      const line = callsign === null ? stationCallingLine() : missing === 'taxi-limit' ? missingLimitLine(callsign, ctx) : sayAgainLine(callsign, ctx);
       reply.answer(line, voiceOf(line));
     },
   };

@@ -146,6 +146,17 @@ describe('the radio log (3A.7): a transcript of the frequency', () => {
     ]);
   });
 
+  it('a spoken taxi with no destination or hold-short says so, where the event log does, and the pilot asks for one (review-fixes 2.1)', () => {
+    const v = silent();
+    v.radio.keyDown();
+    v.radio.keyUp();
+    const { lines } = applyHeard(v.session, 'delta four taxi via alpha', { ok: false, callsign: 'DAL4', reason: "expected 'hs'", missing: 'taxi-limit' }, v.radio.expectReply());
+    v.clock.advanceTo(v.clock.t + 5000);
+    const words = `${NOT_UNDERSTOOD}: the taxi has no destination or hold-short`;
+    expect(lines.map((l) => l.text)).toEqual([`“delta four taxi via alpha” → ${words}`]);
+    expect(v.session.radioLog.map(brief)).toEqual([`YOU: ${words}`, expect.stringMatching(/^DAL4: .*a destination or a hold short/)]);
+  });
+
   it("a crossing request (R) and tower's exit priorities are to tower, not on ground's frequency: no line", () => {
     const v = silent();
     send(v.session, 'DAL4 taxi 27 via #7 A A9');

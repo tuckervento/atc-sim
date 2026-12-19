@@ -1,17 +1,18 @@
 # STATUS
 
-_Last updated: 2026-12-19 (1.7)_
+_Last updated: 2026-12-19 (2.1)_
 
 ## Snapshot
 
-7 of 21 tasks done, and Phase 1 with them: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+8 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
 and the radio until the player resumes), 1.5 (a missed window is judged by tower's own estimate of the roll, where
 that's later than the fixed guess), 1.6 (a frame measured at peak; the strips no longer take 30 ms twice a second, and
 a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half the time that would have called for it).
-3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.1, the first of the voice loop.
+Phase 2, the voice loop: 2.1 (a spoken taxi with no destination or hold-short gets the pilot asking for one, not "say
+again"). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.2.
 
 ## Completed
 
@@ -124,6 +125,21 @@ a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half 
     density. A full-screen map on a large display has more to fill. Reopen this if the map feels slow there.
   - **Not run:** typecheck, `npm test`, smoke or the long soak (no code changed).
 
+- [x] 2.1 — The pilot says what's missing from a taxi with no limit — done 2026-12-19 — verified:
+  - **The rule:** `parseTerse`'s error has a `kind`, `no-taxi-limit`, for a taxi whose route ends with no destination and no
+    `hs` anywhere after it; `readTerse` carries it as `missing: 'taxi-limit'` (`NotUnderstood`, answer.ts); the addressed
+    pilot says `missingLimitLine` (lines.ts), three wordings: "That route needs a destination or a hold short, Delta four."
+    Both logs: "not understood: the taxi has no destination or hold-short" (`notUnderstoodText`, radio-log.ts).
+  - **New tests, 5**, each seen failing first, or shown to by breaking the code (the radio log's): `terse.test.ts`,
+    `answer.test.ts`, `lines.test.ts`, `transmit.test.ts` (key-up to the line on the air through a fake server, the sim's
+    hash unchanged) and `radio-log.test.ts`. No existing test's expectation changed.
+  - The 5 failures in the 2026-12-11 voice log, each answer rebuilt from its transcript (the model's text isn't logged): all 5
+    give the logged error word for word, and now `taxi-limit`.
+  - typecheck exit 0; `npm test` **1572 of 1572** (1567 + 5). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 1.6 seed
+    for seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57. The same 5 zaps.
+  - **Not checked, for Q:** how the line sounds, in the next voice session (no paid run was made).
+  - **Not run:** the long soak (nothing moves differently).
+
 ## In Progress
 
 
@@ -174,8 +190,17 @@ a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half 
   buildings' corners in the canvas's default style until the next one, which while paused no longer comes.
 - **After a collision the map goes on redrawing** (1.6; in the plan Q approved), as the sim runs on (review item 21).
 - **Chrome also calls a window wholly covered by another one hidden** (1.4; in the plan Q approved), so that pauses too.
+- **2.1: the player gives the whole taxi again** (2026-12-19; in the plan Q approved). "Hold short of Charlie" alone isn't joined
+  to the route before it: it's a hold-short on the clearance the aircraft has, or unable with none. So each wording names
+  the route. Joining them would be a new feature. Not scheduled.
+- **2.1: a hold-short after a stray comma still gets "say again"** (in the plan Q approved): `taxi via A B, hs C` has a limit,
+  misplaced, so asking for one would be wrong.
+- **PRD §6.1 doesn't have 2.1's answer** (2026-12-19): it says a pilot who can't work out an instruction says "say again"
+  (`[Proposal]`). Bringing the PRD up to date is a non-goal here (review item 46).
+- **2.1 corrected a row of `docs/terse-syntax.md`'s error table** (in the plan Q approved): `DAL4 taxi via A` still had its
+  message from before open taxis (3D.4).
 
 ## Next Up
 
-- 2.1 — The pilot says what's missing from a taxi with no limit: "taxi via A B" gets the addressed pilot asking for the
-  destination or a hold-short, in place of "say again". Depends on nothing.
+- 2.2 — The first transmission finds the prompt already cached: one `interpret` with the session's real prompt when voice
+  attaches, its answer discarded. Depends on nothing. It spends a little real money each time voice connects.

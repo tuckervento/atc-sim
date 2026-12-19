@@ -153,6 +153,17 @@ describe('readTerse, a transmission that names no flight (P.10)', () => {
   });
 });
 
+describe('readTerse, a taxi with no destination or hold-short (review-fixes 2.1)', () => {
+  it("is not understood, names the pilot on frequency, and says the taxi's limit is what's missing", () => {
+    expect(readTerse('DAL4 taxi via A B', ON_FREQUENCY)).toEqual({ ok: false, callsign: 'DAL4', reason: expect.stringContaining("expected 'hs' after 'B'"), missing: 'taxi-limit' });
+    // Off frequency: no pilot to ask.
+    expect(readTerse('UAE202 taxi via A B', ON_FREQUENCY)).toMatchObject({ ok: false, callsign: null });
+    // Any other failure has nothing to ask for.
+    expect(readTerse('DAL4 taxi via A B”】', ON_FREQUENCY)).not.toHaveProperty('missing');
+    expect(readTerse('DAL4 hold?', ON_FREQUENCY)).not.toHaveProperty('missing');
+  });
+});
+
 describe('readTerse with the airport (P.9)', () => {
   const kjfk = loadAirport(kjfkBase, kjfkOverrides);
 

@@ -577,6 +577,12 @@ describe('malformed input gives a specific error', () => {
     expect(errorOf('DAL4').offset).toBe(4);
   });
 
+  it("marks a taxi with a route and neither a destination nor a hold-short, so the pilot can ask for one (review-fixes 2.1)", () => {
+    for (const input of ['DAL4 taxi via A B', 'DAL4 taxi via A R:B, monitor ramp']) expect(errorOf(input).kind, input).toBe('no-taxi-limit');
+    // A stray comma before 'hs': the player did give a limit. The others lack something else.
+    for (const input of ['DAL4 taxi via A B, hs C', 'DAL4 taxi 31L', 'DAL4 taxi via', 'DAL4 taxi via A to 31L']) expect(errorOf(input).kind, input).toBeUndefined();
+  });
+
   it('never throws on junk', () => {
     const junk = [' ', ',', ',,,', '?', '#', 'DAL4 #', 'DAL4 taxi #', 'DAL4 ::::', 'DAL4 L:R:B', '✈️ taxi', 'DAL4 taxi 31L via A'.repeat(50)];
     for (const input of junk) {

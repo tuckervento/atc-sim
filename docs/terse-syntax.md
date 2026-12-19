@@ -626,7 +626,7 @@ Examples, all of them tested:
 | `DAL4 cross 31R KE` | `expected runway or 'at' after '31R', got 'KE'` |
 | `DAL4 cross 31R at KE hs B` | `expected ',' before 'hs' (separate instructions with commas)` |
 | `DAL4 taxi 31L A R:KE` | `expected 'via' after '31L', got 'A'` |
-| `DAL4 taxi via A` | `expected runway, 'ramp', 'pad', 'penalty', 'hardstand' or 'hangar' after 'taxi', got 'via'` |
+| `DAL4 taxi via A` | `expected 'hs' after 'A': a taxi with no destination ends at the taxiway or runway it holds short of ('taxi via A hs B')` |
 | `DAL4 taxi hangar 17 via A` | `expected hangar name after 'hangar', got '17' (a bare number is a runway; write a name that starts with a digit as '#17')` |
 | `DAL4 taxi hardstand south` | `expected 'via' after 'south', got end of input` |
 | `DAL4 taxi 31L via A, R:KE` | `expected an instruction after ',', got 'R:KE'` |

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, drainEvents, removeAircraft } from '../../sim/sim.ts';
+import { hashOf } from '../../sim/hash.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { terseStaticPrompt, staticPrompt } from '../../voice/prompt.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
@@ -392,6 +393,21 @@ describe('the player speaks', () => {
       [1, 'terse', 'DAL4 taxi 27 via A'],
       [2, 'terse', null],
     ]);
+  });
+
+  it('a taxi with a route and no destination or hold-short: the pilot asks for one, the log says so, and nothing is applied (review-fixes 2.1)', async () => {
+    const v = setup('terse');
+    const before = hashOf(v.session.sim.world);
+    v.transmit(0, 1000);
+    v.server.turns[0]?.resolve('delta four taxi via alpha bravo');
+    await settle();
+    v.server.asked[0]?.resolve('DAL4 taxi via A B');
+    await settle();
+    v.clock.advanceTo(10_000);
+    expect(v.sink.started.map((s) => s.clip.line.callsign)).toEqual(['DAL4']);
+    expect(v.sink.started[0]?.clip.line.text).toMatch(/a destination or a hold short.*, Delta four\.$/);
+    expect(v.log.filter((l) => l.kind === 'player').map((l) => l.text)).toEqual(['“delta four taxi via alpha bravo” → not understood: the taxi has no destination or hold-short']);
+    expect(hashOf(v.session.sim.world)).toBe(before);
   });
 
   it('with the json interpreter, the default: the strict schema and the JSON prompt, logged as json', async () => {

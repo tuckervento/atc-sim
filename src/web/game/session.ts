@@ -8,7 +8,7 @@ import { applyCommand, createSim, drainEvents, getSession, getUnauthorizedCrossi
 import type { Command } from '../../sim/commands.ts';
 import type { MissedWindows } from '../../sim/release.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
-import type { Interpretation } from '../../voice/answer.ts';
+import type { Interpretation, NotUnderstood } from '../../voice/answer.ts';
 import type { Reply } from '../../voice/radio.ts';
 import { fromAircraftView, type MapAircraft } from '../map/aircraft.ts';
 import { advanceClock, initialClock, NO_PACE, notePace, type ClockControls, type ClockState, type Pace } from './clock.ts';
@@ -19,7 +19,7 @@ import { interpolateAircraft } from './interpolate.ts';
 import { gridlockLine, sessionEnd, type EndContext, type SessionEndText } from './session-end.ts';
 import { MISTAKE_CHANCE, type ErrorRate } from './params.ts';
 import { DEFAULT_LEVEL, levelRates, levelTraffic, levelTurnaround, peakTrafficOf, RELEASE_LATE_S, RELEASE_SHARE, trafficManagerFor, warmStartTerminals, type SkippedTerminal, type Traffic, type TrafficLevel } from './traffic.ts';
-import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.ts';
+import { logAired, logSpoken, logTyped, notUnderstoodText, type RadioLogEntry } from './radio-log.ts';
 import { understand, type Understood } from './understood.ts';
 import { SESSION_START_MIN, timeOfDay } from './time-of-day.ts';
 
@@ -78,8 +78,11 @@ export interface SessionRadio {
   transmission(events: readonly SimEvent[], sim: Sim, reply?: Reply): void;
   /** A frame's events: pilots' and tower's own calls. */
   events(events: readonly SimEvent[], sim: Sim): void;
-  /** A spoken transmission the game couldn't work out: the pilot's say-again, or "station calling Ground". */
-  notUnderstood(callsign: string | null, sim: Sim, reply: Reply): void;
+  /**
+   * A spoken transmission the game couldn't work out: the pilot's say-again, or their question where
+   * the game knows what was missing (review-fixes 2.1), or "station calling Ground".
+   */
+  notUnderstood(failed: NotUnderstood, sim: Sim, reply: Reply): void;
   /** The radio tells the session each line as it goes on the air (the radio log, 3A.7). */
   onAir(listener: (line: { clip: number; callsign: string | null; text: string }) => void): void;
 }
@@ -370,7 +373,8 @@ function echoed(session: Session, command: Command): boolean {
  * A spoken transmission (Phase 2 PLAN, 2.6): what was heard and what the game made of it. An
  * understood command is applied now, as the console's are; its answer, or the say-again for one
  * not understood, goes into `reply`, the slot opened when the player let go of the key. Returns
- * the heard-text line ("“…” → WJA3571 taxi 31L via G", or "→ not understood") and what applying
+ * the heard-text line ("“…” → WJA3571 taxi 31L via G", or "→ not understood", with what was
+ * missing where the game knows: radio-log.ts `notUnderstoodText`) and what applying
  * caused, with the events it caused (none when not understood) for the session log (2.7).
  * `heard` null: speech-to-text failed. Needs the session's radio: it's the voice path.
  */
@@ -378,13 +382,13 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
   const radio = session.radio;
   if (radio === null) throw new Error('a spoken transmission in a session with no radio');
   const tick = session.sim.world.tick;
-  const said = `${heard === null ? '(nothing heard)' : `“${heard}”`} → ${interpretation.ok ? interpretation.terse : 'not understood'}`;
+  const said = `${heard === null ? '(nothing heard)' : `“${heard}”`} → ${interpretation.ok ? interpretation.terse : notUnderstoodText(interpretation)}`;
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: interpretation.ok ? interpretation.command.callsign : interpretation.callsign, text: said };
   // Always on the frequency, so always in the radio log (logSpoken): quiet leaves it to that.
   const shown = session.logDetail === 'full' ? [echo] : [];
   logSpoken(session.radioLog, tick, heard, interpretation);
   if (!interpretation.ok) {
-    radio.notUnderstood(interpretation.callsign, session.sim, reply);
+    radio.notUnderstood(interpretation, session.sim, reply);
     return { lines: shown, events: [] };
   }
   command(session, interpretation.command);

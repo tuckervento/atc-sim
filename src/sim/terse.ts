@@ -5,7 +5,7 @@
 // API: `parseTerse(input)` returns `{ ok: true, command }` or `{ ok: false, error }`. It never
 // throws on bad input; an exception escaping it is a bug in this file. The error carries a
 // specific message (e.g. "expected runway after 'cross', got 'KE'") and the character offset
-// of the offending token.
+// of the offending token, and a `kind` where code acts on which error it is.
 //
 // It is airport-agnostic: it checks the shape of names, runways, times and frequencies, not
 // whether they exist at an airport.
@@ -25,7 +25,12 @@ export interface ParseError {
   message: string;
   /** 0-based character offset in the input of the offending token; the input length at end. */
   offset: number;
+  /** Which error it is, for code: only the ones something acts on have one. */
+  kind?: ParseErrorKind;
 }
+
+/** 'no-taxi-limit': a taxi with a route, and neither a destination nor a hold-short to end it (review-fixes 2.1). */
+export type ParseErrorKind = 'no-taxi-limit';
 
 export type ParseResult = { ok: true; command: Command } | { ok: false; error: ParseError };
 
@@ -34,7 +39,7 @@ export function parseTerse(input: string): ParseResult {
     return { ok: true, command: parseCommand(new Cursor(input)) };
   } catch (e) {
     if (e instanceof TerseError) {
-      return { ok: false, error: { message: e.message, offset: e.offset } };
+      return { ok: false, error: { message: e.message, offset: e.offset, ...(e.kind === undefined ? {} : { kind: e.kind }) } };
     }
     throw e;
   }
@@ -52,9 +57,11 @@ interface Token {
 /** Thrown inside the parser only; `parseTerse` turns it into a ParseError. */
 class TerseError extends Error {
   readonly offset: number;
-  constructor(message: string, offset: number) {
+  readonly kind: ParseErrorKind | undefined;
+  constructor(message: string, offset: number, kind?: ParseErrorKind) {
     super(message);
     this.offset = offset;
+    this.kind = kind;
   }
 }
 
@@ -138,8 +145,8 @@ class Cursor {
     return this.last === undefined ? '' : this.last.text;
   }
 
-  fail(message: string, tok: Token | undefined): never {
-    throw new TerseError(message, tok === undefined ? this.end : tok.offset);
+  fail(message: string, tok: Token | undefined, kind?: ParseErrorKind): never {
+    throw new TerseError(message, tok === undefined ? this.end : tok.offset, kind);
   }
 }
 
@@ -359,7 +366,9 @@ function parseOpenTaxi(c: Cursor): Instruction {
   const via = parseRoute(c, 'via');
   const hsTok = c.peek();
   if (keyword(hsTok) !== 'hs') {
-    c.fail(`expected 'hs' after '${c.lastText()}': a taxi with no destination ends at the taxiway or runway it holds short of ('taxi via A hs B')`, hsTok);
+    // An 'hs' later in the line, after a stray comma, is a limit given and misplaced, not one missing.
+    const noLimit = (hsTok === undefined || isComma(hsTok)) && !c.tokens.some((t) => t.offset >= (hsTok?.offset ?? c.end) && keyword(t) === 'hs');
+    c.fail(`expected 'hs' after '${c.lastText()}': a taxi with no destination ends at the taxiway or runway it holds short of ('taxi via A hs B')`, hsTok, noLimit ? 'no-taxi-limit' : undefined);
   }
   c.next();
   const targets = parseTargets(c, 'hs');

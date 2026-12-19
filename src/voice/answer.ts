@@ -12,7 +12,9 @@
 //
 // Not understood: the answer carries the callsign when it can tell who was addressed, meaning
 // the answer was JSON and named a flight on frequency, so that pilot asks to say again.
-// Otherwise it's null, and "station calling Ground" says it.
+// Otherwise it's null, and "station calling Ground" says it. A terse taxi with a route and neither a
+// destination nor a hold-short says so (`missing`), so the pilot asks for one (review-fixes 2.1).
+// The JSON answer can't be that: its taxi always has a destination or a limit.
 
 import type { Airport } from '../airport/types.ts';
 import type { Destination, HoldShortTarget, Instruction, Place, RouteItem, Transmission, TurnFix } from '../sim/commands.ts';
@@ -21,7 +23,16 @@ import { checkRouteNames } from './route-names.ts';
 
 export type Interpretation =
   | { ok: true; command: Transmission; terse: string }
-  | { ok: false; callsign: string | null; reason: string };
+  | NotUnderstood;
+
+export interface NotUnderstood {
+  ok: false;
+  /** The flight on frequency it was addressed to, or null when that can't be told. */
+  callsign: string | null;
+  reason: string;
+  /** What the pilot can ask for, where that's known: a taxi's destination or hold-short. */
+  missing?: 'taxi-limit';
+}
 
 type Obj = Record<string, unknown>;
 
@@ -263,10 +274,13 @@ export function readTerse(text: string, onFrequency: ReadonlySet<string>, airpor
   // named: "Station calling Ground, say again" plays. ("? say-again" is another thing, below.)
   if (line === '?') return { ok: false, callsign: null, reason: 'the transmission names no flight ("?")' };
   const first = line.split(/\s/, 1)[0] ?? '';
-  const notUnderstood = (reason: string): Interpretation => ({ ok: false, callsign: onFrequency.has(first) ? first : null, reason });
+  const notUnderstood = (reason: string): NotUnderstood => ({ ok: false, callsign: onFrequency.has(first) ? first : null, reason });
   if (/[\r\n]/.test(line)) return notUnderstood('terse answer is more than one line');
   const parsed = parseTerse(line);
-  if (!parsed.ok) return notUnderstood(`terse answer doesn't parse: ${parsed.error.message}`);
+  if (!parsed.ok) {
+    const failed = notUnderstood(`terse answer doesn't parse: ${parsed.error.message}`);
+    return parsed.error.kind === 'no-taxi-limit' ? { ...failed, missing: 'taxi-limit' } : failed;
+  }
   if (parsed.command.type !== 'transmission') return notUnderstood(`terse answer is a ${parsed.command.type}, not a transmission`);
   const read = readAnswer(JSON.stringify(parsed.command), onFrequency);
   if (airport === undefined || !read.ok) return read;

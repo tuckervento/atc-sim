@@ -7,7 +7,7 @@ import type { AddressedTransmission, Instruction } from '../sim/commands.ts';
 import { parseTerse } from '../sim/terse.ts';
 import { callsignSpoken } from './callsigns.ts';
 import type { SimEvent } from '../sim/sim.ts';
-import { eventLine, readback, sayAgainLine, stationCallingLine, styleFor, type LineContext, type RadioLine, type Style } from './lines.ts';
+import { eventLine, missingLimitLine, readback, sayAgainLine, stationCallingLine, styleFor, type LineContext, type RadioLine, type Style } from './lines.ts';
 import { radioNames } from './names.ts';
 import { seededRng } from './rng.ts';
 
@@ -241,5 +241,22 @@ describe('every line', () => {
     expect(readback(command('DAL4 hold, say-again'), ctx, last).text).toMatch(/^Hold(ing)?( position)?, Delta four\. Ground, Delta four, taxiing on Kilo Foxtrot\.$/);
     expect(sayAgainLine('BAW175', context(1)).text).toMatch(/^(Sorry, )?[Ss]ay again,? (for )?Speedbird one seventy-five heavy\.$/);
     expect(stationCallingLine()).toEqual({ speaker: 'pilot', callsign: null, text: 'Station calling Ground, say again.' });
+  });
+
+  it('asks for the destination or hold-short a taxi left out, in several wordings, and never as "say again" (review-fixes 2.1)', () => {
+    const heard = new Set<string>();
+    for (const cs of Object.keys(TYPES)) {
+      for (let seed = 1; seed <= 20; seed++) {
+        const ctx = context(seed);
+        const line = missingLimitLine(cs, ctx);
+        expect(line).toMatchObject({ speaker: 'pilot', callsign: cs });
+        expect(line.text).toMatch(/^[A-Z].*\broute\b/);
+        expect(line.text).toMatch(/a destination or a hold short/);
+        expect(line.text.endsWith(`, ${ctx.spokenCallsign(cs)}.`), line.text).toBe(true);
+        expect(line.text).not.toMatch(/say again|\d/i);
+        if (cs === 'DAL4') heard.add(line.text);
+      }
+    }
+    expect(heard.size).toBe(3);
   });
 });
