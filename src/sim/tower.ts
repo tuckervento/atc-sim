@@ -459,20 +459,20 @@ function checkReleases(sim: Sim): void {
     if (ac.release === null || ac.airborne || COMMITTED.has(ac.status)) continue;
     // Under a ground stop, its window closing isn't a miss (3B.5): it gets a new time when that lifts.
     if (groundStopOf(sim, ac)) continue;
-    if (sim.world.tick > releaseWindow(ac.release).closesTick && !mayLaunchLate(sim, ac, sim.world.tick)) retimeRelease(sim, ac);
+    if (sim.world.tick > releaseWindow(ac.release).closesTick && !mayLaunchLate(sim, ac, null)) retimeRelease(sim, ac, null);
   }
 }
 
 /**
  * `late` mode (release.ts, 3B.11): whether `ac`, past its window's close, may still be launched
- * with its roll at `atTick`: tower's own aircraft (not the player's: a ground aircraft's miss is
- * re-timed as ever), the miss isn't the player's (delay.ts), and `atTick` is within
- * RELEASE_LATE_GRACE_S of the close. Always false in `strict` and `short`.
+ * with its roll at `rollStart`, tower's estimate, or now if it has none (null): tower's own aircraft
+ * (not the player's: a ground aircraft's miss is re-timed as ever), the miss isn't the player's
+ * (delay.ts), and that is within RELEASE_LATE_GRACE_S of the close. Always false in `strict` and `short`.
  */
-function mayLaunchLate(sim: Sim, ac: Aircraft, atTick: number): boolean {
+function mayLaunchLate(sim: Sim, ac: Aircraft, rollStart: number | null): boolean {
   if (sim.missedWindows !== 'late' || ac.release === null || ac.controller !== 'tower') return false;
-  if (atTick > releaseWindow(ac.release).closesTick + RELEASE_LATE_GRACE_S * TICK_HZ) return false;
-  return !missIsPlayers(sim, ac);
+  if ((rollStart ?? sim.world.tick) > releaseWindow(ac.release).closesTick + RELEASE_LATE_GRACE_S * TICK_HZ) return false;
+  return !missIsPlayers(sim, ac, rollStart);
 }
 
 /** Approvals: entered, used up (body off every runway), or cancelled unused after the timeout. */
@@ -757,7 +757,7 @@ function lineUp(sim: Sim, ac: Aircraft, d: TowerDeparture): void {
     // It would roll after the window closes: that's a miss now, and it waits for the new time
     // (unless `late` lets tower launch it a little late: mayLaunchLate).
     if (rollStart > window.closesTick && !mayLaunchLate(sim, ac, rollStart)) {
-      retimeRelease(sim, ac);
+      retimeRelease(sim, ac, rollStart);
       d.hold = { kind: 'release', opensTick: releaseWindow(ac.release).opensTick };
       return;
     }

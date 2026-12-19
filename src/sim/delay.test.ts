@@ -308,12 +308,60 @@ describe('a missed release window: whose', () => {
       const ac = aircraft(sim, 'DAL1');
       ac.controller = 'tower';
       sim.world.rules.delays.push({ callsign: 'DAL1', role: 'departure', player, systemTicks: 0, release: { tick: ac.release?.tick ?? 0, playerTicks: before }, lateRelease: null });
-      return missIsPlayers(sim, ac);
+      return missIsPlayers(sim, ac, null);
     };
     expect(missed({ handoff: 600 })).toBe(false);
     expect(missed({ handoff: 610 })).toBe(true);
     expect(missed({ handoff: 900 }, 300)).toBe(false);
     expect(missed({ handoff: 300, 'missed-window': 6000 })).toBe(false);
+  });
+
+  /**
+   * DAL1 at 27's front and tower's, its roll waiting for spacing behind one at tick 2000; its window, if
+   * any, closing `lateS` before that roll, and the player having delayed it `delayS` since it got its time.
+   */
+  function forSpacing(lateS: number | null, delayS: number): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    const release = lateS === null ? null : { tick: spacedRoll() - (lateS + RELEASE_WINDOW_S) * TICK_HZ };
+    departure(sim, 'DAL1', release);
+    if (release) sim.world.rules.delays.push({ callsign: 'DAL1', role: 'departure', player: { handoff: delayS * TICK_HZ }, systemTicks: 0, release: { tick: release.tick, playerTicks: 0 }, lateRelease: null });
+    sim.world.tower.rolls.push({ runway: '9/27', tick: 2000, type: 'B738' });
+    transmit(sim, 'DAL1 taxi 27 via A, monitor tower');
+    return sim;
+  }
+
+  /** When DAL1 rolls in that scene with no release time. */
+  function spacedRoll(): number {
+    return runUntil(forSpacing(null, 0), (e) => e.type === 'takeoff-roll').at(-1)?.tick ?? -1;
+  }
+
+  /** Its miss there, called over 60 s before the close: by tower's estimate of its roll, not at the close. */
+  function spacingMiss(lateS: number, delayS: number) {
+    const sim = forSpacing(lateS, delayS);
+    const missed = runUntil(sim, (e) => e.type === 'release-missed').at(-1);
+    if (missed?.type !== 'release-missed') throw new Error('no release-missed');
+    expect(missed.releaseTick + RELEASE_WINDOW_S * TICK_HZ - missed.tick).toBeGreaterThan(60 * TICK_HZ);
+    return missed;
+  }
+
+  it("not the player's, when tower's spacing made it later than their delay did, with time in hand (review-fixes 1.5)", () => {
+    expect(spacingMiss(30, 20)).toMatchObject({ callsign: 'DAL1', yours: false });
+  });
+
+  it("the player's there, when they delayed it by more than it was late (review-fixes 1.5)", () => {
+    expect(spacingMiss(30, 90)).toMatchObject({ callsign: 'DAL1', yours: true });
+  });
+
+  it("not the player's for a second's delay, when tower held it until its estimate passed the close by a tick (review-fixes 1.5)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    step(sim, 6000);
+    // At the front and tower's, 50 s before its window closes.
+    const closes = 6500;
+    departure(sim, 'DAL1', { tick: closes - RELEASE_WINDOW_S * TICK_HZ });
+    const ac = aircraft(sim, 'DAL1');
+    ac.controller = 'tower';
+    sim.world.rules.delays.push({ callsign: 'DAL1', role: 'departure', player: { handoff: 10 }, systemTicks: 0, release: { tick: ac.release?.tick ?? 0, playerTicks: 0 }, lateRelease: null });
+    expect(missIsPlayers(sim, ac, closes + 1)).toBe(false);
   });
 
   it("the wait for the new time is the player's too, if the miss was; if not, the system's", () => {

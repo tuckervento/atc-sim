@@ -19,7 +19,8 @@
 // - Stuck behind another: by whoever is at the head of that line (`behind`).
 //
 // A missed release window is the player's if it would have made it without the delay they caused
-// since it got that time (`missIsPlayers`).
+// since it got that time (`missIsPlayers`): how late it would be at best, by tower's own estimate of its
+// roll where tower has one, and never less than a fixed guess.
 
 import { TICK_HZ } from './movement.ts';
 import { noGateFor } from './ramp.ts';
@@ -34,7 +35,7 @@ const EVERY = TICK_HZ;
 
 /**
  * How fast an aircraft taxis on average, turns and all, m/s, for how soon one could be at the
- * runway: the soak's bot's median, measured (2026-12-11; 7–9). TAXI_SPEED_KT (10.3) is a straight's.
+ * runway: the soak's bot's median, measured (2026-12-11; 7–9). TAXI_SPEED_KT (20 kt, 10.3 m/s) is a straight's.
  */
 const TAXI_AVERAGE_MPS = 8;
 
@@ -250,13 +251,20 @@ function beforeRelease(d: AircraftDelay): number {
  * `ac` has missed its release window: whether it's the player's (PRD §4.4): it would have made it
  * without the delay the player has caused since it got that time. How late it would be at best, from
  * where it is, against that delay.
+ *
+ * `rollStart`: the tick tower estimates it would roll (tower.ts `lineUp`), which knows of a wait for
+ * spacing or an arrival; null where tower has none. It's judged by the later of that and the guess
+ * (its way there and FRONT_S). Not by the estimate alone: while tower holds one for arrivals that moves
+ * on a tick at a time, so the miss is called as it passes the close, and would read as a tick late
+ * however long tower held it (review-fixes 1.5).
  */
-export function missIsPlayers(sim: Sim, ac: Aircraft): boolean {
+export function missIsPlayers(sim: Sim, ac: Aircraft, rollStart: number | null): boolean {
   if (ac.release === null) throw new Error(`${ac.callsign}: missed a release it doesn't have`);
   const d = recordOf(sim, ac);
   noteRelease(d, ac.release);
   const caused = beforeRelease(d) - (d.release?.playerTicks ?? 0);
-  const takeoff = sim.world.tick + toRunwayTicks(sim, ac) + FRONT_S * TICK_HZ;
+  const guess = sim.world.tick + toRunwayTicks(sim, ac) + FRONT_S * TICK_HZ;
+  const takeoff = rollStart === null ? guess : Math.max(rollStart, guess);
   const lateBy = Math.max(1, takeoff - releaseWindow(ac.release).closesTick);
   return caused >= lateBy;
 }

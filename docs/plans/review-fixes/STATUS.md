@@ -1,14 +1,15 @@
 # STATUS
 
-_Last updated: 2026-12-19 (1.4)_
+_Last updated: 2026-12-19 (1.5)_
 
 ## Snapshot
 
-4 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+5 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
-waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it) and 1.4
+waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
-and the radio until the player resumes). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.5.
+and the radio until the player resumes) and 1.5 (a missed window is judged by tower's own estimate of the roll, where
+that's later than the fixed guess). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.6.
 
 ## Completed
 
@@ -77,6 +78,21 @@ and the radio until the player resumes). 3.2–3.4 and 4.1 wait for runway-confi
   - **Not checked, for Q:** a real tab switch, and by voice, that a line on the air cuts off and replays on resume.
   - **Not run:** the long soak (nothing in `src/sim/` changed).
 
+- [x] 1.5 — A missed window is judged by tower's own estimate — done 2026-12-19 — verified:
+  - **The rule:** `missIsPlayers` (`delay.ts`) takes `rollStart`, tower's estimate from `lineUp`, or null where it has none
+    (a window that closed with no line-up), and judges by the later of it and the old guess (way there + `FRONT_S`).
+    `retimeRelease` and `mayLaunchLate` pass it on. `TAXI_AVERAGE_MPS`'s comment corrected (20 kt, 10.3 m/s).
+  - **New tests, 3**, in `delay.test.ts`: through tower on TEST, a roll 30 s past the close for spacing, the miss called
+    over 60 s before it: 20 s of player delay isn't the player's (seen failing first: `yours: true`), 90 s is (shown to
+    fail by breaking the code); and an estimate one tick past the close with 1 s of player delay isn't (shown to fail
+    with the estimate alone). No existing test's expectation changed; one direct call gained a `null`.
+  - typecheck exit 0; `npm test` **1557 of 1557** (1554 + 3).
+  - Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 1.4 and ATC delay as 1.3, seed for seed: 31s 69, 61, 61
+    (106, 155, 80 min); 4s 55, 55, 56 (62, 73, 104); 4s-31L 54, 55, 57 (7, 46, 18). The same 5 zaps. Missed windows
+    (the bot's): 31s 3 (3), 8 (6), 11 (1); 4s 2 (1), 2 (2), 6 (4); 4s-31L 3 (0), 2 (2), 3 (0). The 31s and 4s counts are
+    as measured before the change.
+  - **Not run:** the long soak (nothing moves differently in `strict`, which it plays).
+
 ## In Progress
 
 
@@ -109,8 +125,18 @@ and the radio until the player resumes). 3.2–3.4 and 4.1 wait for runway-confi
   holds 9 to 11 ticks by where its frames fall, which would read as running slow. One decimal, as "2× (2×)" would hide 1.7.
 - **The speed cue's room in the status bar is always kept** (1.4; in the plan Q approved): 9 characters, 13em with Auto on.
   It took none with Auto off before.
+- **1.5 keeps the fixed guess as a floor under tower's estimate** (2026-12-19; in the plan Q approved), where PLAN says to
+  judge by the estimate alone. Measured first, KJFK at peak, 31s and 4s, seeds 1–3, 120 min: 32 misses, 12 called from the
+  estimate. Alone, it is harsher on the player than the guess in 11 of the 12: while tower holds one for arrivals the
+  estimate creeps, so the miss is called as it passes the close and reads a tick late (4 of the 12), and 31s seed 2's
+  AAL5160 (1 s of player delay) would have become the player's. Only 4s seed 3's ICE4258 showed the bug (0.1 s late by
+  the guess, 29.5 s by the estimate). With the floor none of the 32 verdicts changes.
+- **1.5's case (a) waits on spacing, where PLAN says an arrival** (in the plan Q approved): the old code erred only for a
+  roll over 60 s away, and the two arrival-caused misses measured were about 51 s away.
+- **1.5 can change who `?misses=late` launches** (a dev switch; not tested): a miss that now reads as tower's can go in the
+  grace, where it was re-timed before.
 - **Chrome also calls a window wholly covered by another one hidden** (1.4; in the plan Q approved), so that pauses too.
 
 ## Next Up
 
-- 1.5 — A missed window is judged by tower's own estimate
+- 1.6 — A frame at peak, measured, and nothing recomputed between ticks

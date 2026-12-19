@@ -134,11 +134,12 @@ const TAXI_OUT = new WeakMap<Airport, Map<string, number | null>>();
 /**
  * `ac` missed its release window (3B.2): it gets a new, later time (retimedReleaseTick), and the
  * miss is recorded for the report, with whether it's the player's (delay.ts), and emitted. A new object: the check-in event holds the old one.
+ * `rollStart`: tower's estimate of its roll, if that's what called the miss; else null.
  */
-export function retimeRelease(sim: Sim, ac: Aircraft): void {
+export function retimeRelease(sim: Sim, ac: Aircraft, rollStart: number | null): void {
   if (ac.release === null) throw new Error(`${ac.callsign}: retiming a release it doesn't have`);
   const tick = sim.world.tick;
-  const yours = missIsPlayers(sim, ac);
+  const yours = missIsPlayers(sim, ac, rollStart);
   const missed = { tick, callsign: ac.callsign, releaseTick: ac.release.tick, newReleaseTick: retimedReleaseTick(tick, sim.missedWindows === 'short' ? RELEASE_RETIME_SHORT_S : RELEASE_RETIME_S), yours };
   ac.release = { tick: missed.newReleaseTick };
   noteMiss(sim, ac, missed.newReleaseTick, yours);
