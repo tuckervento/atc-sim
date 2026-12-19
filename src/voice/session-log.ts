@@ -53,7 +53,7 @@ export interface TransmissionRow {
   pipelineMs: number | null;
   stt: SttTimings | null;
   interpreter: InterpretTimings | null;
-  /** A failure on the way (speech-to-text, the interpreter, the spend cap). */
+  /** A failure on the way (speech-to-text, the interpreter, the spend cap), or in applying it (`answer` is then empty, though it may have taken effect). */
   error: string | null;
   /** Which interpreter read it (2.10): strict JSON, or terse output. */
   interp: 'json' | 'terse';

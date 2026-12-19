@@ -8,6 +8,10 @@
 // a call when it's next to air), kept while the line waits its turn and if pause cuts it (it plays
 // again from the start), and dropped on `release`.
 //
+// A fetched line that goes AUDIO_TIMEOUT_MS with no audio, from its request or from its last chunk, has
+// failed (review-fixes 2.4): it's reported, it ends once what came has played, and anything later is
+// ignored. So a stalled voice can't hold the frequency.
+//
 // Lines already heard (2.12): a say-again's reply is the pilot's last line again, word for word,
 // in the same voice. So the finished audio of each line that played through without an error is
 // kept past `release`, one line per speaker and callsign (what a say-again repeats), for the
@@ -28,6 +32,12 @@ const LEAD_S = 0.005;
  * tower's lines; an estimate, not measured.
  */
 export const KEPT_LINES = 16;
+
+/**
+ * How long a fetched line may go without audio (review-fixes 2.4; Q, 2026-12-19: 5 s, not the server's
+ * 15). The slowest first audio of 2,133 lines in the voice logs took 3.8 s.
+ */
+export const AUDIO_TIMEOUT_MS = 5_000;
 
 /** The parts of an AudioContext the sink uses, so tests can pass a fake. */
 export interface AudioContextLike {
@@ -84,6 +94,8 @@ interface Entry {
   playing: Playing | null;
   /** The gaps in its latest play: kept past a stop, so a cut line's can be read. */
   gaps: Gaps;
+  /** Gives up on its audio; null when none is awaited. */
+  deadline: ReturnType<typeof setTimeout> | null;
 }
 
 /**
@@ -190,6 +202,27 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
     }
   };
 
+  const clearDeadline = (e: Entry) => {
+    if (e.deadline !== null) clearTimeout(e.deadline);
+    e.deadline = null;
+  };
+
+  /** The clip's audio is all here, or (`error`) no more is coming. */
+  const finishFetch = (e: Entry, error: string | null) => {
+    clearDeadline(e);
+    if (error !== null) {
+      e.failed = true;
+      report(e.clip, error);
+    }
+    e.done = true;
+    finishIfDone(e);
+  };
+
+  const awaitAudio = (e: Entry) => {
+    clearDeadline(e);
+    e.deadline = setTimeout(() => finishFetch(e, `no audio for ${AUDIO_TIMEOUT_MS / 1000} s`), AUDIO_TIMEOUT_MS);
+  };
+
   /** Silences the clip's nodes at once; its `ended` isn't called. */
   const stop = (e: Entry) => {
     const p = e.playing;
@@ -205,29 +238,27 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
     load(clip) {
       const heard = kept.get(speakerKey(clip));
       if (heard !== undefined && heard.voice === clip.voice.name && heard.text === clip.line.text) {
-        entries.set(clip.id, { clip, chunks: [...heard.chunks], done: true, failed: false, playedThrough: false, replayed: true, playing: null, gaps: { count: 0, ms: 0 } });
+        entries.set(clip.id, { clip, chunks: [...heard.chunks], done: true, failed: false, playedThrough: false, replayed: true, playing: null, gaps: { count: 0, ms: 0 }, deadline: null });
         return;
       }
-      const e: Entry = { clip, chunks: [], done: false, failed: false, playedThrough: false, replayed: false, playing: null, gaps: { count: 0, ms: 0 } };
+      const e: Entry = { clip, chunks: [], done: false, failed: false, playedThrough: false, replayed: false, playing: null, gaps: { count: 0, ms: 0 }, deadline: null };
       entries.set(clip.id, e);
       const cap = options.pauseCapMs == null ? null : pauseCap(options.pauseCapMs, VOICE_SAMPLE_RATE);
+      /** Released meanwhile, or given up on: what still comes is ignored. */
+      const over = () => entries.get(clip.id) !== e || e.done;
+      awaitAudio(e);
       source(
         clip,
         (pcm) => {
-          if (entries.get(clip.id) !== e) return; // released meanwhile
+          if (over()) return;
+          awaitAudio(e); // the next chunk, or the end
           const samples = cap === null ? toFloat(pcm) : cap(toFloat(pcm));
           if (samples.length === 0) return; // all pause past the cap: a buffer can't be empty
           e.chunks.push(samples);
           schedule(e);
         },
         (error) => {
-          if (entries.get(clip.id) !== e) return;
-          if (error !== null) {
-            e.failed = true;
-            report(clip, error);
-          }
-          e.done = true;
-          finishIfDone(e);
+          if (!over()) finishFetch(e, error);
         },
       );
     },
@@ -246,6 +277,7 @@ export function webAudioSink(ctx: AudioContextLike, source: PcmSource, report: (
       const e = entries.get(id);
       if (e === undefined) return;
       stop(e);
+      clearDeadline(e);
       entries.delete(id);
       if (!e.playedThrough || e.failed) return;
       const key = speakerKey(e.clip);

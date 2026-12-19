@@ -24,10 +24,11 @@
 //   again from its start on resume (a cut readback carries a clearance the player needs), after
 //   LINE_GAP_MS.
 //
-// A reply slot has no timeout. Whoever opens one must answer it, or say there's no answer
-// (none()), every time: the server's interpreter call fails after 15 s, and a failure is a
-// say-again line. A slot left open holds the frequency, on purpose: a stuck radio is loud, and
-// readbacks out of order would be quiet and wrong.
+// A reply slot has no timeout; the requests behind it do (review-fixes 2.4). Whoever opens one must
+// answer it, or say there's no answer (none()), every time: the browser gives up on speech-to-text
+// and on the interpreter (src/web/game/voice-client.ts), and a failure is a say-again line. A slot
+// left open holds the frequency, on purpose: a stuck radio is loud, and readbacks out of order would
+// be quiet and wrong. A line whose audio doesn't come is the sink's to end (radio-audio.ts).
 
 import type { RadioLine } from './lines.ts';
 import type { VoiceSpec } from './voices.ts';

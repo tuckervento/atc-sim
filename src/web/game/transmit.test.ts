@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
 import { addAircraft, drainEvents, removeAircraft } from '../../sim/sim.ts';
@@ -8,12 +8,13 @@ import { liveContext } from '../../voice/context.ts';
 import { terseStaticPrompt, staticPrompt } from '../../voice/prompt.ts';
 import { TRANSMISSION_SCHEMA } from '../../voice/schema.ts';
 import { MIC_GAP_MS, Radio, TURN_HOLD_MS, type AudioSink, type Clip, type Clock } from '../../voice/radio.ts';
+import { PROTOCOL_VERSION, type ServerMessage } from '../../voice/protocol.ts';
 import type { TransmissionRow } from '../../voice/session-log.ts';
-import { voiceNamed } from '../../voice/voices.ts';
+import { VOICES, voiceNamed } from '../../voice/voices.ts';
 import type { LogLine } from './event-log.ts';
 import { createSession } from './session.ts';
 import { Transmitter } from './transmit.ts';
-import type { Answer, InterpretRequest, SttTurn, Transcript } from './voice-client.ts';
+import { connectVoice, INTERPRET_TIMEOUT_MS, STT_END_TIMEOUT_MS, type Answer, type InterpretRequest, type SocketLike, type SttTurn, type Transcript, type VoiceClient } from './voice-client.ts';
 import { createSpeaker } from './voice.ts';
 
 const TEST = loadAirport(testAirport);
@@ -100,8 +101,8 @@ function answer(terse: string): string {
 /** Lets the promises in flight settle. */
 const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
-/** A TEST session with voice, DAL4 and JBU11 on ground's frequency, and nothing moving. */
-function setup(interp: 'json' | 'terse' = 'json') {
+/** A TEST session with voice, DAL4 and JBU11 on ground's frequency, and nothing moving. `client`: in place of the stub server. */
+function setup(interp: 'json' | 'terse' = 'json', client?: VoiceClient) {
   const clock = new FakeClock();
   const sink = new FakeSink(clock);
   const radio = new Radio(sink, clock);
@@ -113,7 +114,7 @@ function setup(interp: 'json' | 'terse' = 'json') {
   const server = new StubServer();
   const log: LogLine[] = [];
   const rows: TransmissionRow[] = [];
-  const tx = new Transmitter({ session, radio, server, interp, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines), writeRow: (row) => rows.push(row) });
+  const tx = new Transmitter({ session, radio, server: client ?? server, interp, now: () => clock.now(), lastLines: () => speaker.lastLines(), log: (lines) => log.push(...lines), writeRow: (row) => rows.push(row) });
   /** Holds the key from `down` to `up` (ms), with a frame of audio. */
   const transmit = (down: number, up: number) => {
     clock.advanceTo(down);
@@ -452,6 +453,34 @@ describe('the player speaks', () => {
     expect(v.sink.started.map((s) => s.clip.line.callsign)).toEqual(['JBU11']);
   });
 
+  it('a throw while applying a transmission (review-fixes 2.4): said in the log, its slot closed, one row with the error; the one behind it and later calls go on', async () => {
+    const v = setup('terse');
+    const bug = new Error('no voice for DAL4');
+    vi.spyOn(v.speaker, 'transmission').mockImplementationOnce(() => {
+      throw bug;
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    v.transmit(0, 1000);
+    v.transmit(1300, 2300);
+    v.server.turns[0]?.resolve('delta four hold');
+    v.server.turns[1]?.resolve('jetblue eleven hold');
+    await settle();
+    v.server.asked[1]?.resolve('JBU11 hold');
+    v.server.asked[0]?.resolve('DAL4 hold');
+    await settle();
+    expect(consoleError.mock.calls).toEqual([[bug]]);
+    consoleError.mockRestore();
+    expect(v.log.filter((l) => l.kind === 'info').map((l) => l.text)).toEqual(['Voice: applying the transmission failed: no voice for DAL4']);
+    expect(v.session.sim.world.aircraft.find((a) => a.callsign === 'JBU11')?.holdPosition).toBe(true);
+    v.radio.say({ speaker: 'pilot', callsign: 'DAL4', text: 'Ground, Delta four, test.' }, voiceNamed('Gary'));
+    v.clock.advanceTo(20_000);
+    expect(v.sink.started.map((s) => s.clip.line.text)).toEqual([expect.stringMatching(/JetBlue eleven\.$/), 'Ground, Delta four, test.']);
+    expect(v.rows.map((r) => [r.n, r.heard, r.command, r.answer.length, r.readback, r.firstSample, r.error])).toEqual([
+      [1, 'delta four hold', 'DAL4 hold', 0, null, null, 'no voice for DAL4'],
+      [2, 'jetblue eleven hold', 'JBU11 hold', 1, v.sink.started[0]?.clip.line.text, null, null],
+    ]);
+  });
+
   it('with the json interpreter, the default: the strict schema and the JSON prompt, logged as json', async () => {
     const v = setup();
     v.transmit(0, 1000);
@@ -462,5 +491,63 @@ describe('the player speaks', () => {
     await settle();
     v.clock.advanceTo(10_000);
     expect(v.rows.map((r) => r.interp)).toEqual(['json']);
+  });
+});
+
+describe("a voice server that stops answering (review-fixes 2.4): the real client on a socket that's only answered by hand", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  async function quietServer() {
+    vi.useFakeTimers();
+    const socket: SocketLike = { binaryType: 'blob', onopen: null, onmessage: null, onclose: null, onerror: null, send: () => {}, close: () => {} };
+    const says = (m: ServerMessage) => socket.onmessage?.({ data: JSON.stringify(m) } as MessageEvent);
+    const connecting = connectVoice(socket);
+    says({ type: 'hello', voices: VOICES.map((x) => x.name), protocol: PROTOCOL_VERSION });
+    const v = setup('terse', await connecting);
+    /** Time passes for the radio's clock and the client's timers alike. */
+    const wait = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      v.clock.advanceTo(v.clock.t + ms);
+    };
+    const hears = (id: number, text: string) => says({ type: 'transcript', id, text, timings: { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 1000, usd: 0 } });
+    const answers = (id: number, text: string) => says({ type: 'answer', id, text, timings: { ms: 1500, serverMs: 1400, newConnection: false, usd: 0 } });
+    const aired = () => v.sink.started.map((s) => s.clip.line.text);
+    /** JBU11 told to hold, from now, as turn `id` and the interpret after it: heard, applied and read back. */
+    const nextWorks = async (id: number) => {
+      const before = aired().length;
+      v.transmit(v.clock.t, v.clock.t + 1000);
+      hears(id, 'jetblue eleven hold');
+      await wait(0);
+      answers(id + 1, 'JBU11 hold');
+      await wait(5000);
+      expect(v.session.sim.world.aircraft.find((a) => a.callsign === 'JBU11')?.holdPosition).toBe(true);
+      expect(aired().slice(before)).toEqual([expect.stringMatching(/JetBlue eleven\.$/)]);
+    };
+    return { v, wait, hears, aired, nextWorks };
+  }
+
+  it('an interpreter that never answers: "say again" at its deadline, and the next transmission goes through', async () => {
+    const { v, wait, hears, aired, nextWorks } = await quietServer();
+    v.transmit(0, 1000);
+    hears(1, 'delta four hold position');
+    await wait(INTERPRET_TIMEOUT_MS - 1);
+    expect(aired()).toEqual([]);
+    await wait(1);
+    expect(aired()).toEqual(['Station calling Ground, say again.']);
+    expect(v.log.map((l) => l.text)).toEqual(['Voice: the transmission failed: interpret: no answer in 16 s', '“delta four hold position” → not understood']);
+    await wait(5000);
+    await nextWorks(3);
+  });
+
+  it('a transcript that never comes: the same, at its own deadline', async () => {
+    const { v, wait, aired, nextWorks } = await quietServer();
+    v.transmit(0, 1000);
+    await wait(STT_END_TIMEOUT_MS - 1);
+    expect(aired()).toEqual([]);
+    await wait(1);
+    expect(aired()).toEqual(['Station calling Ground, say again.']);
+    expect(v.log.map((l) => l.text)).toEqual(['Voice: the transmission failed: stt: no transcript in 6 s', '(nothing heard) → not understood']);
+    await wait(5000);
+    await nextWorks(2);
   });
 });

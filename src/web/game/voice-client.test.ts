@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RadioLine } from '../../voice/lines.ts';
 import { CLOSE, decodeAudio, encodeAudio, PROTOCOL_VERSION, type ServerMessage } from '../../voice/protocol.ts';
 import type { Clip } from '../../voice/radio.ts';
 import type { LineRow } from '../../voice/session-log.ts';
 import { VOICES, voiceNamed } from '../../voice/voices.ts';
-import { connectVoice, VoiceCloseError, type SocketLike } from './voice-client.ts';
+import { connectVoice, INTERPRET_TIMEOUT_MS, STT_END_TIMEOUT_MS, VoiceCloseError, type SocketLike } from './voice-client.ts';
 
 class FakeSocket implements SocketLike {
   binaryType = 'blob';
@@ -243,5 +243,63 @@ describe('the voice client', () => {
     client.log(row);
     expect(socket.sent).toHaveLength(1);
     expect(problems).toEqual(['the voice server closed the connection']);
+  });
+});
+
+describe('the voice client gives up on a request that never answers (review-fixes 2.4)', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** A connected client on fake timers, the problems it reports, and how a request stands. */
+  async function connected() {
+    vi.useFakeTimers();
+    const socket = new FakeSocket();
+    const connecting = connectVoice(socket);
+    socket.hello();
+    const client = await connecting;
+    const problems: string[] = [];
+    client.onProblem((m) => problems.push(m));
+    const watch = (p: Promise<{ text: string }>) => {
+      const seen = { is: 'waiting' };
+      p.then(
+        (r) => (seen.is = r.text),
+        (e: Error) => (seen.is = `failed: ${e.message}`),
+      );
+      return seen;
+    };
+    return { socket, client, problems, watch };
+  }
+
+  it("a speech-to-text turn's end: fails at its deadline, not before; its late transcript is ignored, and the next turn works", async () => {
+    const { socket, client, problems, watch } = await connected();
+    const stt = { connectMs: 300, readyBeforeRelease: true, finalMs: 320, audioMs: 2000, usd: 0.001 };
+    const turn = client.sttStart([]);
+    await vi.advanceTimersByTimeAsync(20_000); // a long hold isn't a wait
+    const first = watch(turn.end());
+    await vi.advanceTimersByTimeAsync(STT_END_TIMEOUT_MS - 1);
+    expect(first.is).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.is).toBe('failed: stt: no transcript in 6 s');
+    const second = watch(client.sttStart([]).end());
+    socket.server({ type: 'transcript', id: 1, text: 'late', timings: stt });
+    socket.server({ type: 'transcript', id: 2, text: 'in time', timings: stt });
+    await vi.advanceTimersByTimeAsync(STT_END_TIMEOUT_MS * 2);
+    expect([first.is, second.is, problems]).toEqual(['failed: stt: no transcript in 6 s', 'in time', []]);
+  });
+
+  it('an interpret: fails at its deadline, not before; a late answer or error is ignored, and one in time still counts', async () => {
+    const { socket, client, problems, watch } = await connected();
+    const t = { ms: 1500, serverMs: 1400, newConnection: false, usd: 0.002 };
+    const ask = () => watch(client.interpret({ prompt: 'P', context: 'C', transcript: 'T', schema: null }));
+    const [a, b] = [ask(), ask()];
+    await vi.advanceTimersByTimeAsync(INTERPRET_TIMEOUT_MS - 1);
+    expect([a.is, b.is]).toEqual(['waiting', 'waiting']);
+    const c = ask();
+    await vi.advanceTimersByTimeAsync(1);
+    expect([a.is, b.is, c.is]).toEqual(['failed: interpret: no answer in 16 s', 'failed: interpret: no answer in 16 s', 'waiting']);
+    socket.server({ type: 'answer', id: 1, text: 'late', timings: t });
+    socket.server({ type: 'error', id: 2, where: 'interpret', message: 'late too' });
+    socket.server({ type: 'answer', id: 3, text: 'in time', timings: t });
+    await vi.advanceTimersByTimeAsync(INTERPRET_TIMEOUT_MS * 2);
+    expect([a.is, b.is, c.is, problems]).toEqual(['failed: interpret: no answer in 16 s', 'failed: interpret: no answer in 16 s', 'in time', []]);
   });
 });

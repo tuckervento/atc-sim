@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (2.3)_
+_Last updated: 2026-12-19 (2.4)_
 
 ## Snapshot
 
-10 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+11 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -13,8 +13,9 @@ that's later than the fixed guess), 1.6 (a frame measured at peak; the strips no
 a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half the time that would have called for it).
 Phase 2, the voice loop: 2.1 (a spoken taxi with no destination or hold-short gets the pilot asking for one, not "say
 again"), 2.2 (the interpreter gets one real request when voice connects, so the player's first transmission isn't the slow
-first one; the saving isn't measured yet) and 2.3 (a pilot's call is fetched when it's next to air, so one dropped before then
-costs nothing). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.4.
+first one; the saving isn't measured yet), 2.3 (a pilot's call is fetched when it's next to air, so one dropped before then
+costs nothing) and 2.4 (the browser gives up on a transcript, an interpreter answer or a line's audio that doesn't come, so a
+stalled request no longer holds the frequency). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.5.
 
 ## Completed
 
@@ -181,6 +182,24 @@ costs nothing). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.4.
     requests, less the text of its `line` rows (each clip once, `replayed` ones left out), over the same `chars`.
   - **Not run:** the long soak (nothing in `src/sim/` changed); a browser or paid voice run.
 
+- [x] 2.4 — The browser gives up on a request that doesn't answer — done 2026-12-19 — verified:
+  - **The deadlines:** a transcript 6 s after the release and an `interpret` 16 s after it's sent (`voice-client.ts`); a fetched line
+    5 s without audio, from its request or its last chunk (`AUDIO_TIMEOUT_MS`, radio-audio.ts). The first two get "Station calling
+    Ground, say again"; the line is skipped and logged. What comes after a deadline is ignored.
+  - **A throw while applying** (`apply`, transmit.ts): its slot closes with no reply, the event log says "Voice: applying the
+    transmission failed: …", its session-log row has the error, and the transmissions behind it are applied.
+  - **Measured first, from the saved voice logs** (412 transmissions, 2,133 lines, no failures): at worst 0.63 s for a transcript,
+    3.5 s for the interpreter, 3.8 s for a line's first audio.
+  - **New tests, 7**, each seen failing first, or shown to by breaking the code: `voice-client.test.ts` 2, `transmit.test.ts` 3 (two
+    with the real client on a silent socket, one throw), `radio-audio.test.ts` 2. No existing test's expectation changed.
+  - typecheck exit 0; `npm test` **1585 of 1585** (1578 + 7). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 2.3 seed for
+    seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57. The same 5 zaps.
+  - In Chrome, KJFK, seed 1, against the real voice server with fake providers (no spend): with the interpreter stalled, "say again"
+    aired 16.0 s after the release; with the voice stalled, the readback was skipped 5.0 s after its request, the next pilot's call
+    aired and the next transmission was read back. Both reasons were in the event log.
+  - **Not checked:** a connection that is itself dead (in tests only), a stalled transcript in Chrome, or a paid voice run.
+  - **Not run:** the long soak (nothing in `src/sim/` changed).
+
 ## In Progress
 
 
@@ -256,9 +275,19 @@ costs nothing). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.4.
 - **2.3 leaves about 4% still paid for and not aired** (in the plan Q approved): calls dropped during their own hold. Loading 1.5 to 2.5 s
   before airing would leave 2.1 to 2.5%, for a second timer and less room for a slow voice. Not scheduled.
 - **Clip numbers in a voice log no longer count requests** (2.3): a call dropped before it loads uses a number and has no `speak` request.
+- **2.4: a line's audio gets 5 s, not just over the server's 15** (Q, 2026-12-19, asked while planning): at 16 s a stalled voice would
+  have held the frequency as long as before.
+- **2.4's audio deadline also covers a line that stalls partway** (2026-12-19; in the plan Q approved), where PLAN names the first
+  audio: a connection that dies mid-line held the frequency too.
+- **2.4's 6 s for a transcript can end before the server's own wait** (in the plan Q approved): the server also waits up to 10 s from
+  key-down for its speech-to-text connection to open. The slowest logged took 2.2 s.
+- **2.4: a pilot stays silent after a fault in applying** (in the plan Q approved): the command may have taken effect, so "say again"
+  could be wrong. The sim's own log lines for that command are lost with it.
+- **2.4: on a dead connection the player reads the failure but hears nothing** (in the plan Q approved): "say again" needs the voice
+  server too. Typed commands still work, and their readbacks are skipped in turn.
 
 ## Next Up
 
-- 2.4 — The browser gives up on a request that doesn't answer: deadlines on a speech-to-text turn's end, on `interpret` and on a
-  line's first audio, each just over the server's own, and a throw while applying a transmission still settles its reply slot.
-  Depends on nothing.
+- 2.5 — Page and server know when they disagree: the server's `hello` carries a hash of each airport's allowed prompts and hint lists, and
+  a page with a different one turns voice off with "reload the page" before sending anything. Raises `PROTOCOL_VERSION`, so page and
+  server must deploy together. Its tests named for `connection.test.ts` go in `server.test.ts` (see 2.2). Depends on nothing.

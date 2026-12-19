@@ -12,11 +12,24 @@
 // The socket is injected (a browser WebSocket in voice-setup.ts, a fake in tests). An `error`
 // for an id fails that request; a lost server fails every open request and every later one,
 // each with the reason.
+//
+// A request the radio's frequency waits on is given up on at a deadline (review-fixes 2.4): a turn's
+// transcript, from its release, and an `interpret`. It fails like any other, so the player hears "say
+// again"; an answer that comes after that is ignored. A `speak` has its deadline in radio-audio.ts.
 
 import { closeReason, decodeAudio, encodeAudio, PROTOCOL_VERSION, type InterpretTimings, type JsonSchema, type ServerMessage, type SttTimings } from '../../voice/protocol.ts';
 import type { BrowserRow } from '../../voice/session-log.ts';
 import { VOICES } from '../../voice/voices.ts';
 import type { PcmSource } from './radio-audio.ts';
+
+/**
+ * From a turn's release to its transcript: just over the server's own 5 s (FINAL_TIMEOUT_MS,
+ * src/server/deepgram.ts). The server also waits for a speech-to-text connection still opening at
+ * the release, and this can give up before that does.
+ */
+export const STT_END_TIMEOUT_MS = 6_000;
+/** From an `interpret` to its answer: just over the server's own 15 s (TIMEOUT_MS, src/server/openai.ts). */
+export const INTERPRET_TIMEOUT_MS = 16_000;
 
 /** The parts of a browser WebSocket the client uses. */
 export interface SocketLike {
@@ -107,6 +120,8 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
     if (password !== undefined) socket.send(JSON.stringify({ type: 'auth', password }));
   };
   const open = new Map<number, Handler>();
+  /** Requests failed at their deadline, whose one answer may still come. */
+  const givenUp = new Set<number>();
   const problems: Array<(message: string) => void> = [];
   const problem = (message: string) => {
     for (const p of problems) p(message);
@@ -124,6 +139,17 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
     open.set(id, handler);
     socket.send(JSON.stringify(first(id)));
     return id;
+  };
+
+  /** Fails request `id` if it's still open in `ms`. One answered or failed by then isn't in `open`. */
+  const giveUpAfter = (id: number, ms: number, where: string, missing: string): void => {
+    setTimeout(() => {
+      const handler = open.get(id);
+      if (handler === undefined) return;
+      open.delete(id);
+      givenUp.add(id);
+      handler.fail(`${where}: no ${missing} in ${ms / 1000} s`);
+    }, ms);
   };
 
   const client: VoiceClient = {
@@ -179,6 +205,7 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
             }
             waiting = { resolve, reject };
             socket.send(JSON.stringify({ type: 'stt-end', id }));
+            giveUpAfter(id, STT_END_TIMEOUT_MS, 'stt', 'transcript');
           });
         },
         cancel() {
@@ -202,6 +229,7 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
           },
           (i) => ({ type: 'interpret', id: i, ...req }),
         );
+        giveUpAfter(id, INTERPRET_TIMEOUT_MS, 'interpret', 'answer');
       });
     },
     log(row) {
@@ -263,6 +291,7 @@ export function connectVoice(socket: SocketLike, options: { password?: string } 
         problem(`voice server (${m.type === 'error' ? m.where : m.type}): ${m.type === 'error' ? m.message : 'a message with no id'}`);
         return;
       }
+      if (givenUp.delete(id)) return; // too late: it was failed at its deadline
       const h = open.get(id);
       if (h === undefined) {
         problem(`voice server: a ${m.type} for request ${id}, which isn't open`);

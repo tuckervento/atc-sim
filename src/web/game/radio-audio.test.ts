@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import type { Clip } from '../../voice/radio.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LINE_GAP_MS, Radio, type Clip } from '../../voice/radio.ts';
 import { voiceNamed } from '../../voice/voices.ts';
-import { KEPT_LINES, webAudioSink, type AudioBufferLike, type AudioContextLike, type BufferSourceLike, type PcmSource } from './radio-audio.ts';
+import { AUDIO_TIMEOUT_MS, KEPT_LINES, webAudioSink, type AudioBufferLike, type AudioContextLike, type BufferSourceLike, type PcmSource } from './radio-audio.ts';
 
 // A real AudioContext fits the sink's interface (checked by the typecheck, never run).
 export const fits: (ctx: AudioContext) => AudioContextLike = (ctx) => ctx;
@@ -355,5 +355,61 @@ describe('webAudioSink outputFor (radio-fx R.4)', () => {
       expect((n as RecordingNode).to).toHaveLength(1);
       expect((n as RecordingNode).to[0]).toBe(ctx.destination);
     }
+  });
+});
+
+describe("webAudioSink gives up on audio that doesn't come (review-fixes 2.4)", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  function scene() {
+    vi.useFakeTimers();
+    const ctx = new FakeContext();
+    const { source, stream } = handSource();
+    const errors: string[] = [];
+    const sink = webAudioSink(ctx, source, (c, e) => errors.push(`${c.id}: ${e}`));
+    return { ctx, stream, errors, sink };
+  }
+
+  it('a line with no audio is skipped at the deadline and reported once, the next line airs, and its late audio is ignored', () => {
+    const { ctx, stream, errors, sink } = scene();
+    const radio = new Radio(sink, { now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id as number) });
+    const events: string[] = [];
+    radio.onEvent((e) => events.push(`${e.type} ${e.clip.id}`));
+    radio.expectReply().answer(clip.line, clip.voice);
+    radio.expectReply().answer({ speaker: 'pilot', callsign: 'JBU11', text: 'Wilco.' }, clip.voice);
+    stream(2).onPcm(pcm(2400));
+    stream(2).onEnd(null);
+    vi.advanceTimersByTime(AUDIO_TIMEOUT_MS - 1);
+    expect([events, errors]).toEqual([['start 1'], []]);
+    vi.advanceTimersByTime(1);
+    expect([events, errors]).toEqual([['start 1', 'end 1'], ['1: no audio for 5 s']]);
+    stream(1).onPcm(pcm(2400));
+    stream(1).onEnd('voice: HTTP 500');
+    vi.advanceTimersByTime(LINE_GAP_MS);
+    expect(events).toEqual(['start 1', 'end 1', 'start 2']);
+    expect(ctx.nodes).toHaveLength(1); // JBU11's
+    ctx.nodes[0]?.finish();
+    vi.advanceTimersByTime(60_000);
+    expect([events.at(-1), errors]).toEqual(['end 2', ['1: no audio for 5 s']]);
+  });
+
+  it('a line that stalls partway ends once its audio has run out and the deadline has passed since its last chunk; one whose chunks keep coming, or that was released, is left alone', () => {
+    const { ctx, stream, errors, sink } = scene();
+    const ended: number[] = [];
+    for (const id of [1, 2, 3]) sink.load({ ...clip, id });
+    sink.play(1, () => ended.push(1));
+    sink.release(3); // dropped before any audio
+    vi.advanceTimersByTime(AUDIO_TIMEOUT_MS - 1);
+    stream(1).onPcm(pcm(2400));
+    stream(2).onPcm(pcm(2400));
+    ctx.nodes[0]?.finish();
+    vi.advanceTimersByTime(AUDIO_TIMEOUT_MS - 1);
+    stream(2).onPcm(pcm(2400));
+    expect([ended, errors]).toEqual([[], []]);
+    vi.advanceTimersByTime(1);
+    expect([ended, errors]).toEqual([[1], ['1: no audio for 5 s']]);
+    stream(2).onEnd(null);
+    vi.advanceTimersByTime(60_000);
+    expect(errors).toHaveLength(1);
   });
 });

@@ -11,7 +11,8 @@
 //   waits for those before it. Applying goes through the session (applyHeard), like the console.
 // - A failure on the way (speech-to-text, the interpreter, the spend cap) is "not understood",
 //   with no callsign, and is logged. Every slot gets its answer: an unanswered one would hold the
-//   frequency.
+//   frequency. So speech-to-text and the interpreter each have a deadline (voice-client.ts), and a
+//   throw while applying closes the slot with no reply and is logged (review-fixes 2.4).
 // - Timing (PRD §6.3): from the last release before the answer starts to the answer's first sample
 //   out of the speakers, with the server's speech-to-text and interpreter times beside it. Two
 //   measures: end to end (all of it), and the pipeline's (3D.2): the same less the time the answer
@@ -238,27 +239,49 @@ export class Transmitter {
   private flush(): void {
     for (let head = this.queue[0]; head?.outcome != null; head = this.queue[0]) {
       this.queue.shift();
-      const outcome = head.outcome;
-      if (outcome.error !== null) this.logInfo(`Voice: the transmission failed: ${outcome.error}`);
-      const logged: Logged = { tx: head, outcome, said: null, answer: null, timing: undefined, answeredAt: null, startedAt: null };
-      const reply: Reply = {
-        answer: (line, voice) => {
-          logged.said = { line, voice };
-          logged.answeredAt = this.options.now();
-          this.answering.set(line, logged);
-          head.reply.answer(line, voice);
-        },
-        none: () => {
-          logged.timing = null;
-          head.reply.none();
-        },
-      };
-      const { session } = this.options;
+      this.apply(head, head.outcome);
+    }
+  }
+
+  /** Never throws for a fault in applying: that would leave the slot open, and those behind it unapplied (review-fixes 2.4). */
+  private apply(tx: Transmission, outcome: Outcome): void {
+    if (outcome.error !== null) this.logInfo(`Voice: the transmission failed: ${outcome.error}`);
+    const logged: Logged = { tx, outcome, said: null, answer: null, timing: undefined, answeredAt: null, startedAt: null };
+    let slotOpen = true;
+    const reply: Reply = {
+      answer: (line, voice) => {
+        logged.said = { line, voice };
+        logged.answeredAt = this.options.now();
+        this.answering.set(line, logged);
+        tx.reply.answer(line, voice);
+        slotOpen = false;
+      },
+      none: () => {
+        logged.timing = null;
+        tx.reply.none();
+        slotOpen = false;
+      },
+    };
+    const { session } = this.options;
+    try {
       const { lines, events } = applyHeard(session, outcome.heard, outcome.interpretation, reply);
-      if (logged.said === null && logged.timing === undefined) throw new Error(`transmission ${head.n}: the radio was given neither an answer nor none`);
+      if (logged.said === null && logged.timing === undefined) throw new Error(`transmission ${tx.n}: the radio was given neither an answer nor none`);
       logged.answer = events.filter((e) => ANSWER_TYPES.has(e.type)).map((e) => ({ event: e.type, text: answerText(e, session.logContext) }));
       if (logged.timing !== undefined) this.write(logged);
       this.options.log(lines);
+    } catch (e) {
+      console.error(e);
+      const error = e instanceof Error ? e.message : String(e);
+      this.logInfo(`Voice: applying the transmission failed: ${error}`);
+      if (logged.answer !== null) return; // it was applied, and its row is written or waits on its line
+      logged.outcome = { ...outcome, error };
+      if (slotOpen) {
+        // No "say again": the command may have taken effect before the throw.
+        logged.said = null;
+        reply.none();
+      }
+      logged.answer = [];
+      if (logged.timing !== undefined) this.write(logged);
     }
   }
 
