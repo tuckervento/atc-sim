@@ -12,7 +12,7 @@
 //   first node can't give, where a node within LOOK_AHEAD_M further along the item can. OSM
 //   often draws one junction as several nodes (a fillet before the intersection, an offset
 //   crossing), so the side said is there, a few metres on. Otherwise it's the first node's
-//   refusal. A route refused, or taken 3 times too far, gets a second look, LOOK_AHEAD_FAR_M on (1.6).
+//   refusal. A route refused, or taken 3 times too far, goes by a second look, LOOK_AHEAD_FAR_M on (1.6).
 // - Unnamed connectors count as turns (Q's Q6 answer, 2026-11-15). JFK's parallel taxiways (A
 //   and B, ...) meet only through unnamed curved fillets, and "A, then B" means "take the
 //   fillet". So between consecutive route items X and Y, the path may cross a short run of
@@ -287,8 +287,11 @@ function resolveVia(index: AirportIndex, taxi: Taxi, start: RouteStart, arrived:
     const outcome = first.taxiway === current ? walkItem(at, 0, start.node, arrived, [], true, null, null, null) : leadOut(at, start.node, arrived, []);
     return { outcome, result: resultOf(index, start.node, outcome, taxi.holdShort) };
   };
-  // A second, longer look, only where the first is refused or goes CLEARLY_SHORTER times too far
-  // (runway-configs 1.6, Q): so no route that works goes another way for it.
+  // Two looks, the second longer. Its result is used only where the first is refused or goes
+  // CLEARLY_SHORTER times too far (runway-configs 1.6, Q): so no route that works goes another way
+  // for it. But it's searched every time, unless the first is ambiguous: telling whether the first went
+  // too far takes both. That's about half of a resolve's 0.2 ms (investigations/resolver-cost.md,
+  // which also says why a near path that's short enough can't just skip it).
   const near = search(LOOK_AHEAD_M);
   if (near.result.type === 'ambiguous') return near.result;
   const far = search(LOOK_AHEAD_FAR_M);
@@ -905,8 +908,8 @@ function lookOn(skipped: Skipped | null, turned: Failed, j: number, used: EdgeId
 export const LOOK_AHEAD_M = 60;
 
 /**
- * The second look (`resolveVia`), only for a route the first refuses or takes CLEARLY_SHORTER times too
- * far (m). It's for a fillet or side branch that leads off before the real junction and goes the wrong
+ * The second look (`resolveVia`), used only for a route the first refuses or takes CLEARLY_SHORTER times
+ * too far (m). It's for a fillet or side branch that leads off before the real junction and goes the wrong
  * way. From KJFK: 180 m reaches every such junction found, and up to 300 m gives the same audit
  * (runway-configs 1.6). Used as the first look, it broke trips that worked.
  */

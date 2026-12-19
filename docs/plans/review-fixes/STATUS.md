@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (3.1)_
+_Last updated: 2026-12-19 (5.1)_
 
 ## Snapshot
 
-14 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+15 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -18,8 +18,8 @@ costs nothing), 2.4 (the browser gives up on a transcript, an interpreter answer
 stalled request no longer holds the frequency), 2.5 (a page whose prompt or hints aren't the hosted server's turns voice off
 and says to reload, instead of "say again" to every transmission) and 2.6 (a silent key press gets "station calling Ground, say
 again" without asking the interpreter, about a second sooner). Phases 1 and 2 are finished. Phase 3: 3.1 (the scoring path's
-30-minute bounds are checked on an hour's run, which fails if it judges no handoffs). 3.2–3.4 and 4.1 wait for runway-configs 4.1.
-Next: 5.1.
+30-minute bounds are checked on an hour's run, which fails if it judges no handoffs). Phase 5: 5.1 (the resolver's second search costs about 0.1 ms, so it stays). 3.2–3.4 and 4.1 wait
+for runway-configs 4.1. Next: 5.2.
 
 ## Completed
 
@@ -246,6 +246,15 @@ Next: 5.1.
     2.6 seed for seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57. Smoke took 461 s with the new run and 451 s without (one run each).
   - **Not run:** the full soak (nothing in `src/sim/` changed). The new file was run by name under its config.
 
+- [x] 5.1 — The resolver's second search, measured — done 2026-12-19 — verified:
+  - **Measured** (`investigations/resolver-cost.md`) on the audit's 4,308 routed trips, all eight configurations: a resolve takes 0.19 ms
+    at the median, against a threshold of 2. A click-route takes 1.4 ms at the median and makes 6 resolver calls; 7 of the 4,308 are over
+    the 16 ms threshold, the worst 17.2. The second search is about half of the resolver's time.
+  - **No code changed** (Q). Three comments in `route.ts` now say both searches run and only the second's result is limited: the one PLAN
+    names, the one on `LOOK_AHEAD_FAR_M` and a line in the header. The diff has no other lines.
+  - typecheck exit 0; `npm test` **1594 of 1594**.
+  - **Not run** (in the plan Q approved): smoke, the soak and `audit-routes`, as only comments changed.
+
 ## In Progress
 
 ## Blocked
@@ -347,11 +356,14 @@ Next: 5.1.
   that hour fails it with no sim fault. The 30-minute run is as strict. Seeds 1–5 all ran the hour clean.
 - **3.1 checks one seed, in the 31s only.** Of seeds 1–5, none had a late handoff; the slowest takeoff was seed 5's, 28.0 min after its
   handoff, near the bound of 30.
+- **5.1 took its 16 ms threshold as met with 7 click-routes of 4,308 over it** (2026-12-19; in the plan Q approved): PLAN doesn't say
+  whether one is enough. They're two long routes in the 31s, over by about 1 ms, once per click.
+- **5.1: PLAN's rule for skipping the second search isn't safe** (in the plan Q approved): the two paths are compared without the stretch
+  they share at the end, so one that's "short enough" overall can still lose. No such case turned up at KJFK. Don't add the rule as PLAN has it.
 
 ## Next Up
 
-- 5.1 — The resolver's second search, measured: time `resolveRoute` over the trips `npm run audit-routes` generates, count its calls for
-  one click-routed taxi, and write the figures to `investigations/`. Over 2 ms a resolve at the median, or 16 ms a click-route, skip the
-  far search where it can't change the answer; either way, correct the comment above the two searches in `resolveVia` (`src/sim/route.ts`).
-  Read `investigations/playtest-junctions.md` first. Depends on nothing. The other unblocked tasks are 5.2 and 5.3; 3.2–3.4 and 4.1 are
-  still blocked.
+- 5.2 — README and BACKLOG say where things stand: `README.md`'s plan link points at a new index, `docs/plans/README.md`, with one line per
+  plan folder; `BACKLOG.md`'s picked-up entries move, whole, under a "Picked up" heading at the end. Docs only: checked by a read-through
+  and the word count, not the test suite. `BACKLOG.md` already has uncommitted changes that aren't this plan's; settle those with Q first.
+  Depends on nothing. 5.3 is also unblocked; 3.2–3.4 and 4.1 are still blocked.
