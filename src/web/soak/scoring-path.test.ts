@@ -1,8 +1,11 @@
 // The scoring path (PLAN 1.14): an aircraft the player hands off correctly reaches what it scores
 // for. Departures handed to tower take off, and arrivals handed to ramp reach their gate, each
-// within a bound, played by the test bot (sim/test/bot.ts). KJFK at the peak for 30 minutes,
-// and on TEST one scripted departure and one scripted arrival (Q, 2026-11-18: TEST's single T1
-// entrance and dead-end pads can't carry a stream). Plus determinism: a seed replays exactly.
+// within a bound, played by the test bot (sim/test/bot.ts). On TEST, one scripted departure and
+// one scripted arrival (Q, 2026-11-18: TEST's single T1 entrance and dead-end pads can't carry a
+// stream). At KJFK the bounds need a run longer than they are, too slow for here: that's
+// scoring-path.soak.ts (review-fixes 3.1), in the smoke check and the soak. The same session's
+// first 30 minutes run here, for the harness's checks and the release windows. Plus determinism:
+// a seed replays exactly.
 
 import { describe, expect, it } from 'vitest';
 import kjfkBase from '../../../data/airports/KJFK.json' with { type: 'json' };
@@ -14,7 +17,7 @@ import { departurePlansFor } from '../../sim/ramp.ts';
 import { addAircraft, createSim, drainEvents, stateHash, step, TICK_HZ, type Sim, type SimEvent } from '../../sim/sim.ts';
 import { createBot } from '../../sim/test/bot.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
-import { runSession, type Handoff } from './run.ts';
+import { runSession, TO_GATE_MIN, TO_TAKEOFF_MIN, type Handoff } from './run.ts';
 import { SOAK_RELEASES, SOAK_TRAFFIC_MANAGER } from './soak.ts';
 import { peakRates } from './traffic.ts';
 
@@ -22,23 +25,13 @@ const KJFK = loadAirport(kjfkBase, kjfkOverrides);
 /** The 31s' peak, from KJFK's data (3A.3). */
 const PEAK = peakRates(KJFK);
 
-/** The bounds from handoff to what it scores for, minutes (Q, 2026-11-18: 30 to the gate, as the harness's clear-to-gate bound). */
-const TO_TAKEOFF_MIN = 30;
-const TO_GATE_MIN = 30;
 /** How much of its release window a departure must have left when tower takes it to be sure of making it, seconds (3B.7). Measured: 17 misses, 208 s left at most. */
 const TOWER_MARGIN_S = 300;
 
-/** The handoffs given at least `bound` minutes before `endTick` that weren't scored within it. */
-function late(handoffs: Handoff[], to: Handoff['to'], boundMin: number, endTick: number): Handoff[] {
-  const bound = boundMin * 60 * TICK_HZ;
-  return handoffs.filter((h) => h.to === to && h.tick + bound <= endTick && (h.scoredTick === null || h.scoredTick - h.tick > bound));
-}
-
 describe('the scoring path (1.14)', () => {
-  it(`KJFK at the peak, seed 1, 30 min: every departure handed to tower takes off within ${TO_TAKEOFF_MIN} min, every arrival handed to ramp reaches its gate within ${TO_GATE_MIN} min, nothing lost or stuck; each with a release time rolls inside its window (3B.7)`, () => {
+  it('KJFK at the peak, seed 1, 30 min: departures handed to tower and arrivals to ramp, nothing lost or stuck; each with a release time rolls inside its window (3B.7)', () => {
     if (!SOAK_TRAFFIC_MANAGER) throw new Error('no traffic manager at the peak');
     const r = runSession({ airport: KJFK, seed: 1, minutes: 30, rates: PEAK, flows: KJFK_FLOWS, releases: SOAK_RELEASES, trafficManager: SOAK_TRAFFIC_MANAGER });
-    const endTick = r.sim.world.tick;
     const minutes = (h: Handoff) => (h.scoredTick === null ? null : (h.scoredTick - h.tick) / TICK_HZ / 60);
     const maxOf = (to: Handoff['to']) => Math.max(0, ...r.handoffs.filter((h) => h.to === to).flatMap((h) => minutes(h) ?? []));
     const count = (to: Handoff['to']) => r.handoffs.filter((h) => h.to === to);
@@ -51,8 +44,6 @@ describe('the scoring path (1.14)', () => {
     expect(r.sim.world.rules.gridlocks).toEqual([]);
     expect(count('tower').length).toBeGreaterThan(0);
     expect(count('ramp').length).toBeGreaterThan(0);
-    expect(late(r.handoffs, 'tower', TO_TAKEOFF_MIN, endTick)).toEqual([]);
-    expect(late(r.handoffs, 'ramp', TO_GATE_MIN, endTick)).toEqual([]);
     // PRD §9.3: one handed to tower takes off within its window. By its roll, as tower judges it.
     expect(r.releasedRolls).toBeGreaterThan(0);
     expect(r.rolledOutside).toEqual([]);

@@ -12,7 +12,7 @@ import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { addAircraft, applyCommand, createSim, removeAircraft, step, TICK_HZ, type Sim } from '../../sim/sim.ts';
 import { parseTerse } from '../../sim/terse.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
-import { gridlockToZap, rolledOutsideWindow, runSession, sessionFailure } from './run.ts';
+import { gridlockToZap, judgeHandoffs, rolledOutsideWindow, runSession, sessionFailure, type Handoff } from './run.ts';
 import { peakRates } from './traffic.ts';
 
 const airport = loadAirport(kjfkBase, kjfkOverrides);
@@ -45,6 +45,20 @@ describe('the soak runner (1.14)', () => {
     expect(rolledOutsideWindow(graceEnd, release, true)).toBe(false);
     expect(rolledOutsideWindow(graceEnd + 1, release, true)).toBe(true);
     expect(rolledOutsideWindow(6_999, release, true)).toBe(true);
+  });
+
+  it('judges the handoffs old enough to have been scored within the bound, and says which were late (review-fixes 3.1)', () => {
+    const bound = 30 * 60 * TICK_HZ;
+    const end = 60 * 60 * TICK_HZ;
+    const handoff = (callsign: string, tick: number, scoredTick: number | null, to: Handoff['to'] = 'tower'): Handoff => ({ callsign, to, tick, scoredTick });
+    const inTime = handoff('AAL1', 100, 100 + bound);
+    const overBound = handoff('AAL2', 100, 101 + bound);
+    const neverScored = handoff('AAL3', end - bound, null);
+    const tooRecent = handoff('AAL4', end - bound + 1, null);
+    const toRamp = handoff('AAL5', 100, null, 'ramp');
+    const all = [inTime, overBound, neverScored, tooRecent, toRamp];
+    expect(judgeHandoffs(all, 'tower', 30, end)).toEqual({ judged: [inTime, overBound, neverScored], late: [overBound, neverScored] });
+    expect(judgeHandoffs(all, 'ramp', 30, end)).toEqual({ judged: [toRamp], late: [toRamp] });
   });
 
   it('stops at the first failure and says what it was: every bound 1 s, an aircraft standing still is stuck within the first minutes', () => {

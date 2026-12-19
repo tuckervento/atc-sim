@@ -4,7 +4,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // only *.test.ts). One seed per file, so vitest runs them in parallel across its workers.
 export default defineConfig({
   test: {
-    // The soak's seeds, and the unit suite's slow tests with all their seeds (src/sim/test/deep.ts).
+    // The soak's seeds, the scoring path's long run, and the unit suite's slow tests with all their seeds (src/sim/test/deep.ts).
     include: ['src/**/*.soak.ts', 'src/sim/{ramp-safety,tower-capacity,tower-safety}.test.ts'],
     provide: { deep: true, soakMinutes: 180 },
     exclude: [...configDefaults.exclude, 'spikes/**'],

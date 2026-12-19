@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (2.6)_
+_Last updated: 2026-12-19 (3.1)_
 
 ## Snapshot
 
-13 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+14 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -17,8 +17,9 @@ first one; the saving isn't measured yet), 2.3 (a pilot's call is fetched when i
 costs nothing), 2.4 (the browser gives up on a transcript, an interpreter answer or a line's audio that doesn't come, so a
 stalled request no longer holds the frequency), 2.5 (a page whose prompt or hints aren't the hosted server's turns voice off
 and says to reload, instead of "say again" to every transmission) and 2.6 (a silent key press gets "station calling Ground, say
-again" without asking the interpreter, about a second sooner). Phases 1 and 2 are finished. 3.2–3.4 and 4.1 wait for
-runway-configs 4.1. Next: 3.1.
+again" without asking the interpreter, about a second sooner). Phases 1 and 2 are finished. Phase 3: 3.1 (the scoring path's
+30-minute bounds are checked on an hour's run, which fails if it judges no handoffs). 3.2–3.4 and 4.1 wait for runway-configs 4.1.
+Next: 5.1.
 
 ## Completed
 
@@ -231,8 +232,21 @@ runway-configs 4.1. Next: 3.1.
     seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57.
   - **Not run:** the long soak (nothing in `src/sim/` changed); a browser or paid voice run.
 
-## In Progress
+- [x] 3.1 — Scoring-path checks that can fail — done 2026-12-19 — verified:
+  - **The long run** (`src/web/soak/scoring-path.soak.ts`, new): KJFK's 31s at peak, seed 1, 60 min, nothing zapped. It judges **18**
+    handoffs to tower and **17** to ramp, none late; slowest 12.1 min to takeoff and 9.6 to the gate, against bounds of 30. Judging none
+    fails it. The 30-minute run in `scoring-path.test.ts` judged 0 of each.
+  - **Seen failing, two temporary edits, both undone:** one handoff left unscored fails it as late (JBU2577); the run cut to 30 minutes
+    fails it on 0 judged.
+  - **The rule** (`judgeHandoffs`, run.ts) is the old `late()`, also returning what it judged. New test in `run.test.ts`, seen failing first:
+    scored at the bound, a tick over, never scored, a tick too recent, the other facility.
+  - **Existing expectations changed, as the approved plan named:** the 30-minute KJFK case loses its two `late` checks, which judged
+    nothing, and its title no longer claims the bounds. Its other checks stand.
+  - typecheck exit 0; `npm test` **1594 of 1594** (1593 + 1), 73 s. Smoke **10 of 10** (9 + 1), collisions 0, gridlocks 0; takeoffs as
+    2.6 seed for seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57. Smoke took 461 s with the new run and 451 s without (one run each).
+  - **Not run:** the full soak (nothing in `src/sim/` changed). The new file was run by name under its config.
 
+## In Progress
 
 ## Blocked
 
@@ -327,9 +341,17 @@ runway-configs 4.1. Next: 3.1.
 - **2.5's tests named for `connection.test.ts` are in `server.test.ts`** (in the plan Q approved; see 2.2).
 - **2.6 rules out one answer an empty transcript used to get** (2026-12-19; in the plan Q approved): 3 of the 15 logged, all before P.10,
   were read as `? say-again`, and the last caller repeated its call. The prompt since P.10 hasn't done that.
+- **3.1's long run is in smoke as well as the soak** (2026-12-19; in the plan Q approved), where PLAN says the soak config: there alone
+  it would run only for tasks that change how aircraft behave.
+- **3.1's long run can fail on the bot's play** (in the plan Q approved): nothing is zapped, so a later change that gets the bot stuck in
+  that hour fails it with no sim fault. The 30-minute run is as strict. Seeds 1–5 all ran the hour clean.
+- **3.1 checks one seed, in the 31s only.** Of seeds 1–5, none had a late handoff; the slowest takeoff was seed 5's, 28.0 min after its
+  handoff, near the bound of 30.
 
 ## Next Up
 
-- 3.1 — Scoring-path checks that can fail (`src/web/soak/scoring-path.test.ts`): run long enough that handoffs are old enough to judge, and
-  assert that the number judged is above zero for tower and for ramp. Today the run and the bounds are both 30 minutes, so almost nothing
-  is judged. Touches no sim code. Depends on nothing. The other unblocked tasks are 5.1, 5.2 and 5.3.
+- 5.1 — The resolver's second search, measured: time `resolveRoute` over the trips `npm run audit-routes` generates, count its calls for
+  one click-routed taxi, and write the figures to `investigations/`. Over 2 ms a resolve at the median, or 16 ms a click-route, skip the
+  far search where it can't change the answer; either way, correct the comment above the two searches in `resolveVia` (`src/sim/route.ts`).
+  Read `investigations/playtest-junctions.md` first. Depends on nothing. The other unblocked tasks are 5.2 and 5.3; 3.2–3.4 and 4.1 are
+  still blocked.

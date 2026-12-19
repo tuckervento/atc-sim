@@ -55,6 +55,21 @@ export interface Handoff {
   scoredTick: number | null;
 }
 
+/** The scoring path's bounds from handoff to what it scores for, minutes (Q, 2026-11-18: 30 to the gate, as the harness's clear-to-gate bound). */
+export const TO_TAKEOFF_MIN = 30;
+export const TO_GATE_MIN = 30;
+
+/**
+ * The handoffs to `to` given at least `boundMin` before `endTick`, so old enough to judge, and
+ * those of them not scored within it. A run no longer than the bound judges next to nothing, so
+ * check that `judged` isn't empty before reading anything into an empty `late`.
+ */
+export function judgeHandoffs(handoffs: readonly Handoff[], to: Handoff['to'], boundMin: number, endTick: number): { judged: Handoff[]; late: Handoff[] } {
+  const bound = boundMin * 60 * TICK_HZ;
+  const judged = handoffs.filter((h) => h.to === to && h.tick + bound <= endTick);
+  return { judged, late: judged.filter((h) => h.scoredTick === null || h.scoredTick - h.tick > bound) };
+}
+
 export interface RunResult {
   seed: number;
   /** Sim minutes played (less than asked if it stopped at a failure). */
