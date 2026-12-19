@@ -399,8 +399,8 @@ function radioLogItem(e: RadioLogEntry): HTMLElement {
  */
 export interface StatusBarView {
   element: HTMLElement;
-  /** `cue`: why the Auto speed has slowed the game (status-bar.ts `speedCue`), empty when it hasn't; null: Auto is off, and takes no room. */
-  set(bar: StatusBar, paused: boolean, cue: string | null): void;
+  /** `speed`: what there is to say of the speed (status-bar.ts `speedText`), empty for nothing. `auto`: the Auto speed is on, whose words need more room. */
+  set(bar: StatusBar, paused: boolean, speed: string, auto: boolean): void;
 }
 
 export function buildStatusBar(onAtis: () => void): StatusBarView {
@@ -412,6 +412,7 @@ export function buildStatusBar(onAtis: () => void): StatusBarView {
   const elapsed = el('span', 'elapsed');
   elapsed.title = 'Time elapsed';
   const speed = el('span', 'speed-cue');
+  speed.title = "The speed the game is running at, when it isn't the speed picked";
   const config = el('span', 'config');
   const tower = el('span', 'tower');
   const notice = el('span', 'notice');
@@ -421,14 +422,14 @@ export function buildStatusBar(onAtis: () => void): StatusBarView {
   element.append(atis, clock, elapsed, speed, config, notice, tower, out, counts);
   return {
     element,
-    set(bar, paused, cue) {
+    set(bar, paused, speedText, auto) {
       atis.hidden = bar.atis === null;
       atis.textContent = bar.atis;
       clock.textContent = paused ? `${bar.clock} · PAUSED` : bar.clock;
       clock.classList.toggle('paused', paused);
       elapsed.textContent = bar.elapsed;
-      speed.hidden = cue === null;
-      speed.textContent = cue;
+      speed.textContent = speedText;
+      speed.classList.toggle('auto', auto);
       config.textContent = bar.config;
       tower.textContent = bar.tower;
       notice.textContent = bar.notice;

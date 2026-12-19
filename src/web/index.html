@@ -76,10 +76,14 @@
       .status .elapsed {
         opacity: 0.6;
       }
-      /* Why the Auto speed is at 1× (3A.26). Its room is kept while Auto is on, so the bar doesn't jump. */
+      /* The speed run when it isn't the one picked, "8× (5.2×)", and why the Auto speed is at 1× (3A.26). Its room is always
+         kept, more of it while Auto is on, so the bar doesn't jump as it comes and goes. */
       .status .speed-cue {
         color: #ff8f40;
         font-weight: bold;
+        min-width: 9ch;
+      }
+      .status .speed-cue.auto {
         min-width: 13em;
       }
       .status .tower {

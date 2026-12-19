@@ -1,13 +1,15 @@
 // The status bar's text (Phase 3 PLAN 3A.6; PRD §5): the clock (the session's time of day, 3B.1,
 // and the time elapsed, as the log writes it), the runway configuration in use,
 // tower's pending crossing requests, the traffic manager's notices (3B.5), the live counts, and
-// the ATIS letter (3C.1; its readout is atis.ts). Pure: no DOM.
+// the ATIS letter (3C.1; its readout is atis.ts). And, apart from those, the speed when it isn't the
+// one picked (`speedText`): Auto's 1×, or a page that can't keep up. Pure: no DOM.
 
 import { configurationIdOf } from '../../airport/graph.ts';
-import { crossingRequests, gateMetering, listAircraft, TICK_HZ } from '../../sim/sim.ts';
+import { crossingRequests, gateMetering, listAircraft, TICK_HZ, TICK_S } from '../../sim/sim.ts';
+import { achievedRate } from './clock.ts';
 import { counterRows, type CounterValues } from './counters.ts';
 import { formatSimTime } from './event-log.ts';
-import type { Session } from './session.ts';
+import { rateOf, type Session } from './session.ts';
 import { timeOfDay } from './time-of-day.ts';
 
 export interface StatusBar {
@@ -34,6 +36,8 @@ const PLACEHOLDER = '—';
 const NEW_RELEASE_S = 120;
 /** How many held departures a ground stop's notice names before "+n". */
 const NAMED_HELD = 3;
+/** The achieved rate shows once it's under this share of the rate asked for: a tenth of slack, for a stray slow frame. */
+const ON_PACE_SHARE = 0.9;
 
 export function statusBar(session: Session): StatusBar {
   return {
@@ -93,9 +97,29 @@ function outText(session: Session): { text: string; holding: boolean } {
 
 /** Why the Auto speed has the game at 1× (3A.26): "1× · DAL4 +2 need you", from session.ts `rateOf`'s list. Empty: it doesn't. */
 export function speedCue(slowedFor: readonly string[]): string {
-  const [first, ...more] = slowedFor;
+  return slowedFor.length === 0 ? '' : `1× · ${needText(slowedFor)}`;
+}
+
+/** "DAL4 needs you", "DAL4 +2 need you". Empty for none. */
+function needText(callsigns: readonly string[]): string {
+  const [first, ...more] = callsigns;
   if (first === undefined) return '';
-  return more.length === 0 ? `1× · ${first} needs you` : `1× · ${first} +${more.length} need you`;
+  return more.length === 0 ? `${first} needs you` : `${first} +${more.length} need you`;
+}
+
+/**
+ * What the bar says of the speed, when the speed picked isn't the one run: "8× (5.2×)", asked for and
+ * achieved over the last second, while the page can't keep up (clock.ts drops the ticks it can't
+ * run); Auto's `speedCue`; or both, "1× (0.5×) · DAL4 needs you". Empty on pace, and while paused.
+ */
+export function speedText(session: Session): string {
+  if (session.controls.paused) return '';
+  const { slowedFor } = rateOf(session);
+  const asked = session.pace.rate;
+  const achieved = achievedRate(session.pace, TICK_S);
+  if (asked === null || achieved === null || achieved >= asked * ON_PACE_SHARE) return speedCue(slowedFor);
+  const slow = `${asked}× (${Number(achieved.toFixed(1))}×)`;
+  return slowedFor.length === 0 ? slow : `${slow} · ${needText(slowedFor)}`;
 }
 
 export function countsText(v: CounterValues | null): string {

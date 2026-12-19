@@ -11,7 +11,7 @@ import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation } from '../../voice/answer.ts';
 import type { Reply } from '../../voice/radio.ts';
 import { fromAircraftView, type MapAircraft } from '../map/aircraft.ts';
-import { advanceClock, initialClock, type ClockControls, type ClockState } from './clock.ts';
+import { advanceClock, initialClock, NO_PACE, notePace, type ClockControls, type ClockState, type Pace } from './clock.ts';
 import { NO_COUNTERS, type Counters } from './counters.ts';
 import { destinationOf } from './destination.ts';
 import { formatSimTime, initialLog, logEvents, logShows, type LogDetail, type LogContext, type LogLine, type LogState } from './event-log.ts';
@@ -23,7 +23,11 @@ import { logAired, logSpoken, logTyped, type RadioLogEntry } from './radio-log.t
 import { understand, type Understood } from './understood.ts';
 import { SESSION_START_MIN, timeOfDay } from './time-of-day.ts';
 
-/** Catch-up limit: at 4× and 60 frames a second, a frame needs under one tick. */
+/**
+ * Catch-up limit. At 8× and 60 frames a second a frame needs one or two ticks; 8 keeps 8× down to
+ * 10 frames a second. Slower than that, the ticks past it are dropped: the game runs slower than
+ * the speed picked, and the status bar says so (status-bar.ts `speedText`).
+ */
 export const MAX_TICKS_PER_FRAME = 8;
 
 export interface SessionOptions {
@@ -101,6 +105,8 @@ export interface Session {
   /** The Auto speed (3A.26): the game runs at 1× while a pilot needs the player (`rateOf`). The page sets it. */
   auto: boolean;
   clock: ClockState;
+  /** How the last second kept to the speed asked for (clock.ts `achievedRate`); empty while paused. */
+  pace: Pace;
   log: LogState;
   /** How much of it the event log says (3A.25). */
   readonly logDetail: LogDetail;
@@ -221,6 +227,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     controls: { speed: 1, paused: false },
     auto: options.autoSpeed ?? false,
     clock: initialClock(),
+    pace: NO_PACE,
     log: initialLog(),
     logDetail: options.logDetail ?? 'full',
     logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), clock: (tick) => timeOfDay(SESSION_START_MIN, tick), endLine: (ended) => sessionEnd(ended, endContext).log, gridlockLine: (g) => gridlockLine(g, endContext) },
@@ -286,8 +293,10 @@ export function rateOf(session: Session): { rate: number; slowedFor: string[] } 
 export function advance(session: Session, realDtS: number): LogLine[] {
   // Ended by the player (3A.5): stopped for good, whatever the controls say.
   if (session.endedByPlayer !== null) return [];
-  const due = advanceClock(session.clock, realDtS, { ...session.controls, speed: rateOf(session).rate }, { tickS: TICK_S, maxTicksPerFrame: MAX_TICKS_PER_FRAME });
+  const { rate } = rateOf(session);
+  const due = advanceClock(session.clock, realDtS, { ...session.controls, speed: rate }, { tickS: TICK_S, maxTicksPerFrame: MAX_TICKS_PER_FRAME });
   session.clock = due.state;
+  session.pace = session.controls.paused ? NO_PACE : notePace(session.pace, rate, { dtS: realDtS, dropped: due.dropped });
   session.alpha = due.alpha;
   if (due.ticks > 0) {
     step(session.sim, due.ticks - 1);

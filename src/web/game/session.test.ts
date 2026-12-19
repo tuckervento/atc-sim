@@ -9,7 +9,8 @@ import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
 import type { ErrorRate } from './params.ts';
 import { sessionReport } from './report.ts';
-import { addAircraft, drainEvents, step, type SimEvent } from '../../sim/sim.ts';
+import { addAircraft, drainEvents, step, TICK_S, type SimEvent } from '../../sim/sim.ts';
+import { achievedRate } from './clock.ts';
 import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
@@ -494,6 +495,20 @@ describe('the speed (3A.26)', () => {
     expect(rateOf(session)).toEqual({ rate: 8, slowedFor: [] });
     expect(second(session)).toBe(80);
     expect(session.controls.speed).toBe(8);
+  });
+
+  it('keeps the rate achieved over the last second: 8× on pace; 1.6× when ten 500 ms frames run 8 ticks of 40 each; none while paused', () => {
+    const session = calling();
+    session.controls.speed = 8;
+    second(session);
+    expect(achievedRate(session.pace, TICK_S)).toBe(8);
+    const from = session.sim.world.tick;
+    for (let i = 0; i < 10; i++) advance(session, 0.5);
+    expect(session.sim.world.tick - from).toBe(80);
+    expect(achievedRate(session.pace, TICK_S)).toBeCloseTo(1.6, 9);
+    session.controls.paused = true;
+    advance(session, 0.5);
+    expect(achievedRate(session.pace, TICK_S)).toBeNull();
   });
 
   it('Auto at 1× picked slows nothing, and says so of no one', () => {

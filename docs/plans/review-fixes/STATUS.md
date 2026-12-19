@@ -1,13 +1,14 @@
 # STATUS
 
-_Last updated: 2026-12-19 (1.3)_
+_Last updated: 2026-12-19 (1.4)_
 
 ## Snapshot
 
-3 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+4 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
-waiting on them) and 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it).
-3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.4.
+waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it) and 1.4
+(the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
+and the radio until the player resumes). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.5.
 
 ## Completed
 
@@ -58,6 +59,24 @@ waiting on them) and 1.3 (a strip whose aircraft needs the player is highlighted
     strip at once. One real click was made, not a run of them. The handoff and crossing words were seen in tests only.
   - **Not run:** the long soak (nothing moves differently).
 
+- [x] 1.4 — The speed shown is the speed run, and a hidden tab pauses — done 2026-12-19 — verified:
+  - **The speed:** `advanceClock` returns the ticks it `dropped`; `Session.pace` (clock.ts `notePace`, `achievedRate`) keeps
+    the last second's; `speedText` (status-bar.ts) shows "8× (5.2×)" while more than a tenth under, with the Auto cue when
+    both apply. `MAX_TICKS_PER_FRAME`'s comment corrected; the cap is unchanged.
+  - **The pause:** `visibilitychange` to hidden pauses the session and the radio (main.ts `setPaused`, P's own path); it stays
+    paused until the player resumes. Also for a page loaded hidden. Nothing once the session is over.
+  - **New tests, 8**, each seen failing first: `clock.test.ts` 4, `session.test.ts` 1 (ten 500 ms frames at 8×: 80 ticks,
+    1.6×), `status-bar.test.ts` 3. No existing test's expectation changed.
+  - typecheck exit 0; `npm test` **1554 of 1554** (1546 + 8). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 1.3
+    seed for seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57.
+  - By eye, KJFK peak, seed 1, in Chrome: 8× kept up (120 s of game time in 15 s, no cue), even with the CPU throttled 20×
+    (43 ms a frame, the worst 134). So the slow stretch was forced, each frame blocked 250 ms: "8× (3.2×)" against 3.1×
+    measured, gone 1.3 s after, and the bar didn't jump.
+  - The hidden tab was checked with a **faked** `document.hidden`: the test browser reports every tab as visible. PAUSED,
+    with the time and the radio log still for 20 s and on return; P resumed; already paused stayed paused.
+  - **Not checked, for Q:** a real tab switch, and by voice, that a line on the air cuts off and replays on resume.
+  - **Not run:** the long soak (nothing in `src/sim/` changed).
+
 ## In Progress
 
 
@@ -86,7 +105,12 @@ waiting on them) and 1.3 (a strip whose aircraft needs the player is highlighted
   so a taxi or handoff given while paused still read as waiting until resumed, and a handoff said early read as "needs a
   taxi" for the tick it stopped. Fixed in `needsOf`, not `waitingOf`, which metering reads mid-tick. So the selected card
   still says "awaiting instructions" or "awaiting handoff" until the game resumes, as it did before. Not scheduled.
+- **1.4 works the achieved rate out from ticks dropped, not ticks run** (2026-12-19; in the plan Q approved): at 1× a second
+  holds 9 to 11 ticks by where its frames fall, which would read as running slow. One decimal, as "2× (2×)" would hide 1.7.
+- **The speed cue's room in the status bar is always kept** (1.4; in the plan Q approved): 9 characters, 13em with Auto on.
+  It took none with Auto off before.
+- **Chrome also calls a window wholly covered by another one hidden** (1.4; in the plan Q approved), so that pauses too.
 
 ## Next Up
 
-- 1.4 — The speed shown is the speed run, and a hidden tab pauses
+- 1.5 — A missed window is judged by tower's own estimate

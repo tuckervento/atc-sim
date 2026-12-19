@@ -29,10 +29,10 @@ import { clear, click, colorsOf, emptySelection, primary, prune, type Selection 
 import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
 import type { MissedWindows } from '../sim/release.ts';
-import { advance, callTug, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
+import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
 import { createSilentRadio } from './game/silent-radio.ts';
 import { atisReadout } from './game/atis.ts';
-import { speedCue, statusBar } from './game/status-bar.ts';
+import { speedText, statusBar } from './game/status-bar.ts';
 import { stripsOf } from './game/strips.ts';
 import { buildAtis, buildHelp, buildRadioLog, buildSidePanel, buildStatusBar, type HelpContent, type SidePanel, type StatusBarView } from './game/ui.ts';
 import type { VoiceStart } from './game/voice-setup.ts';
@@ -370,11 +370,25 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
   }
 
   function togglePause(): void {
-    if (sessionOutcome(session) !== null) return;
-    session.controls.paused = !session.controls.paused;
-    if (session.controls.paused) air.pause();
+    setPaused(!session.controls.paused);
+  }
+
+  /** The game and the radio stopped or going again, together. Nothing once the session's over. */
+  function setPaused(paused: boolean): void {
+    if (sessionOutcome(session) !== null || session.controls.paused === paused) return;
+    session.controls.paused = paused;
+    if (paused) air.pause();
     else air.resume();
     refreshStatus(session, status, panel);
+  }
+
+  /**
+   * A hidden page gets no animation frames, so the sim stops, while the radio's timers would run on:
+   * it pauses both, and the player resumes when they're back (review-fixes 1.4). Hidden is the
+   * browser's word: another tab, a minimised window, or (Chrome) a window wholly covered.
+   */
+  function pauseIfHidden(): void {
+    if (document.hidden) setPaused(true);
   }
 
   /** The speed buttons and the 1, 2, 4, 8 keys (P.17, 3A.26). */
@@ -434,6 +448,9 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     talk.keyUp();
   });
   window.addEventListener('blur', () => talk?.cancel());
+  document.addEventListener('visibilitychange', pauseIfHidden);
+  // Loaded in a background tab (a URL with a seed skips the setup screen): hidden from the start.
+  pauseIfHidden();
 
   let last: number | null = null;
   let overlayErrorShown = false;
@@ -536,7 +553,7 @@ function infoLine(session: Session, text: string): LogLine {
 /** The status bar (clock, configuration, tower's requests, counts) and the pause button's label. */
 function refreshStatus(session: Session, status: StatusBarView, panel: SidePanel): void {
   // While paused, "PAUSED" says why nothing moves.
-  status.set(statusBar(session), session.controls.paused, session.auto ? speedCue(session.controls.paused ? [] : rateOf(session).slowedFor) : null);
+  status.set(statusBar(session), session.controls.paused, speedText(session), session.auto);
   panel.setPaused(session.controls.paused);
 }
 
