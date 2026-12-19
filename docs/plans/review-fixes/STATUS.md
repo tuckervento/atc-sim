@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (2.5)_
+_Last updated: 2026-12-19 (2.6)_
 
 ## Snapshot
 
-12 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+13 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -15,8 +15,10 @@ Phase 2, the voice loop: 2.1 (a spoken taxi with no destination or hold-short ge
 again"), 2.2 (the interpreter gets one real request when voice connects, so the player's first transmission isn't the slow
 first one; the saving isn't measured yet), 2.3 (a pilot's call is fetched when it's next to air, so one dropped before then
 costs nothing), 2.4 (the browser gives up on a transcript, an interpreter answer or a line's audio that doesn't come, so a
-stalled request no longer holds the frequency) and 2.5 (a page whose prompt or hints aren't the hosted server's turns voice off
-and says to reload, instead of "say again" to every transmission). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.6.
+stalled request no longer holds the frequency), 2.5 (a page whose prompt or hints aren't the hosted server's turns voice off
+and says to reload, instead of "say again" to every transmission) and 2.6 (a silent key press gets "station calling Ground, say
+again" without asking the interpreter, about a second sooner). Phases 1 and 2 are finished. 3.2–3.4 and 4.1 wait for
+runway-configs 4.1. Next: 3.1.
 
 ## Completed
 
@@ -217,6 +219,18 @@ and says to reload, instead of "say again" to every transmission). 3.2–3.4 and
   - **Not checked:** the live page and server (nothing is pushed), or a paid voice run.
   - **Not run:** the long soak (nothing in `src/sim/` changed).
 
+- [x] 2.6 — An empty transcript doesn't reach the interpreter — done 2026-12-19 — verified:
+  - **The rule** (`keyUp`, transmit.ts): a transcript that is empty after trimming is settled at once as not understood, no flight named,
+    with the reason "the transcript is empty", no interpreter times and no error. The rest is the path it took before, so "Station calling
+    Ground, say again" airs in its turn. 2.2's priming request doesn't go this way, and its test still passes.
+  - **Measured first, from the saved voice logs** (412 transmissions): 15 were empty, and the interpreter took 0.60 to 1.34 s on each, 0.88 at
+    the median. All 12 since P.10 got "Station calling Ground, say again", so for those the answer is the same.
+  - **New test, 2 cases** (empty, only spaces), in `transmit.test.ts`, seen failing first (one `interpret` was sent): none is sent, the line
+    airs as the mic's gap ends, no "the transmission failed", and the row has the empty `heard`. No existing test's expectation changed.
+  - typecheck exit 0; `npm test` **1593 of 1593** (1591 + 2). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 2.5 seed for
+    seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57.
+  - **Not run:** the long soak (nothing in `src/sim/` changed); a browser or paid voice run.
+
 ## In Progress
 
 
@@ -311,9 +325,11 @@ and says to reload, instead of "say again" to every transmission). 3.2–3.4 and
 - **2.5 covers prompts and hint lists only** (as PLAN scopes it): a page and server that differ in the text length limits still find out by a
   refused request.
 - **2.5's tests named for `connection.test.ts` are in `server.test.ts`** (in the plan Q approved; see 2.2).
+- **2.6 rules out one answer an empty transcript used to get** (2026-12-19; in the plan Q approved): 3 of the 15 logged, all before P.10,
+  were read as `? say-again`, and the last caller repeated its call. The prompt since P.10 hasn't done that.
 
 ## Next Up
 
-- 2.6 — An empty transcript doesn't reach the interpreter: one that is empty after trimming is settled at once as not understood, so
-  "station calling Ground, say again" airs with no `interpret` request. It must not catch 2.2's priming request, which is empty on
-  purpose (it doesn't go through the transmitter's queue). Depends on nothing.
+- 3.1 — Scoring-path checks that can fail (`src/web/soak/scoring-path.test.ts`): run long enough that handoffs are old enough to judge, and
+  assert that the number judged is above zero for tower and for ramp. Today the run and the bounds are both 30 minutes, so almost nothing
+  is judged. Touches no sim code. Depends on nothing. The other unblocked tasks are 5.1, 5.2 and 5.3.

@@ -453,6 +453,26 @@ describe('the player speaks', () => {
     expect(v.sink.started.map((s) => s.clip.line.callsign)).toEqual(['JBU11']);
   });
 
+  it.each([
+    ['empty', ''],
+    ['only spaces', '  '],
+  ])('a transcript that is %s (review-fixes 2.6): "station calling Ground" with no interpret asked for, logged as not understood and not as a failure', async (_, text) => {
+    const v = setup('terse');
+    v.transmit(0, 1000);
+    v.server.turns[0]?.resolve(text);
+    await settle();
+    expect(v.server.asked).toEqual([]);
+    expect(v.log.map((l) => `${l.kind} ${l.text}`)).toEqual([`player “${text}” → not understood`]);
+    v.clock.advanceTo(1000 + MIC_GAP_MS);
+    expect(v.sink.started.map((s) => [s.at, s.clip.line.text])).toEqual([[1000 + MIC_GAP_MS, 'Station calling Ground, say again.']]);
+    const clip = v.sink.started[0]?.clip;
+    if (clip === undefined) throw new Error('nothing played');
+    v.tx.firstSample(clip, 1000 + MIC_GAP_MS + 50);
+    expect(v.rows).toMatchObject([
+      { n: 1, heard: text, callsign: null, command: null, notUnderstood: 'the transcript is empty', answer: [], readback: 'Station calling Ground, say again.', stt: { finalMs: 320 }, interpreter: null, error: null },
+    ]);
+  });
+
   it('a throw while applying a transmission (review-fixes 2.4): said in the log, its slot closed, one row with the error; the one behind it and later calls go on', async () => {
     const v = setup('terse');
     const bug = new Error('no voice for DAL4');

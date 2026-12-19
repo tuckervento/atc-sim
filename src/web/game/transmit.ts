@@ -13,6 +13,8 @@
 //   with no callsign, and is logged. Every slot gets its answer: an unanswered one would hold the
 //   frequency. So speech-to-text and the interpreter each have a deadline (voice-client.ts), and a
 //   throw while applying closes the slot with no reply and is logged (review-fixes 2.4).
+// - An empty transcript (a silent key press) is "not understood" too, with no callsign, but isn't a
+//   failure: the interpreter isn't asked, as it has nothing to read (review-fixes 2.6).
 // - Timing (PRD §6.3): from the last release before the answer starts to the answer's first sample
 //   out of the speakers, with the server's speech-to-text and interpreter times beside it. Two
 //   measures: end to end (all of it), and the pipeline's (3D.2): the same less the time the answer
@@ -189,6 +191,7 @@ export class Transmitter {
         const transcript = await t.turn.end();
         stt = transcript.timings;
         heard = transcript.text;
+        if (heard.trim() === '') return { heard, interpretation: { ok: false, callsign: null, reason: 'the transcript is empty' }, stt, interpreter: null, error: null };
         const answer = await server.interpret({ prompt: this.prompt, context, transcript: heard, schema: this.schema });
         return { heard, interpretation: this.read(answer.text, heardFrom), stt, interpreter: answer.timings, error: null };
       } catch (e) {
