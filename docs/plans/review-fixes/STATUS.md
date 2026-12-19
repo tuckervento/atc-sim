@@ -1,16 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-19 (1.6)_
+_Last updated: 2026-12-19 (1.7)_
 
 ## Snapshot
 
-6 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+7 of 21 tasks done, and Phase 1 with them: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
 and the radio until the player resumes), 1.5 (a missed window is judged by tower's own estimate of the roll, where
-that's later than the fixed guess) and 1.6 (a frame measured at peak; the strips no longer take 30 ms twice a second, and
-a paused game doesn't redraw). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.7, to close: `drawMap` is 1.1 ms.
+that's later than the fixed guess), 1.6 (a frame measured at peak; the strips no longer take 30 ms twice a second, and
+a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half the time that would have called for it).
+3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.1, the first of the voice loop.
 
 ## Completed
 
@@ -115,6 +116,14 @@ a paused game doesn't redraw). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Ne
     selected, or of the new code at 60 frames a second (the laptop's battery had the page at 30).
   - **Not run:** the long soak (`gateOpenFor` answers as `noGateFor` did; nothing moves differently).
 
+- [x] 1.7 — The airport drawn once per view — closed 2026-12-19, not built: 1.6's figures don't call for it
+  - PLAN does it only if `drawMap` is over 6 ms at the median at peak. Measured (`investigations/frame-times.md`; KJFK
+    31s, seed 1): 1.1 ms at 1× and 1.0 at 8× at 60 frames a second (the code before 1.6); 2.9 and 1.8 at 30, on a low
+    battery (the code after), and 3.0 at most. The map code hasn't changed since 1.6's commit.
+  - **What the figure doesn't cover:** other laptops, configurations and seeds, and a map bigger than 1200 × 667 px at 2×
+    density. A full-screen map on a large display has more to fill. Reopen this if the map feels slow there.
+  - **Not run:** typecheck, `npm test`, smoke or the long soak (no code changed).
+
 ## In Progress
 
 
@@ -168,5 +177,5 @@ a paused game doesn't redraw). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Ne
 
 ## Next Up
 
-- 1.7 — The airport drawn once per view: to close with 1.6's figure. `drawMap` is 1.1 ms at the median at peak (3.0 with
-  the processor clocked down), under the 6 ms PLAN set for doing it.
+- 2.1 — The pilot says what's missing from a taxi with no limit: "taxi via A B" gets the addressed pilot asking for the
+  destination or a hold-short, in place of "say again". Depends on nothing.
