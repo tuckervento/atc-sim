@@ -70,7 +70,7 @@ export { GRIDLOCK_S } from './rules.ts';
 export { PEAK_WINDOW_S, type Rates, type ScoreView } from './score.ts';
 export { TICK_HZ, TICK_S } from './movement.ts';
 export { canDepartFrom, entrancesFor, gatesFor, type EntranceView } from './ramp.ts';
-export { needsPlayer } from './delay.ts';
+export { needsOf, needsPlayer, type Need, type NeedReason } from './delay.ts';
 export { waitingOf, type Waiting, type WaitReason } from './waiting.ts';
 export { occupiedSegments, trackAhead } from './paths.ts';
 export type { DepartureHold } from './world.ts';

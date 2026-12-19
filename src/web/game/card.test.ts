@@ -117,6 +117,7 @@ describe('cardLines: waiting', () => {
     [{ kind: 'crossing', runways: ['4R'], state: 'not-requested', reason: null, sinceTick: 0 }, 'at the hold line for runway 4R, no crossing requested (R asks tower)'],
     [{ kind: 'crossing', runways: ['4R'], state: 'unused', reason: null, sinceTick: 0 }, 'at the hold line for runway 4R (not in use): say "cross"'],
     [{ kind: 'crossing', runways: ['4R'], state: 'requested', reason: null, sinceTick: 0 }, 'asked tower to cross runway 4R, no answer yet'],
+    [{ kind: 'crossing', runways: ['4R'], state: 'approved', reason: null, approvedTick: 0, sinceTick: 0 }, 'tower approved crossing runway 4R: say "cross"'],
     [{ kind: 'crossing', runways: ['4R'], state: 'held', reason: 'traffic on final', sinceTick: 0 }, 'tower is holding its crossing of runway 4R: traffic on final'],
     [{ kind: 'hold-short', target: { kind: 'taxiway', name: 'B' }, sinceTick: 0 }, 'holding short of B, until you say "continue"'],
     [{ kind: 'hold-short', target: { kind: 'runway', name: '4L' }, sinceTick: 0 }, 'holding short of runway 4L, until you say "continue"'],

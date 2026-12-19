@@ -5,8 +5,12 @@
 // A strip shows the instructions as the game understood the player (understood.ts), never the
 // pilot's readback: from 3C.2 the two can differ, and the player catches a mistake by ear. What
 // isn't the player's to say (tower's answers, the gates) comes from the sim.
+//
+// A strip also says what its aircraft needs from the player now, and since when (review-fixes 1.3),
+// from the sim query the Auto speed slows for (`needsOf`), so the two agree. It doesn't move the
+// strip: they stay in the order their aircraft called (Q, 2026-12-17).
 
-import { crossingRequests, entrancesFor, listAircraft, waitingOf, type AircraftView, type CrossingRequestView } from '../../sim/sim.ts';
+import { crossingRequests, entrancesFor, listAircraft, needsOf, waitingOf, type AircraftView, type CrossingRequestView, type Need, type NeedReason } from '../../sim/sim.ts';
 import { terse } from './card.ts';
 import { destinationOf } from './destination.ts';
 import type { Session } from './session.ts';
@@ -27,6 +31,8 @@ export interface Strip {
   gate: string | null;
   /** Release and delay flags: "REL 14:52", a departure's release time in the time of day (3B.1). More in 3B. */
   flags: string[];
+  /** What it needs from the player now, in words, and since when; null: nothing. */
+  need: { text: string; sinceTick: number } | null;
 }
 
 export interface StripBay {
@@ -45,14 +51,15 @@ export function stripsOf(session: Session): StripBay {
   const order = (v: AircraftView) => session.calledAt.get(v.callsign) ?? -1;
   const sorted = ground.map((v, i) => ({ v, i })).sort((a, b) => order(a.v) - order(b.v) || a.i - b.i).map((x) => x.v);
   const requests = crossingRequests(session.sim);
-  const strips = sorted.map((v) => stripOf(session, v, requests.filter((r) => r.callsign === v.callsign)));
+  const needs = new Map(needsOf(session.sim).map((n) => [n.callsign, n]));
+  const strips = sorted.map((v) => stripOf(session, v, requests.filter((r) => r.callsign === v.callsign), needs.get(v.callsign) ?? null));
   return {
     departures: strips.filter((_, i) => sorted[i]?.role === 'departure'),
     arrivals: strips.filter((_, i) => sorted[i]?.role === 'arrival'),
   };
 }
 
-function stripOf(session: Session, v: AircraftView, requests: CrossingRequestView[]): Strip {
+function stripOf(session: Session, v: AircraftView, requests: CrossingRequestView[], need: Need | null): Strip {
   const heard = session.understood.get(v.callsign);
   const taxi = heard?.taxi ?? null;
   const where = destinationOf(
@@ -71,7 +78,23 @@ function stripOf(session: Session, v: AircraftView, requests: CrossingRequestVie
       ...(v.groundStopped && v.destination !== null ? [`GS ${v.destination}`] : []),
       ...(v.release === null ? [] : [`REL ${timeOfDay(session.startOfDayMin, v.release.tick)}`]),
     ],
+    need: need === null ? null : { text: needText(need.reason), sinceTick: need.sinceTick },
   };
+}
+
+function needText(r: NeedReason): string {
+  switch (r.kind) {
+    case 'instructions': return 'needs a taxi';
+    case 'handoff': return `needs a handoff to ${r.facility}`;
+    case 'crossing': {
+      const cross = `needs to cross ${r.runways.join(' ')}`;
+      if (r.state === 'not-requested') return `${cross}: ask tower (R)`;
+      if (r.state === 'approved') return `${cross}: approved, say "cross"`;
+      if (r.state === 'unused') return `${cross}: not in use, say "cross"`;
+      throw new Error(`a crossing that's ${r.state} is tower's to answer, not the player's`);
+    }
+    default: return r satisfies never;
+  }
 }
 
 function crossingText(v: AircraftView, requests: CrossingRequestView[]): string | null {

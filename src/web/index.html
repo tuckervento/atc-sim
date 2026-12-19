@@ -389,8 +389,21 @@
       .side .strip:hover {
         background: rgba(255, 255, 255, 0.08);
       }
+      /* Needs the player (review-fixes 1.3). Not by its left edge: that's the selection's colour. */
+      .side .strip.needs {
+        background: rgba(245, 197, 24, 0.16);
+      }
+      .side .strip.needs:hover {
+        background: rgba(245, 197, 24, 0.24);
+      }
       .side .strip p {
         margin: 0;
+      }
+      .side .strip .need {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        color: #f5c518;
       }
       .side .strip .tag {
         margin-left: 6px;

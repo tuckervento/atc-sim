@@ -34,6 +34,8 @@ export type WaitReason =
    * or `unused`, a runway the configuration doesn't use, so only the player's cross is wanted (crossings 3).
    */
   | { kind: 'crossing'; runways: string[]; state: 'not-requested' | 'requested' | 'held' | 'unused'; reason: string | null }
+  /** The same, approved by tower (at `approvedTick`) and not yet told to cross: the player's cross is wanted (review-fixes 1.3). */
+  | { kind: 'crossing'; runways: string[]; state: 'approved'; reason: null; approvedTick: number }
   /** At one of its clearance's hold-shorts, until "continue". */
   | { kind: 'hold-short'; target: HoldShortTarget }
   /** Tower's, at its departure line or lined up, waiting to line up or roll. `hold`: tower's reason; null before tower has looked. */
@@ -106,6 +108,9 @@ function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
 function crossingWait(sim: Sim, ac: Aircraft, holdShort: HoldShortId, runways: Parameters<typeof designators>[1]): WaitReason {
   if (!needsTower(sim, crossingOnRoute(sim, ac, holdShort))) return { kind: 'crossing', runways: designators(sim, runways), state: 'unused', reason: null };
   const request = sim.world.tower.requests.find((r) => r.callsign === ac.callsign);
+  // Approving drops the request, so without one, an approval for this hold line not yet used is its answer.
+  const approval = sim.world.tower.approvals.find((a) => a.callsign === ac.callsign && a.holdShort === holdShort && !a.entered);
+  if (request === undefined && approval !== undefined) return { kind: 'crossing', runways: designators(sim, runways), state: 'approved', reason: null, approvedTick: approval.tick };
   const state = request === undefined ? 'not-requested' : request.held ? 'held' : 'requested';
   return { kind: 'crossing', runways: designators(sim, runways), state, reason: request?.held ? request.reason : null };
 }

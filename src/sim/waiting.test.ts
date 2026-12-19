@@ -129,6 +129,20 @@ describe('waitingOf', () => {
     expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'crossing', runways: ['18'], state: 'unused', reason: null, sinceTick: held?.tick });
   });
 
+  it("at a runway hold line with tower's approval, not yet told to cross: approved, and still the player's (TEST, 27 on D; review-fixes 1.3)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    const held = runUntil(sim, (e) => e.type === 'holding-short', 600).at(-1);
+    step(sim, 100);
+    transmit(sim, 'DAL4 request-crossing');
+    const approved = runUntil(sim, (e) => e.type === 'crossing-approved', 100).at(-1);
+    expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'crossing', runways: ['27'], state: 'approved', reason: null, approvedTick: approved?.tick, sinceTick: held?.tick });
+    const dal4 = sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    if (!dal4) throw new Error('no DAL4');
+    expect(chargeOf(sim, dal4)).toEqual({ to: 'player', cause: 'crossing' });
+  });
+
   it('cleared to cross while holding short, it waits on nothing, even before the next tick moves it (TEST, 27 on D; Q\'s freeze, 2026-11-23)', () => {
     // Q's session froze: "AIC2376: holding short, but its next stop is end". A command applies
     // at once, but the status is the last tick's: until the next tick the aircraft still reads

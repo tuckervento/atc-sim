@@ -121,8 +121,8 @@ export function terse(callsign: string, i: Instruction): string {
 
 // ---- waiting --------------------------------------------------------------------------------
 
-/** m:ss. */
-function clock(ticks: number): string {
+/** m:ss. Also the strips' (review-fixes 1.3). */
+export function clock(ticks: number): string {
   const s = Math.max(0, Math.floor(ticks / TICK_HZ));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
@@ -137,6 +137,7 @@ function waitText(w: Waiting, tick: number): string {
       const rw = `runway ${w.runways.join(', ')}`;
       if (w.state === 'not-requested') return `at the hold line for ${rw}, no crossing requested (R asks tower)`;
       if (w.state === 'unused') return `at the hold line for ${rw} (not in use): say "cross"`;
+      if (w.state === 'approved') return `tower approved crossing ${rw}: say "cross"`;
       if (w.state === 'requested') return `asked tower to cross ${rw}, no answer yet`;
       return `tower is holding its crossing of ${rw}${w.reason === null ? '' : `: ${w.reason}`}`;
     }

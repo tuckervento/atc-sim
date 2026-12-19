@@ -8,7 +8,7 @@
 import type { ParseError } from '../../sim/terse.ts';
 import type { AtisReadout } from './atis.ts';
 import { emptyHistory, recall, remember, type History } from './console.ts';
-import type { PanelCard } from './card.ts';
+import { clock, type PanelCard } from './card.ts';
 import type { LogLine } from './event-log.ts';
 import { follows } from './log-follow.ts';
 import { filterLabel, filterLog, NOTHING_HEARD, type RadioLogEntry } from './radio-log.ts';
@@ -46,8 +46,8 @@ export interface SidePanel {
   setSpeed(speed: number): void;
   /** The Auto speed (3A.26), on or off; the speed picked stays lit either way. */
   setAuto(on: boolean): void;
-  /** The flight strips (strips.ts); a selected aircraft's strip edged in its selection colour. */
-  setStrips(bay: StripBay, colors: ReadonlyMap<string, string>): void;
+  /** The flight strips (strips.ts) as of `tick`; a selected aircraft's strip edged in its selection colour. */
+  setStrips(bay: StripBay, colors: ReadonlyMap<string, string>, tick: number): void;
   /** Tower's exit priorities, one line (card.ts exitPrioritiesText); null hides it. */
   setExitPriorities(text: string | null): void;
   /** One card per selected aircraft (card.ts); none hides the area. */
@@ -217,6 +217,8 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers, offer
   side.append(bar, strips, exits, cards, fatal, logBox, form);
 
   let lastStrips = '';
+  /** The clocks on the strips as drawn, each since when its aircraft has needed the player. */
+  const stripClocks: StripClock[] = [];
   let lastCards = '';
   return {
     element: side,
@@ -229,13 +231,17 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers, offer
     setAuto(on) {
       auto.classList.toggle('on', on);
     },
-    setStrips(bay, colors) {
-      // Redrawn only when something shown changes, so a scrolled bay stays where it is.
+    setStrips(bay, colors, tick) {
+      // Redrawn only when something shown changes, so a scrolled bay stays where it is. The clocks
+      // run in place: a redraw between a press and its release would lose the click.
       const key = JSON.stringify([bay, [...colors]]);
-      if (key === lastStrips) return;
-      lastStrips = key;
-      const group = (title: string, list: Strip[]) => [el('h2', '', `${title} (${list.length})`), ...list.map((s) => stripElement(s, colors.get(s.callsign)))];
-      strips.replaceChildren(...group('Departures', bay.departures), ...group('Arrivals', bay.arrivals));
+      if (key !== lastStrips) {
+        lastStrips = key;
+        stripClocks.length = 0;
+        const group = (title: string, list: Strip[]) => [el('h2', '', `${title} (${list.length})`), ...list.map((s) => stripElement(s, colors.get(s.callsign), stripClocks))];
+        strips.replaceChildren(...group('Departures', bay.departures), ...group('Arrivals', bay.arrivals));
+      }
+      for (const { element, sinceTick } of stripClocks) element.textContent = clock(tick - sinceTick);
     },
     setExitPriorities(text) {
       exits.hidden = text === null;
@@ -289,9 +295,17 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers, offer
   };
 }
 
-/** One strip: callsign, type, where, flags and handoff; then the route as understood; then crossing and gate, if any. */
-function stripElement(s: Strip, color: string | undefined): HTMLElement {
-  const strip = el('div', color === undefined ? 'strip' : 'strip selected');
+interface StripClock {
+  element: HTMLElement;
+  sinceTick: number;
+}
+
+/**
+ * One strip: callsign, type, where, flags and handoff; then the route as understood; then crossing and gate, if any;
+ * then what it needs from the player, if anything, with its clock (added to `clocks`, for `setStrips` to run).
+ */
+function stripElement(s: Strip, color: string | undefined, clocks: StripClock[]): HTMLElement {
+  const strip = el('div', `strip${color === undefined ? '' : ' selected'}${s.need === null ? '' : ' needs'}`);
   strip.dataset.callsign = s.callsign;
   strip.setAttribute('role', 'button');
   if (color !== undefined) strip.style.borderLeftColor = color;
@@ -300,6 +314,13 @@ function stripElement(s: Strip, color: string | undefined): HTMLElement {
   for (const tag of [...s.flags, ...(s.handoff === null ? [] : [s.handoff])]) head.append(el('span', 'tag', tag));
   strip.append(head, el('p', s.route === null ? 'route none' : 'route', s.route ?? 'no taxi given'));
   for (const line of [s.crossing, s.gate]) if (line !== null) strip.append(el('p', 'note', line));
+  if (s.need !== null) {
+    const need = el('p', 'need', s.need.text);
+    const element = el('span', 'clock');
+    need.append(element);
+    strip.append(need);
+    clocks.push({ element, sinceTick: s.need.sinceTick });
+  }
   return strip;
 }
 

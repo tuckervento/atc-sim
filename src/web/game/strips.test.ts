@@ -48,7 +48,7 @@ describe('flight strips (3A.6): one per aircraft on ground frequency, Departures
     expect(callsigns(s, mine)).toEqual({ departures: ['DAL4'], arrivals: ['UAL9'] });
     runUntil(s, () => getAircraft(s.sim, 'AAL1').controller === 'ground');
     expect(callsigns(s, mine)).toEqual({ departures: ['DAL4'], arrivals: ['UAL9', 'AAL1'] });
-    expect(stripsOf(s).departures[0]).toEqual({ callsign: 'DAL4', type: 'A320', where: '27', route: null, handoff: null, crossing: null, gate: null, flags: [] });
+    expect(stripsOf(s).departures[0]).toEqual({ callsign: 'DAL4', type: 'A320', where: '27', route: null, handoff: null, crossing: null, gate: null, flags: [], need: { text: 'needs a taxi', sinceTick: 1 } });
   });
 
   it('a departure with a release time (3B.1) flags REL and the time of day; one without, none', () => {
@@ -127,5 +127,69 @@ describe('flight strips (3A.6): one per aircraft on ground frequency, Departures
     expect(stripsOf(s).arrivals[0]).toMatchObject({ callsign: 'UAL9', handoff: '→RAMP', gate: 'waiting for a gate at T2' });
     addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
     expect(stripsOf(s).departures[0]).toMatchObject({ callsign: 'DAL4', gate: null });
+  });
+});
+
+describe('who needs the player, on the strip (review-fixes 1.3)', () => {
+  const needOf = (s: Session, callsign: string) => {
+    const bay = stripsOf(s);
+    const strip = [...bay.departures, ...bay.arrivals].find((x) => x.callsign === callsign);
+    if (!strip) throw new Error(`no strip for ${callsign}`);
+    return strip.need;
+  };
+
+  it('a taxi, since it called; nothing once it has one', () => {
+    const s = session();
+    addAircraft(s.sim, { callsign: 'AAL1', type: 'A320', terminal: 'T2', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } });
+    runUntil(s, () => getAircraft(s.sim, 'AAL1').controller === 'ground');
+    const called = s.calledAt.get('AAL1');
+    expect(called).toBe(s.sim.world.tick);
+    runUntil(s, () => s.sim.world.tick === (called ?? 0) + 50);
+    expect(needOf(s, 'AAL1')).toEqual({ text: 'needs a taxi', sinceTick: called });
+    send(s, 'AAL1 taxi ramp T2 via A');
+    expect(needOf(s, 'AAL1')).toBeNull();
+  });
+
+  it('a handoff at its ramp entrance, since it stopped there; nothing as soon as it is handed off, the sim stepped or not', () => {
+    const s = session();
+    addAircraft(s.sim, { callsign: 'UAL9', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    send(s, 'UAL9 taxi ramp T2 via A');
+    runUntil(s, () => waitingOf(s.sim, 'UAL9')?.kind === 'handoff');
+    expect(needOf(s, 'UAL9')).toEqual({ text: 'needs a handoff to ramp', sinceTick: s.sim.world.tick });
+    send(s, 'UAL9 monitor ramp');
+    expect(needOf(s, 'UAL9')).toBeNull();
+  });
+
+  it('a crossing at a runway hold line: to ask tower; nothing while tower has it; then, approved, to say cross, since the approval', () => {
+    const s = session();
+    addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    send(s, 'DAL4 taxi 27 via #7 A A9');
+    runUntil(s, () => waitingOf(s.sim, 'DAL4')?.kind === 'crossing');
+    expect(needOf(s, 'DAL4')).toEqual({ text: 'needs to cross 36: ask tower (R)', sinceTick: s.sim.world.tick });
+    send(s, 'DAL4 request-crossing');
+    expect(needOf(s, 'DAL4')).toBeNull();
+    runUntil(s, () => crossingRequests(s.sim).some((r) => r.callsign === 'DAL4' && r.state === 'approved'));
+    expect(needOf(s, 'DAL4')).toEqual({ text: 'needs to cross 36: approved, say "cross"', sinceTick: s.sim.world.tick });
+    send(s, 'DAL4 cross 36');
+    expect(needOf(s, 'DAL4')).toBeNull();
+  });
+
+  it('nothing while holding short of a taxiway as told (Q, 2026-12-11: occupied, not waiting)', () => {
+    const s = session();
+    addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', terminal: 'T1', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
+    send(s, 'DAL4 taxi ramp T2 via #7 A hs C');
+    runUntil(s, () => waitingOf(s.sim, 'DAL4')?.kind === 'hold-short');
+    expect(needOf(s, 'DAL4')).toBeNull();
+  });
+
+  it("doesn't move the strip: one that called first stays first, whoever needs the player", () => {
+    const s = session();
+    addAircraft(s.sim, { callsign: 'UAL9', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    addAircraft(s.sim, { callsign: 'AAL1', type: 'A320', terminal: 'T2', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } });
+    runUntil(s, () => getAircraft(s.sim, 'AAL1').controller === 'ground');
+    const order = () => ({ order: callsigns(s, ['UAL9', 'AAL1']).arrivals, needs: ['UAL9', 'AAL1'].filter((c) => needOf(s, c) !== null) });
+    expect(order()).toEqual({ order: ['UAL9', 'AAL1'], needs: ['UAL9', 'AAL1'] });
+    send(s, 'UAL9 taxi ramp T2 via A');
+    expect(order()).toEqual({ order: ['UAL9', 'AAL1'], needs: ['AAL1'] });
   });
 });

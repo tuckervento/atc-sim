@@ -1,12 +1,13 @@
 # STATUS
 
-_Last updated: 2026-12-18 (1.2)_
+_Last updated: 2026-12-19 (1.3)_
 
 ## Snapshot
 
-2 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
-player's) and 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
-waiting on them). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.3.
+3 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
+waiting on them) and 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it).
+3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.4.
 
 ## Completed
 
@@ -38,6 +39,25 @@ waiting on them). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.3.
     recorded, so no before-figure).
   - **Not run:** the long soak (nothing moves differently).
 
+- [x] 1.3 — Strips mark and time who needs the player — done 2026-12-19 — verified:
+  - **The query:** `needsOf` (`delay.ts`) gives each aircraft that needs the player, its reason and since when;
+    `needsPlayer` (the Auto speed's) is its callsigns, so the two can't disagree. `Strip.need` is its words and tick.
+    Strip order is untouched.
+  - **New state:** `waitingOf`'s crossing can be `approved` (with `approvedTick`). It read `not-requested` before, as
+    approving drops the request, so the card told the player to ask tower again; it now says to say "cross".
+  - **New tests, 10**, each seen failing, or shown to by breaking the code: `waiting.test.ts` 1, `delay.test.ts` 3,
+    `card.test.ts` 1 row, `strips.test.ts` 5 (a taxi since its call; a handoff; a crossing through asked, approved and
+    told; nothing at a taxiway hold-short; order).
+  - **Changed test:** `strips.test.ts`'s whole-strip `toEqual` gains `need: { text: 'needs a taxi', sinceTick: 1 }`.
+  - typecheck exit 0; `npm test` **1546 of 1546** (1536 + 10).
+  - Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs and ATC delay as 1.2 seed for seed: 31s 69, 61, 61 (106, 155,
+    80 min); 4s 55, 55, 56 (62, 73, 104); 4s-31L 54, 55, 57 (7, 46, 18). 5 zaps, none new: 4s seed 2's ANA1427 and
+    JBU8567 (crossings 4), and 31s seed 3's AFR7503, TAP5555 and ITY4258, whose whole line is the same on 1.2's commit.
+  - By eye, KJFK peak, seed 1, in Chrome: new calls highlighted and counting; a click on a lit strip selects it, with
+    both cues; in 6 s of running clocks the bay wasn't redrawn and its scroll held; a taxi given while paused cleared its
+    strip at once. One real click was made, not a run of them. The handoff and crossing words were seen in tests only.
+  - **Not run:** the long soak (nothing moves differently).
+
 ## In Progress
 
 
@@ -57,7 +77,16 @@ waiting on them). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.3.
 - **1.2's capacity-10 cases are arithmetic; the records are tested at capacity 5** (2026-12-18; in the plan Q
   approved). TEST departs from one end, so its capacity is 5. The acceptance's (a)–(c) are exact on `playersHolds`;
   the one-record-split claim is tested through ramp on TEST with 5 out and 3 held, rather than a KJFK scene of 10.
+- **1.3 adds `needsOf` beside `needsPlayer`** (2026-12-18; in the plan Q approved), where PLAN says to extend
+  `needsPlayer`: one query, and its existing tests stand.
+- **The strip's clock runs from when the aircraft began to need the player** (1.3; in the plan Q approved): its stop, or
+  later, when its release window let it go or tower approved its crossing. An arrival whose gate came free while it waited
+  counts from its stop: the sim doesn't keep when a gate came free.
+- **An answer given between ticks counts at once, for strips and the Auto speed only** (1.3). A status is the last tick's,
+  so a taxi or handoff given while paused still read as waiting until resumed, and a handoff said early read as "needs a
+  taxi" for the tick it stopped. Fixed in `needsOf`, not `waitingOf`, which metering reads mid-tick. So the selected card
+  still says "awaiting instructions" or "awaiting handoff" until the game resumes, as it did before. Not scheduled.
 
 ## Next Up
 
-- 1.3 — Strips mark and time who needs the player
+- 1.4 — The speed shown is the speed run, and a hidden tab pauses

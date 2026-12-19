@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { chargeOf, missIsPlayers, needsPlayer, playerDelayS, systemDelayS } from './delay.ts';
+import { chargeOf, missIsPlayers, needsOf, needsPlayer, playerDelayS, systemDelayS } from './delay.ts';
 import { TICK_HZ } from './movement.ts';
 import { RELEASE_WINDOW_S } from './release.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, listAircraft, step, type Sim, type SimEvent } from './sim.ts';
@@ -473,5 +473,55 @@ describe('who needs the player (3A.26, for the Auto speed)', () => {
     expect(needsPlayer(sim)).toEqual(['BAW1', 'AAL3']);
     Object.assign(aircraft(sim, 'AAL3'), { status: 'stopped-for-traffic', blockedBy: 'BAW1' });
     expect(needsPlayer(sim)).toEqual(['BAW1']);
+  });
+
+  it('since when: one staged for its release, from the tick it could go, not from when it stopped (review-fixes 1.3)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    aircraft(sim, 'DAL1').release = { tick: (20 + 5) * 600 };
+    transmit(sim, 'DAL1 taxi pad via P2');
+    runUntil(sim, (e) => e.type === 'arrived');
+    const stopped = sim.world.tick;
+    while (needsPlayer(sim).length === 0 && sim.world.tick < 20 * 600) step(sim, 1);
+    expect(sim.world.tick).toBeGreaterThan(stopped + 600);
+    expect(needsOf(sim)).toEqual([{ callsign: 'DAL1', reason: { kind: 'instructions' }, sinceTick: sim.world.tick }]);
+  });
+
+  it("since when: one at a crossing, from its stop; then, once asked, nothing until tower approves it, and from then (review-fixes 1.3)", () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    transmit(sim, 'DAL1 taxi hardstand via D B G');
+    runUntil(sim, (e) => e.type === 'holding-short');
+    const stopped = sim.world.tick;
+    step(sim, 100);
+    expect(needsOf(sim)).toEqual([{ callsign: 'DAL1', reason: { kind: 'crossing', runways: ['27'], state: 'not-requested', reason: null }, sinceTick: stopped }]);
+    transmit(sim, 'DAL1 request-crossing');
+    expect(needsOf(sim)).toEqual([]);
+    runUntil(sim, (e) => e.type === 'crossing-approved');
+    const approvedTick = sim.world.tick;
+    expect(approvedTick).toBeGreaterThan(stopped);
+    step(sim, 50);
+    expect(needsOf(sim)).toEqual([{ callsign: 'DAL1', reason: { kind: 'crossing', runways: ['27'], state: 'approved', reason: null, approvedTick }, sinceTick: approvedTick }]);
+    transmit(sim, 'DAL1 cross 27');
+    expect(needsOf(sim)).toEqual([]);
+  });
+
+  it('not one handed off before it got there, or handed off with nothing said, even on the tick it stops (review-fixes 1.3)', () => {
+    const departing = { callsign: 'DAL1', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } } as const;
+    const arriving = { callsign: 'DAL1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } } as const;
+    for (const autoHandoffs of [false, true]) {
+      for (const [who, taxi, said] of [[departing, '27 via A', 'monitor tower'], [arriving, 'ramp via TC', 'monitor ramp']] as const) {
+        const sim = createSim(TEST, { seed: 1, autoHandoffs });
+        addAircraft(sim, who);
+        transmit(sim, `DAL1 taxi ${taxi}${autoHandoffs ? '' : `, ${said}`}`);
+        const listed: number[] = [];
+        for (let i = 0; i < 2000 && getAircraft(sim, 'DAL1').controller === 'ground'; i++) {
+          step(sim, 1);
+          if (needsOf(sim).length > 0) listed.push(sim.world.tick);
+        }
+        expect(getAircraft(sim, 'DAL1').controller, taxi).not.toBe('ground');
+        expect(listed, `${taxi}, automatic ${autoHandoffs}`).toEqual([]);
+      }
+    }
   });
 });

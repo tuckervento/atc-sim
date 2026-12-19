@@ -277,7 +277,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
   let stripsShownAt = 0;
   function refreshStrips(): void {
     stripsShownAt = performance.now();
-    panel.setStrips(stripsOf(session), colorsOf(selection));
+    panel.setStrips(stripsOf(session), colorsOf(selection), session.sim.world.tick);
   }
 
   /**

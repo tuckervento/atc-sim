@@ -14,7 +14,7 @@
 // - One that couldn't go yet whatever the player did (`cantGo`): the system's, wherever it waits.
 //   But not if it waits for a new release time the player's own miss brought: that's theirs.
 // - Its own wait: the player's for an answer, a handoff, a hold, a crossing tower hasn't been asked
-//   for or that's theirs alone (a runway not in use; crossings 3), a tug; the system's for tower (its line, a crossing it holds), a gate, ramp taking it in, a ground stop; a gate
+//   for, has approved, or that's theirs alone (a runway not in use; crossings 3), a tug; the system's for tower (its line, a crossing it holds), a gate, ramp taking it in, a ground stop; a gate
 //   hold's by its recorded cause.
 // - Stuck behind another: by whoever is at the head of that line (`behind`).
 //
@@ -24,6 +24,7 @@
 import { TICK_HZ } from './movement.ts';
 import { noGateFor } from './ramp.ts';
 import { releaseWindow, taxiOutM } from './release.ts';
+import { nextStop } from './stops.ts';
 import { groundStopOf, trapped } from './traffic-manager.ts';
 import { waitingOf, type WaitReason } from './waiting.ts';
 import type { Aircraft, AircraftDelay, DelayCause, Sim } from './world.ts';
@@ -117,9 +118,9 @@ function toRunwayTicks(sim: Sim, ac: Aircraft): number {
   return way === null ? 0 : ((Math.max(0, (nodeAt[i] ?? lengthM) - ac.s) + way) / TAXI_AVERAGE_MPS) * TICK_HZ;
 }
 
-/** A crossing wait that's the player's: tower not asked, or a runway not in use, which only wants their cross (crossings 3). */
+/** A crossing wait that's the player's: tower not asked, or one that only wants their cross: approved by tower, or of a runway not in use (crossings 3). */
 function playersCrossing(state: Extract<WaitReason, { kind: 'crossing' }>['state']): boolean {
-  return state === 'not-requested' || state === 'unused';
+  return state === 'not-requested' || state === 'approved' || state === 'unused';
 }
 
 /** Whose a wait is that's the aircraft's own. */
@@ -151,21 +152,68 @@ function ownCharge(w: WaitReason): Charge | null {
 /** The player's causes that an instruction ends: the pilot waits to be told. A hold, a tug or a line isn't one (Q, 2026-12-11). */
 const ASKING: ReadonlySet<DelayCause> = new Set(['answer', 'handoff', 'crossing']);
 
+/** What a pilot needs from the player: a taxi (`instructions`), a handoff, or a crossing asked for or given. */
+export type NeedReason = Extract<WaitReason, { kind: 'instructions' | 'handoff' | 'crossing' }>;
+
+/** An aircraft that needs the player, and since when. */
+export interface Need {
+  callsign: string;
+  reason: NeedReason;
+  /** When it began to: it stopped; or, if later, its release window let it go, or tower approved its crossing. */
+  sinceTick: number;
+}
+
 /**
- * Ground's aircraft that need the player now, the longest wait first (3A.26: the Auto speed runs at
- * 1× while there are any). Whose wait it is, is the accounting's (`chargeOf`), so one that can't go
- * yet doesn't, wherever it was put, until it can (Q, 2026-12-16). But one never given a taxi always does: it has called.
+ * Ground's aircraft that need the player now, the longest wait first: the strips mark and time them
+ * (review-fixes 1.3), and the Auto speed runs at 1× while there are any (3A.26, `needsPlayer`).
+ * Whose wait it is, is the accounting's (`chargeOf`), so one that can't go yet doesn't, wherever it
+ * was put, until it can (Q, 2026-12-16). But one never given a taxi always does: it has called.
  */
-export function needsPlayer(sim: Sim): string[] {
-  const waits = sim.world.aircraft.flatMap((ac) => {
+export function needsOf(sim: Sim): Need[] {
+  const needs = sim.world.aircraft.flatMap((ac): Need[] => {
     if (ac.controller !== 'ground') return [];
     const w = waitingOf(sim, ac.callsign);
-    if (w === null) return [];
+    if (w === null || answered(sim, ac, w)) return [];
     const charge = chargeOf(sim, ac);
     const asks = (w.kind === 'instructions' && ac.clearance === null) || (charge?.to === 'player' && ASKING.has(charge.cause));
-    return asks ? [{ callsign: ac.callsign, sinceTick: w.sinceTick }] : [];
+    if (!asks) return [];
+    const { sinceTick, ...reason } = w;
+    if (reason.kind !== 'instructions' && reason.kind !== 'handoff' && reason.kind !== 'crossing') throw new Error(`${ac.callsign}: needs the player, but its wait is ${reason.kind}`);
+    return [{ callsign: ac.callsign, reason, sinceTick: Math.max(sinceTick, askedFrom(sim, ac, reason)) }];
   });
-  return waits.sort((a, b) => a.sinceTick - b.sinceTick).map((x) => x.callsign);
+  return needs.sort((a, b) => a.sinceTick - b.sinceTick);
+}
+
+/**
+ * Whether what `ac` waits for has been given, though it still reads as waiting (`w`) until the next tick:
+ * - a new taxi: a command applies at once, but the status is the last tick's (waiting.ts). While paused
+ *   that lasts until the player resumes. It isn't at the end of the taxi it has now.
+ * - a handoff: said this tick, or before it stopped, this tick, where it's taken; or made with nothing
+ *   said (3B.9). Tower or ramp takes it next tick.
+ */
+function answered(sim: Sim, ac: Aircraft, w: WaitReason): boolean {
+  if (w.kind === 'handoff') return sim.autoHandoffs;
+  if (w.kind !== 'instructions' || ac.clearance === null) return false;
+  const stop = nextStop(sim.index, ac);
+  if (stop.kind !== 'end' || stop.at > ac.s) return true;
+  const { handoff } = ac.advisories;
+  return handoff !== null && (handoff.tick === sim.world.tick || ac.stoppedSince === sim.world.tick);
+}
+
+/** The callsigns of `needsOf`, in its order. */
+export function needsPlayer(sim: Sim): string[] {
+  return needsOf(sim).map((n) => n.callsign);
+}
+
+/**
+ * The first tick `ac`, stopped where it is, could need the player for `reason`; 0: from when it stopped.
+ * An arrival that had no gate counts from its stop: when one came free isn't kept.
+ */
+function askedFrom(sim: Sim, ac: Aircraft, reason: NeedReason): number {
+  const approved = reason.kind === 'crossing' && reason.state === 'approved' ? reason.approvedTick : 0;
+  // Never given a taxi, it has needed one since it called, however early for its release.
+  if (ac.clearance === null || ac.role !== 'departure' || ac.release === null) return approved;
+  return Math.max(approved, Math.ceil(releaseWindow(ac.release).opensTick - toRunwayTicks(sim, ac)));
 }
 
 /** This tick's accounting, after everything has moved (sim.ts `advance`), while the session runs. */
