@@ -16,11 +16,11 @@ import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import { getGridlocks, getUnauthorizedCrossings } from '../../sim/sim.ts';
 import { KJFK_FLOWS } from '../../sim/test/kjfk-flows.ts';
-import { runSession, type RunResult } from './run.ts';
+import { runSession, simFaults, type RunResult } from './run.ts';
 import { RELEASE_LATE_S, RELEASE_SHARE, trafficManagerFor } from '../game/traffic.ts';
 import { peakRates, scaledRates } from './traffic.ts';
 
-export const SOAK_MINUTES = 180;
+export { simFaults, SOAK_MINUTES } from './run.ts';
 /** The fraction of the peak it gates at: 0.75 until 3B.7. */
 export const SOAK_LOAD = 1;
 /** The game's release times and traffic manager at the peak (3B.7). */
@@ -76,23 +76,6 @@ export function soakLine(r: RunResult): string {
     `released takeoffs ${r.releasedRolls}, missed windows ${r.sim.world.rules.missedReleases.length} (the bot's ${r.sim.world.rules.missedReleases.filter((m) => m.yours).length}), ATC delay ${(r.sim.world.rules.delays.reduce((sum, d) => sum + Object.values(d.player).reduce((a, b) => a + b, 0), 0) / 600).toFixed(0)} min`,
     `failure ${r.failure ?? 'none'}; wall ${r.wallS.toFixed(0)} s`,
   ].join('; ');
-}
-
-/**
- * The run's sim faults, empty for a pass (1.14's gate; Q, 2026-11-22: only what's the sim's by
- * its cause alone). With zapping on, a run's failure is only a collision, a gridlock with tower's
- * or ramp's aircraft in it, a lost aircraft, an unauthorized crossing, the bot or runner throwing,
- * or too many zaps. Then each stuck bound only tower or ramp can break (`jammed`), zapped or not,
- * each departure that rolled outside its release window (3B.7), and a run that stopped short. Stuck and ground-gridlock zaps aren't faults here: the soak line
- * lists them for a person to classify (investigations/1.14-zap-sweep.md).
- */
-export function simFaults(r: Pick<RunResult, 'failure' | 'minutes' | 'rolledOutside'> & { report: Pick<RunResult['report'], 'jammed'> }, minutes = SOAK_MINUTES): string[] {
-  const faults: string[] = [];
-  if (r.failure !== null) faults.push(r.failure);
-  for (const j of r.report.jammed) faults.push(`jammed: ${j.callsign}, ${j.bound}, since tick ${j.since}, ${j.state}`);
-  for (const o of r.rolledOutside) faults.push(`rolled outside its release window: ${o.callsign} at tick ${o.tick}, release ${o.releaseTick}`);
-  if (Math.abs(r.minutes - minutes) > 1e-6) faults.push(`ran ${r.minutes.toFixed(1)} of ${minutes} min`);
-  return faults;
 }
 
 /**

@@ -1,17 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-18 (3.7)_
+_Last updated: 2026-12-19 (4.1)_
 
 ## Snapshot
 
-16 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
+17 of 19 tasks done (4.1a was added in 4.1). The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
 failures are left, all accepted. All six new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
-arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
-collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
+arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30); the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
 one departing runway's metering holds it there); 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
 takeoffs); and 4s-31L (3.6, peak 24 + 12 and 30, 31L from the K4 line, KD and KE). ATIS centres its wind between the
-landing runways. The setup screen offers all eight, grouped by the wind their landing runways suit (3.7). Next: the full
-soak of all eight (4.1).
+landing runways. The setup screen offers all eight, grouped by the wind their landing runways suit (3.7). The
+full soak of all eight passed 78 of 80 seeds (4.1); the two failures are collisions in 4s-31L, logged. It also found that two pilots
+can stop for each other at a junction for good, mostly at K/B/J. Next: fix that (4.1a), then Q plays them (4.2).
 
 ## Completed
 
@@ -288,6 +288,35 @@ soak of all eight (4.1).
     `?config=13L-22L` started the game with `config=13L-22L`. Typecheck exit 0 after it; it is DOM only, so not unit-tested.
   - **Not run:** the long soak (no sim code or data changed).
 
+- [x] 4.1 — The full soak, all eight — done 2026-12-19 — verified:
+  - **10 seeds × 180 min at each configuration's peak,** through `soak-sweep` with the soak's settings. `31s` is 10 of 10, seed for seed
+    its last record. "Gridlocks" counts those with tower's or ramp's aircraft in them; nine between ground aircraft are among the zaps.
+
+    | Configuration | Seeds passed | Takeoffs | Landings | Collisions | Gridlocks | Zaps |
+    |---|---|---|---|---|---|---|
+    | 31s | 10 of 10 | 1,002 | 1,169 | 0 | 0 | 17 |
+    | 4s | 10 of 10 | 825 | 878 | 0 | 0 | 5 |
+    | 22L-22R | 10 of 10 | 554 | 764 | 0 | 0 | 4 |
+    | 22s | 10 of 10 | 843 | 887 | 0 | 0 | 31 |
+    | 13s | 10 of 10 | 611 | 940 | 0 | 0 | 2 |
+    | 13L-22L | 10 of 10 | 618 | 940 | 0 | 0 | 8 |
+    | 4s-4L | 10 of 10 | 501 | 823 | 0 | 0 | 10 |
+    | 4s-31L | 8 of 10 | 713 | 909 | 2 | 0 | 6 |
+
+  - **Every failure sorted with Q** (`investigations/runway-configs-soak.md`: diagnoses, scenes, all 83 zaps numbered):
+    - Collisions, 4s-31L seeds 5 (K/B/J) and 9 (F, Y and FA): **log.** Lanes within a wingspan that share no junction.
+    - Two pilots stopping for each other for good (zaps A1-A15; also once in the 31s, unreported): **fix, 4.1a.**
+    - Zaps B, C, D, E and G (64): **accept**, the bot's or capacity; read one by one in review-fixes 3.4.
+    - The 22s' 31L crossings held over 10 min (F1-F3), and a ramp pushback and an arrival holding each other (H1): **log.**
+  - **The placements were checked:** every run was replayed, and each configuration's totals matched the sweep's. The two collisions and a
+    stand-off each reproduce from scratch with two aircraft.
+  - **The routine smoke set** (Q): the 31s and 4s at seeds 1-3, seed 1 of each of the other six, and the scoring path: 13 runs, 392 s.
+  - **The sweep** now reports the soak's own gate (`simFaults`) for each run, and a totals line. Seen showing a fault on a `--no-zap` run.
+  - typecheck exit 0; `npm test` **1594 of 1594**. Smoke **13 of 13**: 31s 69, 61, 61 and 4s 55, 55, 56 and 4s-31L 54, as before. New
+    baselines, seed 1: 22L-22R 38, 22s 56, 13s 44, 13L-22L 44, 4s-4L 37. The slow unit tests with all their seeds: 10 of 10.
+  - **Existing test changed** (Q): `smoke-22s-03.smoke.ts` expected a collision at t68128; it now expects a clean run, and passes.
+  - **Not run:** `npm run test:soak` itself; the sweep played its ten sessions, and no sim code changed.
+
 ## In Progress
 
 ## Blocked
@@ -439,9 +468,16 @@ soak of all eight (4.1).
 - **The setup screen no longer scrolls to Start when it opens** (3.7; Q, 2026-12-18: "add the focus fix too"). The card is
   1,247 px tall at 1280×800, and `start.focus()` opened it 448 px down, with the configurations out of view. Start is still
   focused, now with `preventScroll`, so Enter still starts.
+- **4.1 ran on the laptop, not Fly.io** (4.1; Q, 2026-12-19): 97 min for the 80 sessions.
+- **4.1's zaps are grouped, not read one by one** (4.1; Q): review-fixes 3.2 changes the soak's traffic, and its 3.4 reads them then.
+- **`simFaults` and `SOAK_MINUTES` moved from `soak.ts` to `run.ts`** (4.1; not in the plan Q approved): imported from `soak.ts`, they
+  brought its vitest types into the tools' typecheck. `soak.ts` re-exports them, and `soak.test.ts` is unchanged.
+- **The soak doesn't see a stand-off** (4.1): it passes a seed that has one unless an aircraft is zapped. 4.1a adds a report of it.
+- **Logged from 4.1, not scheduled** (Q): the 4s-31L collisions, beside Phase 3's 3A.22 and 3A.23; the 22s' long-held 31L crossings,
+  to watch for in 4.2; the ramp lock at T8's S. They're in the investigation file, not Phase 3's PLAN.md, which has Q's uncommitted edits.
+- **`soak()`'s `known` faults have no user now** (4.1): 22s seed 3 was the only one. Left in place.
 
 ## Next Up
 
-- 4.1 — The full soak, all eight: 10 seeds × 180 min at each configuration's peak through `soak-sweep --config`, every
-  failure sorted with Q, and the routine smoke set settled. Its dependencies (1.3–1.6, 3.1–3.6) are done. Running the seeds
-  on Fly.io costs money and needs Q's go-ahead; on the laptop it's about 2 h 40 min.
+- 4.1a — Two pilots stop for each other and neither goes: fix it in `src/sim/traffic.ts`, starting from the B/J scene in
+  `investigations/runway-configs-soak.md` as a failing test. It changes pilots' behaviour everywhere, so baselines may move. Then 4.2, Q plays them.

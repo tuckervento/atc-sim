@@ -266,10 +266,25 @@ no unaccepted failure; its smoke is 3 of 3; ATIS names its runways with a wind t
     four workers. Four workers are no faster than the default seven (950 s, 901 s). Not measured on a Fly CPU. Use dedicated CPUs: the voice server's shared size is throttled under
     steady load. It costs money, so it needs Q's go-ahead.
 
+- [ ] **4.1a — Two pilots stop for each other and neither goes** (added 2026-12-19, Q, from 4.1's soak)
+  - Why: at a junction, two stopped aircraft in each other's way start and stop every 0.2 s for as long as they're left.
+    14 in 28 soak runs, 13 at K/B/J (22s, 4s-4L, 4s-31L), one in the default 31s (P/MD, seed 3). It caused zaps A1-A15. Neither the
+    gridlock rule nor the soak reports it. `investigations/runway-configs-soak.md`, finding 3.
+  - Scope: in `src/sim/traffic.ts`, once one of the two is let go first it keeps going (`goesFirst`, `inBox`: the one that
+    starts stops counting as `waiting`, so the other is put first again). That cause is read from the code, so test it first. The soak
+    or the harness reports a stand-off if one happens again.
+  - Depends on: 4.1
+  - Acceptance: starts from the two-aircraft B/J scene in the investigation file as a failing test; both get through without
+    touching. The existing converging, K/B/J and B/Q tests still pass. The 31s soak 10 of 10; the 22s, 4s-4L and 4s-31L swept again,
+    with no stand-off and no new kind of collision, and takeoffs and zaps beside 4.1's table.
+  - Context: pilots' behaviour changes everywhere, so every takeoff baseline may move. Read the header of `traffic.ts` first, and
+    `investigations/best-fit-gridlock.md`: the "waiter goes first" rule is there for a reason (C3 seed 2, 3A.10). Findings 1 and 2, the
+    collisions, are a different cause and stay out of scope (Q).
+
 - [ ] **4.2 — Q plays them**
   - Scope: Q plays each new configuration. Notes go to an investigation file, and fixes become new
     tasks.
-  - Depends on: 3.7, 4.1
+  - Depends on: 3.7, 4.1, 4.1a
   - Acceptance: Q's verdict on each of the six is recorded in STATUS.
 
 ## Parallelizable Tracks

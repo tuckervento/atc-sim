@@ -17,6 +17,11 @@
 // ground-only gridlock, to break it (Q, 2026-11-22). `--no-zap`: stop at the
 // first, as `npm run test:soak` does. A zap is a failure to read, not a pass.
 //
+// Each run also gets the soak's own gate, `simFaults` (src/web/soak/run.ts): its failure, a jam only
+// tower or ramp can break, a takeoff outside its release window, a run that stopped short. A seed passes
+// with none, and the last line counts the passes (runway-configs 4.1). To play what `npm run test:soak`
+// plays, also give its release times and traffic manager: `--releases 0.4 --traffic-manager peak`.
+//
 // Exit codes: 0 = every run ran (its failures are results), 1 = a run crashed, 2 = usage.
 
 import { spawn } from 'node:child_process';
@@ -29,7 +34,7 @@ import type { SessionEndCause } from '../src/sim/world.ts';
 import { KJFK_FLOWS } from '../src/sim/test/kjfk-flows.ts';
 import type { Zap } from '../src/sim/test/harness.ts';
 import { MISSED_WINDOWS, type MissedWindows } from '../src/sim/release.ts';
-import { runSession } from '../src/web/soak/run.ts';
+import { runSession, simFaults } from '../src/web/soak/run.ts';
 import { RELEASE_LATE_S, trafficManagerFor } from '../src/web/game/traffic.ts';
 import { peakRates, scaledRates } from '../src/web/soak/traffic.ts';
 
@@ -41,6 +46,8 @@ const FILL_MIN = 20;
 
 /** One run's record (the child's JSON line). */
 interface Run {
+  /** KJFK's configuration it played. */
+  configuration: string;
   load: number;
   seed: number;
   minutesAsked: number;
@@ -48,6 +55,8 @@ interface Run {
   failure: string | null;
   cause: SessionEndCause | null;
   sort: string;
+  /** The soak's gate (run.ts `simFaults`): empty for a pass. */
+  faults: string[];
   counts: Record<string, number>;
   stuck: { callsign: string; bound: string; since: number; tick: number; state: string }[];
   /** Stuck aircraft removed so the run could go on (zapping on), in order. */
@@ -110,6 +119,7 @@ function runOne(load: number, seed: number, minutes: number, zap: boolean, { rel
   const takeoffTicks = r.sim.world.score.departures.map((d) => d.tick);
   const steady = r.minutes <= FILL_MIN ? null : (takeoffTicks.filter((t) => t >= FILL_MIN * 600).length / (r.minutes - FILL_MIN)) * 60;
   return {
+    configuration: r.sim.tower.configuration?.id ?? '?',
     load,
     seed,
     minutesAsked: minutes,
@@ -117,6 +127,7 @@ function runOne(load: number, seed: number, minutes: number, zap: boolean, { rel
     failure: r.failure,
     cause,
     sort: sortOf(r.failure, cause),
+    faults: simFaults(r, minutes),
     counts: r.report.counts,
     stuck: r.report.stuck,
     zaps: r.report.zaps,
@@ -141,7 +152,15 @@ function line(r: Run): string {
   const steady = r.steadyTakeoffsPerHour === null ? '' : ` (${r.steadyTakeoffsPerHour.toFixed(1)}/h after ${FILL_MIN} min)`;
   const zaps = r.zapped ? `; zaps ${r.zaps.length}` : '';
   const head = `load ${r.load} seed ${r.seed}: ${r.minutes.toFixed(1)} min; ${took}${steady}, landed ${r.counts['landed'] ?? 0}, at gate ${r.counts['atGate'] ?? 0}, go-arounds ${r.goArounds}, crossings cancelled ${r.bot.cancelledCrossings}; [${r.sort}] ${r.failure ?? 'no failure'}${zaps}; wall ${r.wallS.toFixed(0)} s`;
-  return [head, ...r.zaps.map(zapLine)].join('\n');
+  return [head, ...r.faults.map((f) => `  sim fault: ${f}`), ...r.zaps.map(zapLine)].join('\n');
+}
+
+/** All the runs, in one line. A seed passes with no sim fault, zapped or not. */
+function totals(runs: readonly Run[]): string {
+  const sum = (of: (r: Run) => number) => runs.reduce((n, r) => n + of(r), 0);
+  const took = sum((r) => Object.values(r.tookOffBy).reduce((a, b) => a + b, 0));
+  const configurations = [...new Set(runs.map((r) => r.configuration))].join(', ');
+  return `${configurations}: ${runs.filter((r) => r.faults.length === 0).length} of ${runs.length} passed; took off ${took}, landed ${sum((r) => r.counts['landed'] ?? 0)}; collisions ${sum((r) => (r.cause?.kind === 'collision' ? 1 : 0))}, gridlocks ${sum((r) => (r.failure?.startsWith('gridlock') ? 1 : 0))}, jammed ${sum((r) => r.jammed)}, zaps ${sum((r) => r.zaps.length)}`;
 }
 
 /** A zap: who, why, and how many came before it (what follows a zap is read with that in mind). */
@@ -193,7 +212,7 @@ async function main(argv: string[]): Promise<number> {
   for (let i = 0; i < args.length; i += 2) {
     const [k, v] = [args[i], args[i + 1]];
     if (k === undefined || !k.startsWith('--') || v === undefined) {
-      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]] [--misses strict|late|short] [--config 31s|4s]');
+      console.error('usage: npm run soak-sweep -- --loads 0.5,0.75,1 --seeds 1-10 [--minutes 180] [--jobs N] [--out runs.jsonl] [--no-zap] [--releases 0.3] [--traffic-manager busy|peak [--ground-stops on]] [--misses strict|late|short] [--config 31s|4s|22L-22R|…]');
       return 2;
     }
     opts.set(k.slice(2), v);
@@ -236,8 +255,9 @@ async function main(argv: string[]): Promise<number> {
   runs.sort((a, b) => a.load - b.load || a.seed - b.seed);
   const out = opts.get('out');
   if (out !== undefined) writeFileSync(out, runs.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  console.info(`\nload | seed | minutes | sort | failure${zap ? ' | zaps' : ''}`);
-  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.failure ?? ''}${zap ? ` | ${r.zaps.map((z) => z.callsign).join(', ')}` : ''}${r.releases ? ` | missed ${r.releases.missed} (${r.releases.flights} flights)` : ''}${r.trafficManager ? ` | ${r.trafficManager.groundStops} stops, ${r.trafficManager.newReleases} new releases, ${r.trafficManager.parks} parked` : ''}`);
+  console.info(`\nload | seed | minutes | sort | sim faults${zap ? ' | zaps' : ''}`);
+  for (const r of runs) console.info(`${r.load} | ${r.seed} | ${r.minutes.toFixed(1)} | ${r.sort} | ${r.faults.join('; ')}${zap ? ` | ${r.zaps.map((z) => z.callsign).join(', ')}` : ''}${r.releases ? ` | missed ${r.releases.missed} (${r.releases.flights} flights)` : ''}${r.trafficManager ? ` | ${r.trafficManager.groundStops} stops, ${r.trafficManager.newReleases} new releases, ${r.trafficManager.parks} parked` : ''}`);
+  if (runs.length > 0) console.info(`\n${totals(runs)}${crashed === 0 ? '' : `; ${crashed} crashed`}`);
   return crashed === 0 ? 0 : 1;
 }
 

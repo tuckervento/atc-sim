@@ -233,6 +233,26 @@ export function runSession(options: RunOptions): RunResult {
   };
 }
 
+/** How long the soak plays each seed, sim minutes (soak.ts). */
+export const SOAK_MINUTES = 180;
+
+/**
+ * The run's sim faults, empty for a pass (1.14's gate; Q, 2026-11-22: only what's the sim's by
+ * its cause alone). With zapping on, a run's failure is only a collision, a gridlock with tower's
+ * or ramp's aircraft in it, a lost aircraft, an unauthorized crossing, the bot or runner throwing,
+ * or too many zaps. Then each stuck bound only tower or ramp can break (`jammed`), zapped or not,
+ * each departure that rolled outside its release window (3B.7), and a run that stopped short. Stuck and ground-gridlock zaps aren't faults here: the soak line
+ * lists them for a person to classify (investigations/1.14-zap-sweep.md).
+ */
+export function simFaults(r: Pick<RunResult, 'failure' | 'minutes' | 'rolledOutside'> & { report: Pick<RunResult['report'], 'jammed'> }, minutes = SOAK_MINUTES): string[] {
+  const faults: string[] = [];
+  if (r.failure !== null) faults.push(r.failure);
+  for (const j of r.report.jammed) faults.push(`jammed: ${j.callsign}, ${j.bound}, since tick ${j.since}, ${j.state}`);
+  for (const o of r.rolledOutside) faults.push(`rolled outside its release window: ${o.callsign} at tick ${o.tick}, release ${o.releaseTick}`);
+  if (Math.abs(r.minutes - minutes) > 1e-6) faults.push(`ran ${r.minutes.toFixed(1)} of ${minutes} min`);
+  return faults;
+}
+
 /** Removes an aircraft from the sim and the bot, and tells the harness: a zap (the header). */
 function zap(sim: Sim, bot: Bot, harness: Harness, callsign: string, cause: 'stuck' | 'gridlock' = 'stuck', others: readonly string[] = []): void {
   removeAircraft(sim, callsign);
