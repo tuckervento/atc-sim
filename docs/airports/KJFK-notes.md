@@ -417,7 +417,7 @@ Every exit faces 4L/22R, so every arrival crosses it.
 
 Every ramp comes in by N and P, passing PC, PD and PE. Plain `taxi 13R via N P` goes to the full-length line.
 
-#### Departing 31L past the 4L crossing (`22s`, `4s-31L` only)
+#### Departing 31L past the 4L crossing (`22s`: K, KD, KE; `4s-31L`: K4, KD, KE)
 
 - **26, `line31L-K`:** K. Hold `h45352539`.
   - Edges, back to front: `w1355659410-n1743802426-n1743722042`, `w1355659410-n1743722042-n45352539`
@@ -428,6 +428,10 @@ Every ramp comes in by N and P, passing PC, PD and PE. Plain `taxi 13R via N P` 
 - **35, `line31L-KE`:** KE. Hold `h5969626554`.
   - Edges, back to front: `w5786872-n5969626554-n45369878`
   - Ways out: B at `n45369878` by `w5786355-n45369878-n45352239`
+- **`line31L-K4`** (3.6, Q; not on 2.1's sheet): K4, lining up from KE's south side. Hold `h5969626555`. About 330 m.
+  - Edges, back to front: `w551324788-n4057398142-n5969626556`, `w551324788-n5969626556-n4057398141`, `w5786872-n4057398141-n5969626555`
+  - Ways out: K at `n4057398142` by `w162510739-n4057398142-n4059009286`
+  - It comes in by K, crossing 31L at K, so every departure to it crosses 31L once.
 
 - These replace 31L's other lines in these two configurations, and must not appear in the 31s or 4s: each lists its own
   (`departureLines`, 2.3), the 31s and 4s too, since a configuration with no list uses every line of the end.
@@ -529,6 +533,38 @@ Land 4R and 4L, depart 4L: the 4s' exits for 4R, and 4L's eight exits from the t
   trips work said plainly.
 - **The 4s don't change:** they don't land 4L, so its exits aren't theirs (tower and the bot read exits only for the
   configuration's landing ends).
+
+### 4s-31L in the data (runway-configs 3.6, 2026-12-18)
+
+Land 4R and 4L, depart 4L and 31L: 4s-4L's runways and exits, with 31L departing from `line31L-K4`, KD and KE (above).
+- **K4's line, not K's** (Q): every 4L departure crosses 31L at K and runs south on K, through the front of K's line. The
+  K4 line also crosses at K, queues on K4 and lines up from KE's south side. It comes first in the data, so the test
+  bot aims at it (routes.ts `goalOf` takes an end's first line).
+- **The bot overflows** from K4's line to KD, then KE, by length, nose to tail (`bot.ts` `OVERFLOW_FROM`, Q). In play,
+  which line is the player's.
+- **T4's KF and KG to the K4 line go the long way said plainly** (Q accepted, #68 and #69): `taxi 31L via KF L:A J R:K
+  R:K4 R:KE`, 1,079 m against 477 m. The short way, `KF B KE`, crosses 31L on KE and meets the line's hold from the
+  runway side.
+- **The crossing at K needed tower's room to be kept** (`docs/plans/crossings/`): before it, a plane that crossed 31L at K
+  could stop with its body on 31L, behind the K4 line's back, and hold that line's takeoff, so sizing seeds 1 and 2
+  locked up (`investigations/crossing-room.md`).
+- **Peak 24 arrivals on 4R, 12 on 4L and 30 departures an hour, [Unverified]**, sized in the sim. Two departing ends let
+  10 out at once, as in the 22s. Sized with the soak's settings (`soak-sweep --config 4s-31L --minutes 120 --releases
+  0.4 --traffic-manager peak`, seeds 1-3):
+
+  | 4R + 4L | Departures | 4L | Takeoffs | Landings | Zaps |
+  |---|---|---|---|---|---|
+  | **24 + 12** | **30** | **interleaved** | **54, 55, 57** | **70, 70, 70** | none |
+  | 24 + 12 | 30 | arrivals first | 55, 56, 54 | 70, 70, 70 | none |
+  | 18 + 18 | 30 | arrivals first | 53, 51, 53 | 69, 68, 70 | seed 1: 5; seed 3: 1 |
+  | 18 + 18 | 30 | interleaved | 54, 54, 54 | 70, 71, 71 | seed 3: 4 |
+  | 27 + 13 | 32 | interleaved | 55, 56, 58 | 78, 79, 79 | seed 1: 2; seed 2: 2 |
+  | 27 + 13 | 32 | arrivals first | 55, 59, 59 | 79, 77, 77 | seed 1: 1 |
+
+  Both 24 + 12 ways ran clean; interleaved had one more takeoff. Most of the other zaps are at J/K and the K/B/J triangle,
+  where 4L's arrivals come up J into K's traffic: more on 4L brings more of them (`investigations/3a20-kjfk-collisions.md`).
+- **The bot avoids** F's connector, as in the 4s and 4s-4L, and J's side of the K/B/J triangle, as in the 22s
+  (`kjfk-flows.ts`). In play both are the player's.
 
 ## Validation now (stage b)
 

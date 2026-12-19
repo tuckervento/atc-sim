@@ -1,17 +1,16 @@
 # STATUS
 
-_Last updated: 2026-12-18 (3.6 unblocked)_
+_Last updated: 2026-12-18 (3.6)_
 
 ## Snapshot
 
-14 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 20 of the audit's 67
-failures are left, all accepted. Five new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
+15 of 18 tasks done. The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
+failures are left, all accepted. All six new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30), whose smoke seed 3 ends on a known
 collision, 3A.23's kind; the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
-one departing runway's metering holds it there); and 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
-takeoffs). ATIS centres its wind between the landing runways. 3.6 (land 4R and 4L, depart 4L and 31L) is committed as
-partial and unblocked: the crossing work it waited on (`docs/plans/crossings/`) is done and Q accepted it in play. 3.7
-and 4.1 wait on 3.6.
+one departing runway's metering holds it there); 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
+takeoffs); and 4s-31L (3.6, peak 24 + 12 and 30, 31L from the K4 line, KD and KE). ATIS centres its wind between the
+landing runways. Next: the setup screen's eight choices (3.7), then the full soak of all eight (4.1).
 
 ## Completed
 
@@ -249,6 +248,25 @@ and 4.1 wait on 3.6.
     `?config=4s-4L&seed=1` plays, "4R ARR · 4L DEP/ARR", OUT 5/5, no console errors.
   - **Not run:** the 31s' and 4s' long soaks (nothing changes for them: the identity check and the smoke).
 
+- [x] 3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L — done 2026-12-18 — verified:
+  - **The data** (committed partial at 38c8edb, unchanged since): 31L from `line31L-K4`, KD and KE; 4s-4L's exits; peak 24
+    + 12 arrivals and 30 departures an hour, 4L interleaved, [Unverified]. KJFK-notes.md, "4s-31L in the data", and the
+    K4 line under "Departing 31L past the 4L crossing".
+  - **Sizing,** 6 settings × seeds 1-3 at the soak's settings: only 24 + 12 / 30 ran clean, both 4L ways; interleaved had
+    54, 55, 57 takeoffs and 70 landings each, one takeoff more than arrivals first. 18 + 18 / 30 and 27 + 13 / 32 zapped
+    stuck planes both ways, most at J/K and the K/B/J triangle, each placed by a probe and logged for 4.1
+    (`investigations/3a20-kjfk-collisions.md`). The committed placeholder stays: `data/` has no diff from HEAD.
+  - **Tests** (in the partial commit, each seen failing first): the data, the session, ATIS, routes, the bot's overflow and
+    the acceptance (`tower.test.ts`: 31L from K4's line rolls with a 4L arrival on short final).
+  - typecheck exit 0; `npm test` **1530 of 1530**; KJFK validates with 0 errors and 0 warnings; `audit-routes` exits 0 with
+    22 failures, all accepted (#68, #69 are 4s-31L's); its 462 arrival trips all work.
+  - Smoke **9 of 9**, with 4s-31L back in the routine set: 31s 69, 61, 61 and 4s 55, 55, 56, crossings task 4's seed for
+    seed; 4s-31L 54, 55, 57 takeoffs, 70 landings each, 0 zaps, as its sizing sweep.
+  - In the browser (headless Chrome): the setup screen lists "Land 4R and 4L, depart 4L and 31L" with peak 36 arrivals and
+    30 departures; `?config=4s-31L&seed=1&level=peak` plays, "4R ARR · 4L DEP/ARR · 31L DEP", OUT 6/10. The one console
+    error is the voice server's refused WebSocket (none running; the page says "Voice off").
+  - **Not run:** the 31s' and 4s' long soaks (no code or data changed for them).
+
 ## In Progress
 
 ## Blocked
@@ -387,21 +405,14 @@ and 4.1 wait on 3.6.
   can reproduce on 4s-31L. `npm run test:smoke` runs 4s-4L's seeds again until 3.6 resumes. 4s-31L's smoke files stay,
   but vitest won't run them by name while the smoke config leaves them out; the repro is `soak-sweep` with the smoke's
   releases and traffic manager (`docs/plans/crossings/PLAN.md`, Gotchas).
+- **4s-31L's peak stays at the placeholder, 24 + 12 and 30, 4L interleaved** (3.6; by the rule in the plan Q approved):
+  the only setting clean on all three seeds, and it beat arrivals first by one takeoff. The plan expected
+  `kjfk.test.ts`'s peak to change; with no data change it didn't, and no existing test changed.
+- **The planned identity check for the 31s and 4s was skipped** (3.6): `data/` has no diff from HEAD and no code changed,
+  so there was nothing to compare.
+- **The 4s-4L smoke left the routine set** (3.6), and 4s-31L's came back.
 
 ## Next Up
 
-- 3.6 — `4s-31L`: land 4R and 4L, depart 4L and 31L — partial; **unblocked 2026-12-18**. It was blocked on tower's
-  crossing room (a plane crossing 31L at K stopped on 31L, holding the K4 line's takeoff: sizing seeds 1 and 2 at
-  36 / 30 locked up; `investigations/crossing-room.md`). The crossings effort is done, all five tasks, and Q accepted
-  it in play (`docs/plans/crossings/STATUS.md`, task 5).
-  - **Committed as partial** (crossings task 1, 2026-12-18): the K4 line and 4s-31L (peak 24 + 12 and 30, a placeholder
-    until sizing); the bot's avoids for 4s-31L and its overflow (`bot.ts` `OVERFLOW_FROM`), with `routes.ts`'s goal for
-    a named line; tests in `kjfk`, `tower` (the acceptance), `session`, `atis`, `routes` and `bot`, each seen failing
-    first; setup and airports lists; smoke files for 4s-31L, kept as the crossings repro but not in the routine set
-    (`vitest.smoke.config.ts` is back on 4s-4L's).
-  - **Q's verdict on the two new trips (2026-12-18): accepted** as #68 and #69 (`kjfk-route-verdicts.ts`;
-    `investigations/junction-audit.md`, Verdicts). T4 KF and KG to the K4 line go the long way said plainly (`taxi 31L
-    via KF L:A J R:K R:K4 R:KE`, 1,079 m against 477 m; KG 1,178 against 575). The short way, `KF B KE`, crosses 31L on
-    KE and meets the line's hold from the runway side. `npm test` 1502 of 1502.
-  - **Left to do:** sizing (from 36 / 30, as in the plan Q approved); notes; the 4s-31L smoke back in
-    `vitest.smoke.config.ts`, 9 of 9 with the 31s and 4s seed for seed; the browser.
+- 3.7 — Eight choices on the setup screen: group them by wind direction, each saying what lands and departs; `31s` stays
+  the default. All six of its dependencies (3.1-3.6) are done.

@@ -74,6 +74,22 @@ hour while it also lands, against about 24 turnarounds an hour, so departures ba
 - Interleaved, 16 + 16, seed 3: UAE7504 behind EIN4094 since t64534 (zapped t70541).
 - Not traced to places or causes: logged for 4.1.
 
+### Stuck planes in 4s-31L's sizing (runway-configs 3.6, 2026-12-18; 120 min, releases 0.4, traffic manager peak)
+
+The peak stayed at 24 + 12 arrivals and 30 departures, 4L interleaved, clean on seeds 1-3 (KJFK-notes.md, "4s-31L in the
+data"). The zaps of the other settings, each placed by a throwaway probe replaying the run to just before the zap:
+- **J/K (n1743802426), a 4L arrival on J heading for A against K's traffic:** 18 + 18 arrivals first, seed 1 (AFR2576,
+  to the K4 line, gridlocked with EVA4847, then CAL6796, TAP2088 and CPA1114 behind them, t58230-63111); 18 + 18
+  interleaved, seed 3 (AFR7503 with KAL6206, t35404); 27 + 13 / 32 both ways, seed 1 (BAW7121 with UAE1765, t17824,
+  the same tick both ways, so 4L's priority isn't in it). The K/J/A collision in BACKLOG is at the same junction.
+- **The K/B/J triangle:** 18 + 18 arrivals first, seed 3 (UAE1335 on K between J and B, behind JBU2633 on J, t61021);
+  27 + 13 / 32 interleaved, seed 2 (ANA2888 on K at J/K, QTR9217 on J, WJA3536 on B at K/B, t29022-29818).
+- **4R arrivals held at 4L's hold lines on F and H** for a crossing approval over 10 min: 18 + 18 interleaved, seed 3
+  (AAL8153 on F, VIR7179 on H, IBE6692 behind on F, t28161-33471). A busier 4L.
+- **Idle with no clearance:** 27 + 13 / 32 interleaved, seed 1, ANA9713 (B77W, a 4R arrival on F, unmoved from t62083,
+  zapped t68091). The bot never gave it a taxi. Not traced.
+- More 4L arrivals bring more traffic up J into K, where every 31L departure to the K4 line and every 4L departure runs.
+
 ## THEORY (the follower)
 
 The footprint rule counts a contact with a body the graph's rules found (here in line) only up to
