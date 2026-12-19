@@ -1,11 +1,12 @@
 # STATUS
 
-_Last updated: 2026-12-18 (1.1)_
+_Last updated: 2026-12-18 (1.2)_
 
 ## Snapshot
 
-1 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
-player's). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.2.
+2 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+player's) and 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
+waiting on them). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.3.
 
 ## Completed
 
@@ -18,6 +19,23 @@ player's). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.2.
   - typecheck exit 0; `npm test` **1534 of 1534**; no existing test's expectation changed.
   - Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as runway-configs 3.7 seed for seed: 31s 69, 61, 61; 4s 55,
     55, 56; 4s-31L 54, 55, 57.
+  - **Not run:** the long soak (nothing moves differently).
+- [x] 1.2 — A gate hold is the player's only if it wouldn't exist without them — done 2026-12-18 — verified:
+  - **The rule** (`metering.ts`): `waitingOnPlayer` lists the departures out that have waited `PLAYER_WAIT_S` on the
+    player (`backupCause`'s old test, as a list); `playersHolds(capacity, out, onPlayer, held)` is how many held
+    departures, oldest first, would have had room without them. Those holds are `player`, the rest `traffic`.
+    `ramp.metering` is `player` while any hold is. Release order is untouched. Header and doc comment rewritten.
+  - **New tests** in `metering.test.ts`: `playersHolds` at capacity 10 with the acceptance's (a) 10/0/2 → 0,
+    (b) 10/2/3 → 2, (c) 10/1/3 → 1, plus 12 out → 0, 9 out → 2, capped at held. And through ramp's real path on TEST
+    (capacity 5): 2 waiting 35 s, 3 fresh, DAL1–3 held → `player`, `player`, `traffic`, one `metering` event
+    (`player`); WAIT1 cleared to taxi → DAL2's record closed and a `traffic` one opened, DAL1's and DAL3's kept
+    (4 records), no `metering` event. Seen failing first on the old code: DAL3 was `player`.
+  - **Changed test:** "the player's while one waits on them…" now checks `waitingOnPlayer` lists `['DAL1']` / `[]`
+    (was `backupCause` `'player'` / `'traffic'`), retitled to match.
+  - typecheck exit 0; `npm test` **1536 of 1536** (1534 + 2).
+  - Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 1.1 seed for seed: 31s 69, 61, 61; 4s 55, 55, 56;
+    4s-31L 54, 55, 57. ATC delay now: 31s 106, 155, 80 min; 4s 62, 73, 104; 4s-31L 7, 46, 18 (1.1's weren't
+    recorded, so no before-figure).
   - **Not run:** the long soak (nothing moves differently).
 
 ## In Progress
@@ -36,7 +54,10 @@ player's). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.2.
 - **A line behind a `taxi-in` arrival is still the player's `line`** (1.1; in the plan Q approved): `behind()` in
   `delay.ts` treats it as it treated `instructions`, and as it treats `gate` (PRD §4.8). So metering's cause and the
   soak are unchanged. Making it the system's would be a separate call for Q.
+- **1.2's capacity-10 cases are arithmetic; the records are tested at capacity 5** (2026-12-18; in the plan Q
+  approved). TEST departs from one end, so its capacity is 5. The acceptance's (a)–(c) are exact on `playersHolds`;
+  the one-record-split claim is tested through ramp on TEST with 5 out and 3 held, rather than a KJFK scene of 10.
 
 ## Next Up
 
-- 1.2 — A gate hold is the player's only if it wouldn't exist without them
+- 1.3 — Strips mark and time who needs the player

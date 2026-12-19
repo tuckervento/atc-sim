@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { backupCause, departureDemand, METER_PER_END, meterCapacity, PLAYER_WAIT_S } from './metering.ts';
+import { departureDemand, METER_PER_END, meterCapacity, PLAYER_WAIT_S, playersHolds, waitingOnPlayer } from './metering.ts';
 import { TICK_HZ } from './movement.ts';
-import { addAircraft, applyCommand, createSim, getAircraft, step, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, getGateHolds, step, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
+import { waitingOf } from './waiting.ts';
+import { edgesAt } from '../airport/graph.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
 
@@ -59,10 +61,71 @@ describe("ramp metering: whose the backup is (3B.6: what's charged to the player
     return sim;
   }
 
-  it("the player's while one waits on them; not one held for a release it's early for", () => {
+  it("how many holds are the player's, capacity 10: those that would have had room without the ones waiting on the player (review-fixes 1.2)", () => {
+    // (a) 10 out, none waiting on the player, 2 held: both traffic's.
+    expect(playersHolds(10, 10, 0, 2)).toBe(0);
+    // (b) 10 out, 2 of them waiting on the player, 3 held: the 2 oldest the player's, the third traffic's.
+    expect(playersHolds(10, 10, 2, 3)).toBe(2);
+    // (c) the player answers one of the two: one hold stays theirs.
+    expect(playersHolds(10, 10, 1, 3)).toBe(1);
+    // 12 out, 2 waiting on the player: 10 would still be out, so no hold would be gone without them.
+    expect(playersHolds(10, 12, 2, 3)).toBe(0);
+    // 9 out, 2 waiting on the player, 3 held (one place free, so one released): 2 of the held would have had room.
+    expect(playersHolds(10, 9, 2, 3)).toBe(2);
+    // Never more than are held.
+    expect(playersHolds(10, 10, 5, 2)).toBe(2);
+  });
+
+  it("each hold its own: the player's only if it wouldn't exist without the ones waiting on them; answering one changes one record (review-fixes 1.2)", () => {
+    // TEST departs from one end: capacity 5. WAIT1 and WAIT2 wait on the player (no clearance) for over
+    // PLAYER_WAIT_S; three more come out just before DAL1–DAL3 come due, so 5 are out and 3 are held.
+    // Without the two waiting, 3 would be out and 2 released: DAL1 and DAL2's holds are the player's, DAL3's traffic's.
+    const sim = createSim(TEST, { seed: 1 });
+    expect(meterCapacity(sim)).toBe(5);
+    addAircraft(sim, { callsign: 'WAIT1', type: 'A320', at: { kind: 'node', node: 'aH2', arrivedVia: 'r2A-aH2' } });
+    const stage = (callsign: string, node: string): void => {
+      const via = edgesAt(TEST, node)[0];
+      if (!via) throw new Error(`no edge at ${node}`);
+      addAircraft(sim, { callsign, type: 'A320', at: { kind: 'node', node, arrivedVia: via.id } });
+    };
+    stage('WAIT2', 'aW');
+    for (const [i, gate] of ['T1-1', 'T1-2', 'T2-B1'].entries()) addAircraft(sim, { callsign: `DAL${i + 1}`, type: 'A320', at: { kind: 'gate', gate } });
+    for (const r of sim.world.ramp.aircraft) r.readyTick = null;
+    step(sim, (PLAYER_WAIT_S + 5) * TICK_HZ);
+    for (const [i, node] of ['aK', 'a7', 'aD'].entries()) stage(`OUT${i}`, node);
+    for (const [i, r] of sim.world.ramp.aircraft.entries()) r.readyTick = sim.world.tick + 1 + i;
+    drainEvents(sim);
+    step(sim, 5);
+    const first = getGateHolds(sim).map((h) => ({ ...h }));
+    expect(first.map((h) => [h.callsign, h.cause, h.toTick])).toEqual([
+      ['DAL1', 'player', null],
+      ['DAL2', 'player', null],
+      ['DAL3', 'traffic', null],
+    ]);
+    const from = (callsign: string): number => first.find((h) => h.callsign === callsign)?.fromTick ?? NaN;
+    expect(drainEvents(sim).filter((e) => e.type === 'metering').map((e) => e.type === 'metering' && e.cause)).toEqual(['player']);
+    // The player answers WAIT1: it taxis, waiting on no one. Without WAIT2 alone, one more would be released: DAL1's.
+    const parsed = parseTerse('WAIT1 taxi pad via L:P1');
+    if (!parsed.ok) throw new Error(parsed.error.message);
+    applyCommand(sim, parsed.command);
+    step(sim, 10);
+    expect(waitingOf(sim, 'WAIT1')).toBeNull();
+    const holds = getGateHolds(sim);
+    const changed = holds.find((h) => h.callsign === 'DAL2' && h.toTick !== null);
+    if (!changed?.toTick) throw new Error('DAL2: no closed hold');
+    expect(holds.map((h) => [h.callsign, h.cause, h.fromTick, h.toTick])).toEqual([
+      ['DAL1', 'player', from('DAL1'), null],
+      ['DAL2', 'player', from('DAL2'), changed.toTick],
+      ['DAL3', 'traffic', from('DAL3'), null],
+      ['DAL2', 'traffic', changed.toTick, null],
+    ]);
+    expect(drainEvents(sim).filter((e) => e.type === 'metering')).toEqual([]);
+  });
+
+  it("waiting on the player: one told to hold for over PLAYER_WAIT_S; not one held for a release it's early for", () => {
     const waiting = held(null);
-    expect(backupCause(waiting, departureDemand(waiting))).toBe('player');
+    expect(waitingOnPlayer(waiting, departureDemand(waiting)).map((a) => a.callsign)).toEqual(['DAL1']);
     const early = held({ tick: 20_000 });
-    expect(backupCause(early, departureDemand(early))).toBe('traffic');
+    expect(waitingOnPlayer(early, departureDemand(early))).toEqual([]);
   });
 });
