@@ -14,7 +14,7 @@
 // - One that couldn't go yet whatever the player did (`cantGo`): the system's, wherever it waits.
 //   But not if it waits for a new release time the player's own miss brought: that's theirs.
 // - Its own wait: the player's for an answer, a handoff, a hold, a crossing tower hasn't been asked
-//   for or that's theirs alone (a runway not in use; crossings 3), a tug; the system's for tower (its line, a crossing it holds), a gate, a ground stop; a gate
+//   for or that's theirs alone (a runway not in use; crossings 3), a tug; the system's for tower (its line, a crossing it holds), a gate, ramp taking it in, a ground stop; a gate
 //   hold's by its recorded cause.
 // - Stuck behind another: by whoever is at the head of that line (`behind`).
 //
@@ -139,6 +139,7 @@ function ownCharge(w: WaitReason): Charge | null {
     case 'gate-hold':
       return w.cause === 'player' ? yours('gate-hold') : SYSTEM;
     case 'gate':
+    case 'taxi-in':
     case 'ground-stop':
     case 'departure-queue':
       return SYSTEM;

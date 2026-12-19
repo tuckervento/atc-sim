@@ -3,6 +3,8 @@
 // assignment, awaiting takeoff slot)"). Read only: nothing here moves differently.
 
 import { describe, expect, it } from 'vitest';
+import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
+import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { indexAirport } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
@@ -10,8 +12,10 @@ import { addAircraft, applyCommand, createSim, drainEvents, step, waitingOf, typ
 import { parseTerse } from './terse.ts';
 import { TICK_HZ } from './movement.ts';
 import { TUG_DELAY_S } from './tow.ts';
+import { chargeOf, needsPlayer } from './delay.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
+const KJFK = indexAirport(loadAirport(kjfkBase, kjfkOverrides));
 
 /** Applies a terse command, which must parse. */
 function transmit(sim: Sim, text: string): void {
@@ -176,6 +180,37 @@ describe('waitingOf', () => {
     runUntil(sim, (e) => e.type === 'ramp-waiting', 100);
     step(sim, 1);
     expect(waitingOf(sim, 'BAW1')).toEqual({ kind: 'gate', terminal: 'T2', sinceTick: arrived?.tick });
+  });
+
+  it("at a ramp entrance, handed to ramp and given a gate, but not yet taken in (another ramp movement in its way in): waiting on ramp, the system's, not the player's (KJFK, two A320s to T4 via KG; review-fixes 1.1)", () => {
+    // remove-aircraft.test.ts's recipe: KG's stub foot, n9316949012; the second arrives while the
+    // first is still on its way in. (On TEST T2 the second is taken in at once.)
+    const sim = createSim(KJFK, { seed: 1 });
+    const phaseOf = (callsign: string) => sim.world.ramp.aircraft.find((r) => r.callsign === callsign)?.phase;
+    const toKG = (callsign: string) => {
+      addAircraft(sim, { callsign, type: 'A320', role: 'arrival', terminal: 'T4', at: { kind: 'node', node: 'n9316949012', arrivedVia: null } });
+      transmit(sim, `${callsign} taxi ramp via KG, monitor ramp`);
+    };
+    toKG('DAL1');
+    for (let t = 0; t < 6000 && phaseOf('DAL1') !== 'taxi-in'; t++) step(sim, 1);
+    expect(phaseOf('DAL1'), 'DAL1 taken in').toBe('taxi-in');
+    step(sim, 150); // clear of the foot
+    toKG('DAL2');
+    let arrived: number | null = null;
+    for (let t = 0; t < 6000 && phaseOf('DAL2') === undefined; t++) {
+      step(sim, 1);
+      for (const e of drainEvents(sim)) if (e.type === 'arrived' && e.callsign === 'DAL2') arrived = e.tick;
+    }
+    step(sim, 10);
+    // Given a gate, held for it, still ground's: ramp hasn't admitted its way in yet.
+    const record = sim.world.ramp.aircraft.find((r) => r.callsign === 'DAL2');
+    expect(record?.phase, 'DAL2 called, not taken in').toBe('called');
+    const dal2 = sim.world.aircraft.find((a) => a.callsign === 'DAL2');
+    if (!dal2 || !record || arrived === null) throw new Error('DAL2 missing, or never arrived');
+    expect(dal2.controller).toBe('ground');
+    expect(waitingOf(sim, 'DAL2')).toEqual({ kind: 'taxi-in', gate: record.gate, sinceTick: arrived });
+    expect(chargeOf(sim, dal2)).toEqual({ to: 'system' });
+    expect(needsPlayer(sim)).not.toContain('DAL2');
   });
 
   it("in the departure queue behind a departure: lined up in its pause, then held for spacing until the tick it rolls (TEST 27)", () => {

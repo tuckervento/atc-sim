@@ -13,7 +13,7 @@
 // reason at that stop: a crossing requested, then held, is one wait.
 
 import type { HoldShortTarget } from './commands.ts';
-import type { HoldShortId, RunwayEndDesignator, TerminalId } from '../airport/types.ts';
+import type { GateId, HoldShortId, RunwayEndDesignator, TerminalId } from '../airport/types.ts';
 import { departureHold } from './still-holding.ts';
 import { nextStop, nodeAt } from './stops.ts';
 import { crossingOnRoute, designators, needsTower } from './tower.ts';
@@ -40,6 +40,11 @@ export type WaitReason =
   | { kind: 'departure-queue'; runwayEnd: RunwayEndDesignator; hold: DepartureHold | null }
   /** At a ramp entrance, handed to ramp, with no gate it can take. */
   | { kind: 'gate'; terminal: TerminalId | null }
+  /**
+   * At a ramp entrance, handed to ramp and given `gate`, still ground's: ramp hasn't taken it in yet, as another
+   * ramp movement is in its way in (ramp.ts, phase `called`). Ramp's to end, not the player's (review-fixes 1.1).
+   */
+  | { kind: 'taxi-in'; gate: GateId }
   /** At its departure hold or ramp entrance, not yet handed to tower or ramp. */
   | { kind: 'handoff'; facility: 'tower' | 'ramp' }
   /** Ground's, with no clearance or at the end of one. */
@@ -89,6 +94,8 @@ function reasonOf(sim: Sim, ac: Aircraft): WaitReason | null {
   const departure = sim.world.tower.departures.find((d) => d.callsign === ac.callsign);
   if (departure) return { kind: 'departure-queue', runwayEnd: departure.runwayEnd, hold: departure.hold };
   if (sim.world.ramp.waiting.some((w) => w.callsign === ac.callsign)) return { kind: 'gate', terminal: ac.terminal };
+  const called = sim.world.ramp.aircraft.find((r) => r.callsign === ac.callsign && r.phase === 'called');
+  if (called) return { kind: 'taxi-in', gate: called.gate };
   if (ac.controller !== 'ground') return null;
   if (departureHold(sim, ac) !== null && ac.advisories.handoff?.facility !== 'tower') return { kind: 'handoff', facility: 'tower' };
   if (atRampEntrance(ac) && ac.advisories.handoff?.facility !== 'ramp') return { kind: 'handoff', facility: 'ramp' };

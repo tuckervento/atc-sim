@@ -143,6 +143,7 @@ function waitText(w: Waiting, tick: number): string {
     case 'hold-short': return `holding short of ${w.target.kind === 'runway' ? 'runway ' : ''}${w.target.name}, until you say "continue"`;
     case 'departure-queue': return `awaiting takeoff slot, runway ${w.runwayEnd}${w.hold === null ? '' : `: ${holdText(w.hold)}`}`;
     case 'gate': return `awaiting gate assignment${w.terminal === null ? '' : ` at ${w.terminal}`}`;
+    case 'taxi-in': return `handed to ramp, gate ${w.gate}: waiting for ramp to take it in`;
     case 'handoff': return `awaiting handoff to ${w.facility}`;
     case 'instructions': return 'awaiting instructions';
     case 'ground-stop': return `held at the gate: ground stop ${w.destination}`;

@@ -137,6 +137,7 @@ describe('cardLines: waiting', () => {
     [{ kind: 'departure-queue', runwayEnd: '31L', hold: { kind: 'rolling' }, sinceTick: 0 }, 'awaiting takeoff slot, runway 31L: lined up, about to roll'],
     [{ kind: 'gate', terminal: 'T4', sinceTick: 0 }, 'awaiting gate assignment at T4'],
     [{ kind: 'gate', terminal: null, sinceTick: 0 }, 'awaiting gate assignment'],
+    [{ kind: 'taxi-in', gate: 'T2-B1', sinceTick: 0 }, 'handed to ramp, gate T2-B1: waiting for ramp to take it in'],
     [{ kind: 'handoff', facility: 'tower', sinceTick: 0 }, 'awaiting handoff to tower'],
     [{ kind: 'handoff', facility: 'ramp', sinceTick: 0 }, 'awaiting handoff to ramp'],
     [{ kind: 'instructions', sinceTick: 0 }, 'awaiting instructions'],
