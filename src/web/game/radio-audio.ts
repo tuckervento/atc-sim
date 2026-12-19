@@ -4,8 +4,9 @@
 // plays gaplessly while it's still streaming in.
 //
 // Where the audio comes from is injected (`source`): 2.5 points it at the voice server's
-// `speak`. A clip's audio is fetched when the radio queues it (`load`), kept while the line
-// waits its turn and if pause cuts it (it plays again from the start), and dropped on `release`.
+// `speak`. A clip's audio is fetched when the radio asks for it (`load`: a readback as it's answered,
+// a call when it's next to air), kept while the line waits its turn and if pause cuts it (it plays
+// again from the start), and dropped on `release`.
 //
 // Lines already heard (2.12): a say-again's reply is the pilot's last line again, word for word,
 // in the same voice. So the finished audio of each line that played through without an error is

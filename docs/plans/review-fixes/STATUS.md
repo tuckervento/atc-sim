@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-19 (2.2)_
+_Last updated: 2026-12-19 (2.3)_
 
 ## Snapshot
 
-9 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+10 of 21 tasks done. Phase 1: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
@@ -12,8 +12,9 @@ and the radio until the player resumes), 1.5 (a missed window is judged by tower
 that's later than the fixed guess), 1.6 (a frame measured at peak; the strips no longer take 30 ms twice a second, and
 a paused game doesn't redraw) and 1.7 (closed, not built: the map draws in half the time that would have called for it).
 Phase 2, the voice loop: 2.1 (a spoken taxi with no destination or hold-short gets the pilot asking for one, not "say
-again") and 2.2 (the interpreter gets one real request when voice connects, so the player's first transmission isn't the slow
-first one; the saving isn't measured yet). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.3.
+again"), 2.2 (the interpreter gets one real request when voice connects, so the player's first transmission isn't the slow
+first one; the saving isn't measured yet) and 2.3 (a pilot's call is fetched when it's next to air, so one dropped before then
+costs nothing). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 2.4.
 
 ## Completed
 
@@ -161,6 +162,25 @@ first one; the saving isn't measured yet). 3.2–3.4 and 4.1 wait for runway-con
     note's table; the note says how.
   - **Not run:** the long soak (nothing in `src/sim/` changed).
 
+- [x] 2.3 — A pilot's call is fetched when it is next to air — done 2026-12-19 — verified:
+  - **The rule** (`radio.ts`): `say` queues a call unloaded; it loads at the head of the calls once nothing is playing, the mic is up,
+    no reply is due and the game isn't paused, which is when its hold starts. A readback still loads as it's answered.
+    `dropQueued` releases only what was loaded. No server, protocol or prompt change.
+  - **Expected saving, estimated from the saved voice logs** (10 sessions, about 1,900 speak requests; their timings replayed under each
+    rule): speech characters paid for and never aired go from 14.2% to 4.1%.
+  - **Start times are unchanged:** the old and new `radio.ts` driven by the same 5,000 random sequences of calls, drops, keys,
+    replies and pauses (555,582 starts, ends and cuts): no difference, and no clip loaded twice, or played or released unloaded.
+  - **New tests, 3**, each seen failing first, or against the old `radio.ts`: `radio.test.ts` 2 (three calls, one load at a time; a
+    loaded call dropped in its hold), `voice.test.ts` 1 (a typed command to a flight whose call waits: no request for that call).
+  - **Changed tests, 2**, both in `radio.test.ts` and retitled: "loads every line the moment it is queued" now has the waiting call load
+    when the readback ends (was 0); "drops a speaker's queued calls (P.16)" now has the dropped calls never loaded or released
+    (were released at 0).
+  - typecheck exit 0; `npm test` **1578 of 1578** (1575 + 3). Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs as 2.2 seed
+    for seed: 31s 69, 61, 61; 4s 55, 55, 56; 4s-31L 54, 55, 57. The same 5 zaps.
+  - **Not checked, for Q:** the real saving, and that calls sound the same. From the next voice session's log: the `chars` of its `speak`
+    requests, less the text of its `line` rows (each clip once, `replayed` ones left out), over the same `chars`.
+  - **Not run:** the long soak (nothing in `src/sim/` changed); a browser or paid voice run.
+
 ## In Progress
 
 
@@ -229,8 +249,16 @@ first one; the saving isn't measured yet). 3.2–3.4 and 4.1 wait for runway-con
   2.5's acceptance names it too.
 - **`npm run voice-report` counts the priming request** (2.2; in the plan Q approved): one more in the interpreter line's count and
   in the spend than there are transmissions.
+- **2.3: a drop loads the next call at once** (2026-12-19; in the plan Q approved; PLAN doesn't mention the case): without it, the call
+  behind a dropped one loaded only as its hold ended.
+- **2.3: a call can be heard about 0.2 s later than before** (in the plan Q approved), when it reaches the head with its hold already
+  over, such as behind a slow transmission that got no answer: it's then loaded and played together.
+- **2.3 leaves about 4% still paid for and not aired** (in the plan Q approved): calls dropped during their own hold. Loading 1.5 to 2.5 s
+  before airing would leave 2.1 to 2.5%, for a second timer and less room for a slow voice. Not scheduled.
+- **Clip numbers in a voice log no longer count requests** (2.3): a call dropped before it loads uses a number and has no `speak` request.
 
 ## Next Up
 
-- 2.3 — A pilot's call is fetched when it is next to air: `say` queues it unloaded, and it loads at the head of the queue, so a call
-  dropped before its turn is never paid for. Depends on nothing.
+- 2.4 — The browser gives up on a request that doesn't answer: deadlines on a speech-to-text turn's end, on `interpret` and on a
+  line's first audio, each just over the server's own, and a throw while applying a transmission still settles its reply slot.
+  Depends on nothing.

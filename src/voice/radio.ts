@@ -16,6 +16,10 @@
 //   arrive in, once the mic has been up for MIC_GAP_MS.
 // - A pilot mid-line plays through when the player keys up: keyDown never stops a line.
 // - Calling a pilot drops that pilot's calls still waiting (dropQueued, P.16): a line already airing finishes.
+// - A pilot's call is loaded when it's next to air, not when it's queued (review-fixes 2.3): loading is
+//   paid for, and a call dropped before its turn then costs nothing. Next to air is at the head of the
+//   calls with nothing playing, the mic up, no reply due and no pause: when its hold starts, so the hold covers
+//   the wait for its first audio. A readback is loaded as it's answered.
 // - Pause stops the playing line at once and starts nothing until resume. The cut line plays
 //   again from its start on resume (a cut readback carries a clearance the player needs), after
 //   LINE_GAP_MS.
@@ -64,7 +68,7 @@ export interface Clip {
 
 /** Where the audio comes from and goes (src/web/game/radio-audio.ts in the browser). */
 export interface AudioSink {
-  /** A line was queued: start getting its audio now, so it's ready by its turn. */
+  /** A readback was answered, or a call is next to air: start getting its audio now. Once per clip, always before `play`. */
   load(clip: Clip): void;
   /** Play the clip from its start. `ended` is called once, when it has finished (or failed). */
   play(clipId: number, ended: () => void): void;
@@ -107,6 +111,8 @@ export class Radio {
   private lastLineEnd = Number.NEGATIVE_INFINITY;
   /** Pilots' own calls (from `say`), as opposed to readbacks. */
   private readonly callClips = new WeakSet<Clip>();
+  /** Clips whose audio the sink was asked for: the rest of the queue hasn't cost anything. */
+  private readonly loaded = new WeakSet<Clip>();
   /** The line that ended last was a pilot's own call (P.21: the controller's answer is due). */
   private lastEndedWasCall = false;
   private lastMicUp = Number.NEGATIVE_INFINITY;
@@ -121,7 +127,7 @@ export class Radio {
     this.listeners.push(listener);
   }
 
-  /** A pilot's or tower's own call: first in, first out, behind any reply. */
+  /** A pilot's or tower's own call: first in, first out, behind any reply. Loaded when it's next to air. */
   say(line: RadioLine, voice: VoiceSpec): void {
     const clip = this.clip(line, voice);
     this.callClips.add(clip);
@@ -130,7 +136,7 @@ export class Radio {
   }
 
   /**
-   * The player called `callsign`: its own calls still waiting are dropped and released unplayed (P.16).
+   * The player called `callsign`: its own calls still waiting are dropped unplayed (P.16), and released if loaded.
    * A call already airing, or cut by pause and waiting to replay, is not: it was already on the air.
    * Readbacks (reply slots) aren't calls and stay.
    */
@@ -139,8 +145,9 @@ export class Radio {
       const clip = this.calls[i];
       if (clip === undefined || clip.line.callsign !== callsign) continue;
       this.calls.splice(i, 1);
-      this.sink.release(clip.id);
+      if (this.loaded.has(clip)) this.sink.release(clip.id);
     }
+    this.pump(); // loads the call that's next now, if it's next to air: its hold is already running
   }
 
   /** The player keys the mic. Never refused; a line already playing plays through. */
@@ -169,7 +176,11 @@ export class Radio {
       this.pump();
     };
     return {
-      answer: (line, voice) => settle({ state: 'answered', clip: this.clip(line, voice) }),
+      answer: (line, voice) => {
+        const clip = this.clip(line, voice);
+        this.load(clip);
+        settle({ state: 'answered', clip });
+      },
       none: () => settle({ state: 'none' }),
     };
   }
@@ -197,9 +208,14 @@ export class Radio {
   }
 
   private clip(line: RadioLine, voice: VoiceSpec): Clip {
-    const clip = { id: this.nextId++, line, voice };
+    return { id: this.nextId++, line, voice };
+  }
+
+  /** Asks the sink for the clip's audio, the first time only. */
+  private load(clip: Clip): void {
+    if (this.loaded.has(clip)) return;
+    this.loaded.add(clip);
     this.sink.load(clip);
-    return clip;
   }
 
   private emit(type: RadioEvent['type'], clip: Clip): void {
@@ -232,6 +248,7 @@ export class Radio {
     if (this.paused || this.micDown || this.playing !== null) return;
     const clip = this.next();
     if (clip === null) return;
+    this.load(clip); // a call's hold starts here; anything else is loaded already
     const now = this.clock.now();
     // A pilot's own call waits out the exchange (P.21); a readback, or a line cut by pause, doesn't.
     const isCall = clip !== this.cut && this.calls[0] === clip;

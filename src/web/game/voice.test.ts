@@ -450,6 +450,18 @@ describe('no arrival call once already handed off (P.14)', () => {
 describe("calling a pilot drops their queued calls (P.16)", () => {
   const holding = (callsign: string): SimEvent => ({ type: 'holding-short', tick: 300, callsign, node: 'aJ', holdShort: null, runways: [], target: { kind: 'taxiway', name: 'B' } });
 
+  it('a waiting call dropped by a typed command to its flight never asks the voice for audio (review-fixes 2.3)', () => {
+    const { source, requests } = handSource();
+    const sink = webAudioSink(new RecordingContext(), source, (c, e) => {
+      throw new Error(`clip ${c.id} failed: ${e}`);
+    });
+    const v = scene(sink);
+    v.type('JBU11 hold'); // its readback is on the air: no audio has come, so it doesn't end
+    v.speaker.events([holding('DAL4')], v.sim); // queued behind it
+    v.type('DAL4 hold');
+    expect(requests.map((r) => r.clip.line.text)).toEqual([expect.stringMatching(/JetBlue eleven\.$/), expect.stringMatching(/^(?!Ground,).*Delta four\.$/)]);
+  });
+
   it("a queued call from DAL4 is dropped when the player calls DAL4; the readback still airs, another flight's queued call stays, and the log is unchanged", () => {
     const v = scene();
     v.speaker.events([holding('JBU11')], v.sim); // airing

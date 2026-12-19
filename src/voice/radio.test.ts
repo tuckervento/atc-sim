@@ -201,23 +201,43 @@ describe('Radio', () => {
     expect(() => silent.none()).toThrow('a reply was given twice');
   });
 
-  it('loads every line the moment it is queued, and releases it once it has played through', () => {
+  it('loads a readback the moment it is answered, ahead of a waiting call, and releases each line once it has played through', () => {
     const { clock, sink, radio } = setup();
     radio.say(pilot('UAL1', 'Ground, United one, ready.'), GARY);
     radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
     radio.keyDown();
     radio.keyUp();
     radio.expectReply().answer(pilot('DAL4', 'Hold position, Delta four.'), GARY);
-    // All three load at time 0, long before two of them play.
-    expect(sink.log.filter((l) => / load /.test(l))).toEqual(['0 load Ground, United one, ready.', '0 load Ground, JetBlue eleven, ready.', '0 load Hold position, Delta four.']);
+    // The readback loads at time 0, long before it plays; JetBlue's call, behind it, doesn't (review-fixes 2.3).
+    const loads = () => sink.log.filter((l) => / load /.test(l));
+    expect(loads()).toEqual(['0 load Ground, United one, ready.', '0 load Hold position, Delta four.']);
     sink.finishAt(clock, 2000);
     expect(sink.log.slice(-1)).toEqual(['2000 release Ground, United one, ready.']);
     clock.advanceTo(2000 + LINE_GAP_MS);
     expect(sink.plays().slice(-1)).toEqual([`${2000 + LINE_GAP_MS} play Hold position, Delta four.`]);
+    sink.finishAt(clock, 4000);
+    expect(loads().slice(2)).toEqual(['4000 load Ground, JetBlue eleven, ready.']);
     expect(() => radio.keyUp()).toThrow('keyUp without keyDown');
   });
 
-  it("drops a speaker's queued calls (P.16): they never play, are released unplayed, and others' stay", () => {
+  it("loads a pilot's call when it's next to air, not when it's queued (review-fixes 2.3)", () => {
+    const { clock, sink, radio } = setup();
+    const loads = () => sink.log.filter((l) => / load /.test(l));
+    radio.say(pilot('UAL1', 'Ground, United one, ready.'), GARY); // airing at once
+    radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
+    radio.say(pilot('AAL2', 'Ground, American two, ready.'), GARY);
+    clock.advanceTo(1999);
+    expect(loads()).toEqual(['0 load Ground, United one, ready.']);
+    sink.finishAt(clock, 2000); // JetBlue's hold starts
+    clock.advanceTo(2000 + ANSWER_HOLD_MS);
+    expect(loads().slice(1)).toEqual(['2000 load Ground, JetBlue eleven, ready.']);
+    sink.finishAt(clock, 15_000);
+    clock.advanceTo(15_000 + ANSWER_HOLD_MS);
+    expect(loads().slice(2)).toEqual(['15000 load Ground, American two, ready.']);
+    expect(sink.plays()).toEqual(['0 play Ground, United one, ready.', `${2000 + ANSWER_HOLD_MS} play Ground, JetBlue eleven, ready.`, `${15_000 + ANSWER_HOLD_MS} play Ground, American two, ready.`]);
+  });
+
+  it("drops a speaker's queued calls (P.16): they never play, are never loaded, and others' stay", () => {
     const { clock, sink, radio } = setup();
     radio.say(pilot('UAL1', 'Ground, United one, ready.'), GARY); // airing at once
     radio.say(pilot('DAL4', 'Ground, Delta four, holding short.'), GARY);
@@ -229,9 +249,24 @@ describe('Radio', () => {
     sink.finishAt(clock, 2000 + ANSWER_HOLD_MS + 2500);
     clock.advanceTo(60000);
     expect(sink.plays()).toEqual(['0 play Ground, United one, ready.', `${2000 + ANSWER_HOLD_MS} play Ground, JetBlue eleven, ready.`]);
-    expect(sink.log.filter((l) => / release /.test(l))).toEqual(
-      expect.arrayContaining(['0 release Ground, Delta four, holding short.', '0 release Ground, Delta four, clear.']),
-    );
+    expect(sink.log.filter((l) => /Delta four/.test(l))).toEqual([]); // nor released: there's nothing to release
+  });
+
+  it("releases a dropped call that was loaded, and loads the next one then, not when its hold ends (review-fixes 2.3)", () => {
+    const { clock, sink, radio } = setup();
+    radio.say(pilot('UAL1', 'Ground, United one, ready.'), GARY); // airing at once
+    radio.say(pilot('DAL4', 'Ground, Delta four, holding short.'), GARY);
+    radio.say(pilot('JBU11', 'Ground, JetBlue eleven, ready.'), ROB);
+    sink.finishAt(clock, 2000); // Delta's hold starts
+    clock.advanceTo(5000);
+    radio.dropQueued('DAL4');
+    clock.advanceTo(2000 + ANSWER_HOLD_MS);
+    expect(sink.log.slice(3)).toEqual([
+      '2000 load Ground, Delta four, holding short.',
+      '5000 release Ground, Delta four, holding short.',
+      '5000 load Ground, JetBlue eleven, ready.',
+      `${2000 + ANSWER_HOLD_MS} play Ground, JetBlue eleven, ready.`, // its start is unchanged
+    ]);
   });
 
   it("doesn't cut a call already airing when its speaker's queue is dropped", () => {
