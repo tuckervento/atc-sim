@@ -18,6 +18,7 @@ import type { Airport } from '../airport/types.ts';
 import { withCallsign } from './game/console.ts';
 import { scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogDetail, type LogLine } from './game/event-log.ts';
+import { frameWork, type FrameState } from './game/frame.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
 import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
@@ -258,8 +259,11 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
 
   /** The gates the primary selected arrival can be given (Q, BACKLOG: from any entrance serving its terminal). */
   let gatesShownAt = 0;
+  /** The session's `changes` they were worked out at: the same gates until it moves on, so paused they ask for no redraw. */
+  let gatesShownFor = -1;
   function highlightGates(): void {
     gatesShownAt = performance.now();
+    gatesShownFor = session.changes;
     const lead = primary(selection);
     map.setHighlightedGates(lead === null ? [] : gatesFor(session.sim, lead));
     // Its ramp entrances, open or not (P.7): where to route it, before it gets there.
@@ -453,6 +457,8 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
   pauseIfHidden();
 
   let last: number | null = null;
+  /** What the last frame drew (frame.ts). */
+  let drawn: FrameState | null = null;
   let overlayErrorShown = false;
   const frame = (now: number) => {
     // The first frame has no previous one; rAF timestamps can also sit a hair before the last.
@@ -466,8 +472,11 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
       panel.showFatal(`The sim stopped on an error: ${message}`);
       throw e;
     }
+    const state: FrameState = { changes: session.changes, alpha: session.alpha, selection };
+    const work = frameWork(drawn, state);
+    drawn = state;
     const aircraft = drawnAircraft(session);
-    map.setAircraft(aircraft);
+    if (work.aircraft) map.setAircraft(aircraft);
     // The overlays (selection, gates and entrances, cards, exits, occupied segments, paths): an
     // error in one says so in the panel and the console, and the sim and the map run on (Q's
     // freeze, 2026-11-23: a card error outside the try above stopped the whole loop, silently).
@@ -475,13 +484,15 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
       const pruned = prune(selection, new Set(aircraft.map((a) => a.callsign)));
       if (pruned !== selection) select(pruned, false);
       // Gates come and go as aircraft park and leave: kept up to date about once a second.
-      if (primary(selection) !== null && now - gatesShownAt >= 1000) highlightGates();
+      if (primary(selection) !== null && session.changes !== gatesShownFor && now - gatesShownAt >= 1000) highlightGates();
       if (primary(selection) !== null && now - cardsShownAt >= 1000) refreshCards();
       if (now - stripsShownAt >= 500) refreshStrips();
       radioLog.update(session.radioLog, selection.map((s) => s.callsign));
-      map.setCommittedExits(committedExits(session.sim));
-      map.setOccupiedSegments(occupiedSegments(session.sim));
-      map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
+      if (work.overlays) {
+        map.setCommittedExits(committedExits(session.sim));
+        map.setOccupiedSegments(occupiedSegments(session.sim));
+        map.setSelectedPaths([...colorsOf(selection)].map(([callsign, color]) => ({ line: trackAhead(session.sim, callsign), color })));
+      }
     } catch (e) {
       if (!overlayErrorShown) {
         overlayErrorShown = true;
@@ -490,7 +501,8 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
         console.error(e);
       }
     }
-    refreshStatus(session, status, panel);
+    // Pausing, Auto and the end refresh it themselves.
+    if (work.overlays) refreshStatus(session, status, panel);
     // A collision ends it (the sim keeps drawing; the score has frozen): the report.
     if (!reported && sessionOutcome(session) !== null) showEnd();
     requestAnimationFrame(frame);

@@ -1,6 +1,6 @@
 // The live counters panel (PLAN 1.13), over 1.12's score (src/sim/score.ts, the sim's getScore):
 // `scoreCounters` is what the app passes to createSession (main.ts). The session hands it every
-// sim event as it's drained, oldest first, with the sim, then the page reads it once a frame.
+// sim event as it's drained, oldest first, with the sim, then the page reads it on each frame the sim changed.
 // The score stops counting when the session ends, so the counters freeze with it. NO_COUNTERS
 // shows placeholders: the session's default, for tests that don't look at the panel. Pure here:
 // the panel's rows from the values.

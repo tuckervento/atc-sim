@@ -117,6 +117,8 @@ export interface Session {
   previous: MapAircraft[];
   current: MapAircraft[];
   alpha: number;
+  /** Up by one whenever the sim may have changed: a frame that ran ticks, or a command, which applies even while paused (frame.ts). */
+  changes: number;
   /** Each spawned flight's terminal, for its label: the sim's view doesn't carry it. */
   readonly terminals: Map<string, string | null>;
   readonly departureEnds: string[];
@@ -235,6 +237,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     previous: [],
     current: [],
     alpha: 0,
+    changes: 0,
     terminals,
     openingLines: [],
     understood: new Map(),
@@ -299,10 +302,17 @@ export function advance(session: Session, realDtS: number): LogLine[] {
   session.pace = session.controls.paused ? NO_PACE : notePace(session.pace, rate, { dtS: realDtS, dropped: due.dropped });
   session.alpha = due.alpha;
   if (due.ticks > 0) {
-    step(session.sim, due.ticks - 1);
-    session.previous = snapshot(session);
+    if (due.ticks === 1) {
+      // The state before the only tick is the one after the last frame's. A command since may have
+      // changed what `current` says of an aircraft, but not where it is, all that's read of `previous`.
+      session.previous = session.current;
+    } else {
+      step(session.sim, due.ticks - 1);
+      session.previous = snapshot(session);
+    }
     step(session.sim, 1);
     session.current = snapshot(session);
+    session.changes++;
   }
   const { events, lines } = drain(session);
   if (events.length > 0) session.radio?.events(events, session.sim);
@@ -341,7 +351,7 @@ export function submit(session: Session, input: string): SubmitResult {
   const echo: LogLine = { tick, time: formatSimTime(tick / TICK_HZ), kind: 'player', callsign: callsignOf(parsed.command), text };
   // On ground's frequency, before the radio hears the answer: its readback may air at once (3A.7).
   if (parsed.command.type === 'transmission') logTyped(session.radioLog, tick, parsed.command.callsign, text);
-  applyCommand(session.sim, parsed.command);
+  command(session, parsed.command);
   const { events, lines } = drain(session);
   noteUnderstood(session, parsed.command, events);
   if (events.length > 0) session.radio?.transmission(events, session.sim);
@@ -377,7 +387,7 @@ export function applyHeard(session: Session, heard: string | null, interpretatio
     radio.notUnderstood(interpretation.callsign, session.sim, reply);
     return { lines: shown, events: [] };
   }
-  applyCommand(session.sim, interpretation.command);
+  command(session, interpretation.command);
   const { events, lines } = drain(session);
   noteUnderstood(session, interpretation.command, events);
   radio.transmission(events, session.sim, reply);
@@ -433,6 +443,12 @@ export function endedText(session: Session): SessionEndText | null {
 /** The aircraft as this frame draws them, between the last two ticks. */
 export function drawnAircraft(session: Session): MapAircraft[] {
   return interpolateAircraft(session.previous, session.current, session.alpha);
+}
+
+/** Applies the player's command to the sim, typed or spoken: the one way in, so `changes` counts them all. */
+function command(session: Session, given: Command): void {
+  applyCommand(session.sim, given);
+  session.changes++;
 }
 
 /** Records what the game understood from `command` (3A.6), given the events applying it caused. */

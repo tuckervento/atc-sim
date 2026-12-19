@@ -1318,17 +1318,20 @@ function waysIn(sim: Sim, terminal: TerminalId): { handoff: RampHandoff; trail: 
 }
 
 /**
- * Whether arrival `callsign` has no gate ramp could give it now, at any entrance serving its
- * terminal (gatesFor, empty). It stops at the first it finds, so it's cheap to ask every second
- * (delay.ts). False for a departure, or with no terminal or no entrance to it.
+ * Whether ramp could give arrival `callsign` a gate now, at any entrance serving its terminal: what
+ * `entrancesFor` says, without listing the gates. It stops at the first it finds, so it's cheap to
+ * ask of every arrival each second or so (delay.ts, the strips), where the full lists are not.
+ * null where there's nothing to ask: a departure, an arrival ramp has already given one, or one
+ * with no terminal or no entrance to it.
  */
-export function noGateFor(sim: Sim, callsign: string): boolean {
+export function gateOpenFor(sim: Sim, callsign: string): boolean | null {
   const ac = aircraftOf(sim, callsign);
-  if (ac.role !== 'arrival' || sim.world.ramp.aircraft.some((r) => r.callsign === callsign)) return false;
+  if (ac.role !== 'arrival' || sim.world.ramp.aircraft.some((r) => r.callsign === callsign)) return null;
   const terminal = terminalOf(sim, ac);
-  if (!terminal) return false;
+  if (!terminal) return null;
   const ways = waysIn(sim, terminal.id);
-  return ways.length > 0 && !ways.some(({ trail, stub }) => sim.index.airport.gates.some((g) => acceptableGate(sim, ac, terminal.id, trail, stub, g)));
+  if (ways.length === 0) return null;
+  return ways.some(({ trail, stub }) => sim.index.airport.gates.some((g) => acceptableGate(sim, ac, terminal.id, trail, stub, g)));
 }
 
 /** A ramp entrance an arrival could be routed to, and the gates it could be given from there. */

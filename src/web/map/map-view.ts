@@ -18,7 +18,7 @@ const WHEEL_ZOOM_PER_PX = 0.0015;
 const CLICK_SLOP_PX = 4;
 
 export interface MapHandle {
-  /** Replaces the aircraft drawn (1.13 calls this every frame). */
+  /** Replaces the aircraft drawn (main calls this on each frame they may have moved: game/frame.ts). */
   setAircraft(aircraft: MapAircraft[]): void;
   /** Highlights these aircraft, each in the color given, or none. */
   setSelected(colors: ReadonlyMap<string, string>): void;
@@ -26,11 +26,11 @@ export interface MapHandle {
   setHighlightedGates(ids: readonly string[]): void;
   /** Highlights the selected arrival's ramp entrances (sim.ts entrancesFor), open or not, or none (P.7). */
   setHighlightedEntrances(entrances: readonly MapEntrance[]): void;
-  /** Draws these committed arrivals' ways out (sim.ts committedExits; main calls this every frame). */
+  /** Draws these committed arrivals' ways out (sim.ts committedExits). */
   setCommittedExits(exits: readonly MapExit[]): void;
-  /** Draws each selected aircraft's path ahead (sim.ts trackAhead) in its color; main calls this every frame. */
+  /** Draws each selected aircraft's path ahead (sim.ts trackAhead) in its color. */
   setSelectedPaths(paths: readonly MapPath[]): void;
-  /** Draws the taxiway segments with an aircraft on them (sim.ts occupiedSegments); main calls this every frame. */
+  /** Draws the taxiway segments with an aircraft on them (sim.ts occupiedSegments). */
   setOccupiedSegments(lines: readonly Point[][]): void;
   /** Draws the route being drawn with the mouse (3A.2), or none. */
   setDraft(draft: MapDraft | null): void;
@@ -98,6 +98,9 @@ export function mountMap(container: HTMLElement, scene: Scene, initialAircraft: 
     redraw();
   };
   new ResizeObserver(resize).observe(container);
+  // The browser may drop a canvas's contents (a GPU reset) and give it back blank. Paused, no frame
+  // would draw it again.
+  canvas.addEventListener('contextrestored', redraw);
   resize();
 
   canvas.addEventListener(

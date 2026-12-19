@@ -10,7 +10,7 @@
 // from the sim query the Auto speed slows for (`needsOf`), so the two agree. It doesn't move the
 // strip: they stay in the order their aircraft called (Q, 2026-12-17).
 
-import { crossingRequests, entrancesFor, listAircraft, needsOf, waitingOf, type AircraftView, type CrossingRequestView, type Need, type NeedReason } from '../../sim/sim.ts';
+import { crossingRequests, gateOpenFor, listAircraft, needsOf, waitingOf, type AircraftView, type CrossingRequestView, type Need, type NeedReason } from '../../sim/sim.ts';
 import { terse } from './card.ts';
 import { destinationOf } from './destination.ts';
 import type { Session } from './session.ts';
@@ -111,7 +111,7 @@ function crossingText(v: AircraftView, requests: CrossingRequestView[]): string 
 function gateText(session: Session, v: AircraftView): string | null {
   if (waitingOf(session.sim, v.callsign)?.kind === 'gate') return `waiting for a gate${v.terminal === null ? '' : ` at ${v.terminal}`}`;
   if (v.terminal === null) return null;
-  const entrances = entrancesFor(session.sim, v.callsign);
-  if (entrances.length === 0) return null;
-  return entrances.some((e) => e.gates.length > 0) ? 'gate open' : 'no gate free';
+  const open = gateOpenFor(session.sim, v.callsign);
+  if (open === null) return null;
+  return open ? 'gate open' : 'no gate free';
 }

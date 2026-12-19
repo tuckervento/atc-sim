@@ -23,7 +23,7 @@
 // roll where tower has one, and never less than a fixed guess.
 
 import { TICK_HZ } from './movement.ts';
-import { noGateFor } from './ramp.ts';
+import { gateOpenFor } from './ramp.ts';
 import { releaseWindow, taxiOutM } from './release.ts';
 import { nextStop } from './stops.ts';
 import { groundStopOf, trapped } from './traffic-manager.ts';
@@ -104,7 +104,7 @@ export function cantGo(sim: Sim, ac: Aircraft): boolean {
     if (groundStopOf(sim, ac)) return true;
     return ac.release !== null && sim.world.tick + toRunwayTicks(sim, ac) < releaseWindow(ac.release).opensTick;
   }
-  return ac.controller === 'ground' && noGateFor(sim, ac.callsign);
+  return ac.controller === 'ground' && gateOpenFor(sim, ac.callsign) === false;
 }
 
 /** How long a departure would take to the front of its line from here, ticks; 0 for tower's, or with no way to know. */

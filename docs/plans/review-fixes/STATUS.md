@@ -1,15 +1,16 @@
 # STATUS
 
-_Last updated: 2026-12-19 (1.5)_
+_Last updated: 2026-12-19 (1.6)_
 
 ## Snapshot
 
-5 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
+6 of 21 tasks done: 1.1 (an arrival ramp has given a gate but not yet taken in waits on ramp, the system's, not the
 player's), 1.2 (each gate hold has its own cause: the player's only if it wouldn't exist without the departures
 waiting on them), 1.3 (a strip whose aircraft needs the player is highlighted, says what it needs, and times it), 1.4
 (the status bar shows the speed run when it falls behind the speed picked, "8× (5.2×)", and a hidden tab pauses the game
-and the radio until the player resumes) and 1.5 (a missed window is judged by tower's own estimate of the roll, where
-that's later than the fixed guess). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.6.
+and the radio until the player resumes), 1.5 (a missed window is judged by tower's own estimate of the roll, where
+that's later than the fixed guess) and 1.6 (a frame measured at peak; the strips no longer take 30 ms twice a second, and
+a paused game doesn't redraw). 3.2–3.4 and 4.1 wait for runway-configs 4.1. Next: 1.7, to close: `drawMap` is 1.1 ms.
 
 ## Completed
 
@@ -93,6 +94,27 @@ that's later than the fixed guess). 3.2–3.4 and 4.1 wait for runway-configs 4.
     as measured before the change.
   - **Not run:** the long soak (nothing moves differently in `strict`, which it plays).
 
+- [x] 1.6 — A frame at peak, measured, and nothing recomputed between ticks — done 2026-12-19 — verified:
+  - **Measured** (`investigations/frame-times.md`; `frame-times.vite.mjs` beside it repeats it): KJFK 31s at peak, seed 1,
+    60 s from the same tick, before and after, at 1× and 8×. `drawMap` is 1.1 ms at the median. The flight strips took
+    29 ms twice a second, 373 at worst at 8×.
+  - **Strips** (Q, 2026-12-19: fix it in 1.6): they ask the sim's `gateOpenFor` (was `noGateFor`; stops at the first gate)
+    instead of listing every gate. Worst frame, old and new in the same state: 1× 69.1 → 11.4 ms, 8× 488.7 → 84.9.
+  - **Nothing redone** (`frame.ts` `frameWork`, `Session.changes`): the exits, segments, paths and status bar only when the
+    sim or the selection changed; no redraw when nothing did. Paused 5 s: `drawMap` 149 times → 0. A one-tick frame takes
+    one snapshot.
+  - **New tests, 10:** `session.test.ts` 2, `frame.test.ts` 6, `ramp.test.ts` 2, each seen failing first, or shown to by
+    breaking the code (the first-frame one only against an unwritten function). No existing test's expectation changed.
+  - typecheck exit 0; `npm test` **1567 of 1567** (1557 + 10).
+  - Smoke **9 of 9**, collisions 0, gridlocks 0; takeoffs and ATC delay as 1.5 seed for seed: 31s 69, 61, 61 (106, 155,
+    80 min); 4s 55, 55, 56 (62, 73, 104); 4s-31L 54, 55, 57 (7, 46, 18). 5 zaps, as before. Run before `draw.ts`'s
+    two-line move, which smoke doesn't load.
+  - By eye, KJFK peak, seed 1, in Chrome: while paused, a selection, a taxi's path ahead, a crossing request in the TWR
+    text, zoom, Fit and a resize each showed at once; 8× ran its full 400 ticks in 5 s; End stopped the drawing.
+  - **Not checked:** panning while paused; a redraw after the browser loses the canvas; frame times with an arrival
+    selected, or of the new code at 60 frames a second (the laptop's battery had the page at 30).
+  - **Not run:** the long soak (`gateOpenFor` answers as `noGateFor` did; nothing moves differently).
+
 ## In Progress
 
 
@@ -135,8 +157,16 @@ that's later than the fixed guess). 3.2–3.4 and 4.1 wait for runway-configs 4.
   roll over 60 s away, and the two arrival-caused misses measured were about 51 s away.
 - **1.5 can change who `?misses=late` launches** (a dev switch; not tested): a miss that now reads as tower's can go in the
   grace, where it was re-timed before.
+- **1.6 goes by ticks and commands, where PLAN says the tick** (2026-12-19; in the plan Q approved): a command given while
+  paused changes the path ahead and the TWR text with no tick.
+- **1.6 fixed the strips' cost, which PLAN doesn't name** (Q, 2026-12-19, asked mid-task). The three queries PLAN does name
+  took 0.05 ms a frame between them.
+- **`drawMap` sets its line style first** (1.6; a supporting edit the plan missed): the redraw after a resize drew
+  buildings' corners in the canvas's default style until the next one, which while paused no longer comes.
+- **After a collision the map goes on redrawing** (1.6; in the plan Q approved), as the sim runs on (review item 21).
 - **Chrome also calls a window wholly covered by another one hidden** (1.4; in the plan Q approved), so that pauses too.
 
 ## Next Up
 
-- 1.6 — A frame at peak, measured, and nothing recomputed between ticks
+- 1.7 — The airport drawn once per view: to close with 1.6's figure. `drawMap` is 1.1 ms at the median at peak (3.0 with
+  the processor clocked down), under the 6 ms PLAN set for doing it.

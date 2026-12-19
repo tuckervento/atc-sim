@@ -311,6 +311,39 @@ describe('a session', () => {
     expect(drawnAircraft(session)).toEqual(drawn);
   });
 
+  it('takes one picture of the aircraft in a one-tick frame: the last frame\'s "after" is this one\'s "before" (review-fixes 1.6)', () => {
+    const session = createSession(TEST, { seed: 1 });
+    run(session, 120);
+    session.controls.speed = 1;
+    const after = session.current;
+    advance(session, TICK_S);
+    expect(session.previous).toBe(after);
+    expect(session.current).not.toBe(after);
+    // Two ticks: the state between them, which no frame has seen.
+    const last = session.current;
+    advance(session, 2 * TICK_S);
+    expect(session.previous).not.toBe(last);
+    expect(session.previous).not.toBe(session.current);
+  });
+
+  it('counts what may have changed the sim (review-fixes 1.6): a frame with ticks and a command, paused or not; not a paused frame', () => {
+    const session = createSession(TEST, { seed: 1 });
+    run(session, 120);
+    const before = session.changes;
+    advance(session, 0.2);
+    expect(session.changes).toBeGreaterThan(before);
+    session.controls.paused = true;
+    const paused = session.changes;
+    advance(session, 0.2);
+    expect(session.changes).toBe(paused);
+    submit(session, 'DAL4 hold');
+    expect(session.changes).toBeGreaterThan(paused);
+    const commanded = session.changes;
+    // Not a command at all: nothing applied.
+    expect(submit(session, 'DAL4 gibberish').ok).toBe(false);
+    expect(session.changes).toBe(commanded);
+  });
+
   it("labels each aircraft with where it's going: an arrival its terminal, a departure the departure runway", () => {
     const session = createSession(TEST, { seed: 1 });
     run(session, 4 * 60);

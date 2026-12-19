@@ -11,7 +11,7 @@ import { AIRCRAFT_TYPES } from './aircraft-types.ts';
 import { atisOf } from './atis.ts';
 import { departurePlanFor, departurePlansFor } from './ramp.ts';
 import { reserveParked } from './reservations.ts';
-import { addAircraft, applyCommand, createSim, drainEvents, entrancesFor, footprintsOverlap, gatesFor, getAircraft, getGate, getGateHolds, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, entrancesFor, footprintsOverlap, gateOpenFor, gatesFor, getAircraft, getGate, getGateHolds, removeAircraft, step, type Sim, type SimEvent } from './sim.ts';
 import { meterCapacity } from './metering.ts';
 import { waitingOf } from './waiting.ts';
 import { edgesAt } from '../airport/graph.ts';
@@ -898,6 +898,40 @@ describe('ramp entrances an arrival can use (entrancesFor, P.7)', () => {
     addAircraft(sim, { callsign: 'UAE2', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B2' } });
     expect(entrancesFor(sim, 'DAL4')).toEqual([]);
     expect(entrancesFor(sim, 'UAE2')).toEqual([]);
+  });
+});
+
+describe('whether an arrival could be given a gate now (gateOpenFor, review-fixes 1.6)', () => {
+  it('yes; no once its terminal is full; null for a departure, and for an arrival ramp has already given one (TEST T2)', () => {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'BAW1', type: 'A320', role: 'arrival', terminal: 'T2', at: { kind: 'node', node: 'aTC', arrivedVia: 'aTC-aJ' } });
+    expect(gateOpenFor(sim, 'BAW1')).toBe(true);
+    addAircraft(sim, { callsign: 'DAL4', type: 'B738', role: 'departure', at: { kind: 'gate', gate: 'T2-B1' } });
+    addAircraft(sim, { callsign: 'UAE2', type: 'A320', role: 'arrival', at: { kind: 'gate', gate: 'T2-B2' } });
+    expect(gateOpenFor(sim, 'BAW1')).toBe(false);
+    expect(gateOpenFor(sim, 'DAL4')).toBeNull();
+    expect(gateOpenFor(sim, 'UAE2')).toBeNull();
+  });
+
+  it('agrees with entrancesFor, which lists every gate, at every KJFK terminal for three sizes, and at T7 once its A388 stands are taken', () => {
+    /** An arrival for `terminal`, and both answers: this one's, and what entrancesFor's lists say. */
+    const asked = (type: string, terminal: string, taken: readonly string[] = []) => {
+      const sim = createSim(KJFK, { seed: 1 });
+      addAircraft(sim, { callsign: 'EVA1', type, role: 'arrival', terminal, at: { kind: 'node', node: 'n45349123', arrivedVia: null } });
+      taken.forEach((gate, i) => addAircraft(sim, { callsign: `UAE${i + 1}`, type: 'A320', role: 'arrival', at: { kind: 'gate', gate } }));
+      const entrances = entrancesFor(sim, 'EVA1');
+      const gates = entrances.flatMap((e) => e.gates);
+      return { open: gateOpenFor(sim, 'EVA1'), listed: entrances.length === 0 ? null : gates.length > 0, gates: [...new Set(gates)] };
+    };
+    for (const type of ['A320', 'B77W', 'A388']) {
+      for (const { id } of KJFK.airport.terminals) {
+        const { open, listed } = asked(type, id);
+        expect(open, `${type} at ${id}`).toBe(listed);
+      }
+    }
+    const { open, gates } = asked('A388', 'T7');
+    expect(open).toBe(true);
+    expect(asked('A388', 'T7', gates)).toEqual({ open: false, listed: false, gates: [] });
   });
 });
 

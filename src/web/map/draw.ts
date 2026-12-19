@@ -94,6 +94,9 @@ export function drawMap(
   /** The route being drawn with the mouse (3A.2), or null. */
   draft: MapDraft | null = null,
 ): void {
+  // First, for every line below: a resize resets them, and paused, its redraw is the one that stays.
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   ctx.fillStyle = PALETTE.background;
   ctx.fillRect(0, 0, view.widthPx, view.heightPx);
   const px = (p: Point) => worldToScreen(view, p);
@@ -116,8 +119,6 @@ export function drawMap(
   for (const place of scene.places) drawPlace(ctx, place, view);
 
   // Pavement: ramp lanes, then taxiways, then runways on top.
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
   for (const kind of ['rampLane', 'taxiway'] as const) {
     for (const edge of scene.edges) {
       if (edge.kind !== kind) continue;
