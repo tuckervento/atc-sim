@@ -1,17 +1,18 @@
 # STATUS
 
-_Last updated: 2026-12-19 (4.1a)_
+_Last updated: 2026-12-20 (4.2)_
 
 ## Snapshot
 
-18 of 19 tasks done (4.1a was added in 4.1). The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
+**Complete: 19 of 19 tasks done** (4.1a was added in 4.1). The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
 failures are left, all accepted. All six new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30); the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
 one departing runway's metering holds it there); 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
 takeoffs); and 4s-31L (3.6, peak 24 + 12 and 30, 31L from the K4 line, KD and KE). ATIS centres its wind between the
 landing runways. The setup screen offers all eight, grouped by the wind their landing runways suit (3.7). The
 full soak of all eight passed 78 of 80 seeds (4.1); the two failures are collisions in 4s-31L, logged. Two pilots no longer stop for each
-other for good at a junction (4.1a). Soaked again, the 22s are 9 of 10: seed 1 now meets the logged K/B/J collision. Next: Q plays them (4.2).
+other for good at a junction (4.1a). Soaked again, the 22s are 9 of 10: seed 1 now meets the logged K/B/J collision. Q played the
+six new ones and accepted them (4.2).
 
 ## Completed
 
@@ -332,6 +333,17 @@ other for good at a junction (4.1a). Soaked again, the 22s are 9 of 10: seed 1 n
     | 22s | 9 of 10 (10) | 833 (843) | 868 (887) | 1 (0) | 15 (31) |
     | 4s-4L | 10 of 10 | 504 (501) | 824 (823) | 0 | 5 (10) |
     | 4s-31L | 8 of 10 (8) | 715 (713) | 907 (909) | 2 (2) | 4 (6) |
+- [x] 4.2 — Q plays them — done 2026-12-20 — verified: Q's verdict, 2026-12-20: "looks good", "i think we can call this ready". One verdict for all six,
+  not one each:
+
+    | Configuration | Verdict |
+    |---|---|
+    | `22L-22R` | accepted |
+    | `22s` | accepted |
+    | `13s` | accepted |
+    | `13L-22L` | accepted |
+    | `4s-4L` | accepted |
+    | `4s-31L` | accepted |
 
 ## In Progress
 
@@ -496,8 +508,10 @@ other for good at a junction (4.1a). Soaked again, the 22s are 9 of 10: seed 1 n
   that starts can't always get past. It also covers a one-sided form 4.1 hadn't found, where only one is in the way.
 - **A stand-off fails the seed** (4.1a, in the approved plan): it's the sim's bug, never the bot's. `run.test.ts`'s list of bounds gained `standOffS`; its expectation is unchanged.
 - **The 22s' seed 1 now ends on a collision** at 143.7 min (4.1a): 4.1's finding 1, logged and out of scope. Its smoke run (120 min) stops before it, so stays clean.
+- **No investigation file for 4.2's playtest,** though PLAN asks for one (Q, 2026-12-20): Q's notes aren't about the configurations, and Q is handling them separately.
+- **Logged and still open when the plan closed** (`investigations/runway-configs-soak.md`): the collisions at K/B/J (22s, 4s-31L) and at F, Y and FA (4s-31L); the 22s'
+  31L crossings held over 10 min; a ramp pushback and an arrival holding each other at T8's S. None is scheduled.
 
 ## Next Up
 
-- 4.2 — Q plays them: each of the six new configurations, with notes to an investigation file and fixes as new tasks. Watch in the 22s for 31L crossings held a
-  long time (4.1, F1-F3).
+- None: the plan is complete.
