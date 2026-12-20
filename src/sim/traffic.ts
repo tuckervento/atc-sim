@@ -47,8 +47,8 @@
 //     departure on B went through B/V as an arrival came down V, and their wings met). They
 //     never yield themselves (only taxiing aircraft look out for converging movers here), so
 //     taxiing traffic gives way to them unless it can no longer stop.
-//   - Who goes first, decided the same way from both sides: one waiting with its nose under the
-//     other's wing at the junction; then one that's moving; then one that can no longer stop short of
+//   - Who goes first, decided the same way from both sides: one already in the other's way at the
+//     junction (below); then one that's moving; then one that can no longer stop short of
 //     its yield point at MAX_DECEL_MPS2; then one tower is moving; then the earlier arrival at the
 //     junction, at its present speed (at least ETA_FLOOR_MPS); then callsign order, so a tie never
 //     leaves both waiting.
@@ -86,6 +86,14 @@
 //     mover's way on through the junction, not only if its nose is within the mover's half-span.
 //     It may have stopped there before the mover came (at its own reach, behind a queue), and it
 //     can't back out of the way. Not against tower's own movements: their exit guards stand.
+//   - The one in the way keeps its turn (runway-configs 4.1a; investigations/runway-configs-soak.md,
+//     finding 3): it goes first by where it is, waiting or not. Only a waiter did before, so the tick it
+//     moved it lost its turn and stopped again, and two aircraft started and stopped every 0.2 s for good.
+//     - Only one in the other's way: it goes, unless it's moving already and the other can't stop.
+//     - Each in the other's way, one or both waiting: the one that can get past the other where it
+//       stands (getsPast) goes. Not just whoever moved first: at KJFK's B/J that one can meet the
+//       other's tail, and then neither can move. If both can, or neither, the order above decides.
+//     - Never against tower's own movements, where only a waiter counts, as before.
 //   - Crossers obey (PLAN 3D.1; PRD §4.5, Q: "pilots obey crossing clearances without
 //     second-guessing", what lets a collision happen): an aircraft doesn't yield to tower's
 //     movers at a node with a runway edge. It goes through such a node only cleared across
@@ -504,7 +512,7 @@ export function trafficStop(index: AirportIndex, occupancy: Occupancy, ac: Aircr
         if (other.callsign === ac.callsign || (other.waiting && !inBox(index, node, other, own))) continue;
         if (other.distanceM > lookaheadM || other.via === edges[j - 1] || other.via === edges[j]) continue;
         if (occupancy.reservedMoving.has(ac.callsign) && occupancy.reservedMoving.has(other.callsign)) continue;
-        if (goesFirst(index, node, other, own)) considerGraph(yieldPoint(index, ac, at - (other.wingspanM / 2 + SPACING_M), node, other, own.via), other.callsign);
+        if (goesFirst(index, occupancy, node, other, own, lookaheadM)) considerGraph(yieldPoint(index, ac, at - (other.wingspanM / 2 + SPACING_M), node, other, own.via), other.callsign);
       }
     }
   }
@@ -597,14 +605,18 @@ function footprintStops(occupancy: Occupancy, ac: Aircraft, horizon: number, gra
   return stops;
 }
 
+/** Whether `x` is waiting in `other`'s way at the junction (inWayOf). */
+function inBox(index: AirportIndex, node: NodeId, x: Approach, other: Approach): boolean {
+  return x.waiting && inWayOf(index, node, x, other);
+}
+
 /**
- * Whether `x` is waiting with its nose already in `other`'s way at the junction: within
+ * Whether `x`, waiting or not, is already in `other`'s way at the junction: its nose within
  * `other`'s half-span of it, under `other`'s wing as it goes through (C3 seed 2). Not plus
  * SPACING_M (Q, 2026-11-17): an exit guard holds traffic just inside that, by design, and the
  * held one would then go first against the arrival it waits for.
  */
-function inBox(index: AirportIndex, node: NodeId, x: Approach, other: Approach): boolean {
-  if (!x.waiting) return false;
+function inWayOf(index: AirportIndex, node: NodeId, x: Approach, other: Approach): boolean {
   if (x.distanceM < other.wingspanM / 2) return true;
   // In the ground `other` would sweep going on through the junction, any way it could leave but back
   // along `x`'s own arm (3A.10): its tail or wing couldn't pass. Not against tower's own movements
@@ -619,17 +631,46 @@ function inBox(index: AirportIndex, node: NodeId, x: Approach, other: Approach):
  * Of two aircraft coming up to the same junction, whether `a` goes through before `b` (the
  * header's "Converging"): the same answer whichever of them asks.
  */
-function goesFirst(index: AirportIndex, node: NodeId, a: Approach, b: Approach): boolean {
-  const [ia, ib] = [inBox(index, node, a, b), inBox(index, node, b, a)];
-  if (ia !== ib) return ia;
-  if (a.waiting !== b.waiting) return b.waiting;
+function goesFirst(index: AirportIndex, occupancy: Occupancy, node: NodeId, a: Approach, b: Approach, lookaheadM: number): boolean {
+  // Tower's own movements: only a waiter is in the box (their exit guards stand).
+  const inWay = a.tower || b.tower ? inBox : inWayOf;
+  const [wa, wb] = [inWay(index, node, a, b), inWay(index, node, b, a)];
+  // Can't stop short of its yield point, braking as hard as it can.
   const committed = (x: Approach, other: Approach) => (x.v * x.v) / (2 * MAX_DECEL_MPS2) > x.distanceM - (other.wingspanM / 2 + SPACING_M);
+  if (wa !== wb) {
+    const [x, other] = wa ? [a, b] : [b, a];
+    // Moving itself, it still lets one go that can't stop.
+    if (x.waiting || other.v === 0 || !committed(other, x)) return wa;
+  } else if (wa && !a.tower && !b.tower && (a.waiting || b.waiting)) {
+    const [pa, pb] = [getsPast(index, occupancy, a, b, lookaheadM), getsPast(index, occupancy, b, a, lookaheadM)];
+    if (pa !== pb) return pa;
+  }
+  if (a.waiting !== b.waiting) return b.waiting;
   const [ca, cb] = [committed(a, b), committed(b, a)];
   if (ca !== cb) return ca;
   if (a.tower !== b.tower) return a.tower;
   const [ta, tb] = [a.distanceM / Math.max(a.v, ETA_FLOOR_MPS), b.distanceM / Math.max(b.v, ETA_FLOOR_MPS)];
   if (ta !== tb) return ta < tb;
   return a.callsign < b.callsign;
+}
+
+/**
+ * Whether `x` could go on along its own track past `other`, where `other`'s body is now: none of the
+ * rules for bodies (in line, occupied nodes, footprints) would stop it for `other`. What `x`'s pilot
+ * knows: its own route, and the aircraft it sees.
+ */
+function getsPast(index: AirportIndex, occupancy: Occupancy, x: Approach, other: Approach, lookaheadM: number): boolean {
+  const its = <K>(m: ReadonlyMap<K, Occupant[]>) => {
+    const only = new Map<K, Occupant[]>();
+    for (const [k, list] of m) {
+      const found = list.filter((o) => o.callsign === other.callsign);
+      if (found.length > 0) only.set(k, found);
+    }
+    return only;
+  };
+  // With no approaches, trafficStop asks no one who goes first, so this doesn't come back here.
+  const alone: Occupancy = { ...occupancy, byEdge: its(occupancy.byEdge), byNode: its(occupancy.byNode), bodies: occupancy.bodies.filter((b) => b.callsign === other.callsign), approaches: new Map(), goingOn: new Map() };
+  return trafficStop(index, alone, x.aircraft, lookaheadM) === null;
 }
 
 /**

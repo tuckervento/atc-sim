@@ -73,6 +73,33 @@ Both start and stop every 0.2 s, one or both creeping about 2.5 cm/s, until some
   one. The tick it moves it's no longer `waiting`, so `inBox` is false for it and still true for the other, which now goes first; it stops, and it
   starts again two ticks later.
 
+**Fixed in 4.1a (2026-12-19).** The cause was confirmed tick by tick on the B/J scene and on 13 stand-offs saved from 4.1's runs, and it's wider than
+the line above:
+
+- **The fault:** the one waiting in the other's way goes first, and stops counting as waiting the tick it moves. So it loses its turn by using it.
+- **A second form, one-sided:** only one is in the other's way. It stutters while the other, told half the time that it goes first, drives on into it.
+  That's how the 31s pair at P/MD got wedged: once there, neither order frees them. Zap A3 (22s seed 6) also had only one aircraft stuttering.
+- **"The one let go first keeps going" isn't enough:** it freed 11 of the 13 and locked 2 for real. At B/J the one on B can meet the other's tail.
+- **The rule** (`goesFirst`, `src/sim/traffic.ts`): the one in the way goes first by where it is, waiting or not, unless it's moving and the other can't
+  stop. If each is in the other's way, the one that can get past goes (`getsPast`).
+- **The soak reports one now:** the harness's `stand-off`, a minute of stops for the same aircraft within 1 s of each other. It fails the seed. Checked against
+  the old rule: it flags 4s-4L seed 7's at 12.2 min.
+
+Soaked again, same settings:
+
+| Configuration | Seeds passed | Takeoffs | Landings | Collisions | Stand-offs | Zaps |
+|---|---|---|---|---|---|---|
+| 31s | 10 of 10 | 1,002 (was 1,002) | 1,170 (1,169) | 0 | 0 | 17 (17) |
+| 22s | 9 of 10 | 833 (843) | 868 (887) | 1 (0) | 0 | 15 (31) |
+| 4s-4L | 10 of 10 | 504 (501) | 824 (823) | 0 | 0 | 5 (10) |
+| 4s-31L | 8 of 10 | 715 (713) | 907 (909) | 2 (2) | 0 | 4 (6) |
+
+- **22s seed 1 is finding 1 again,** at 143.7 min (t86207): EIN7442 (A333, off the runway) from J onto B toward HB, ANA8418 (B789) down K. They share no junction
+  ahead, so who goes first is never asked; the seed's timings moved onto it. The run stopped there, which is why the 22s' totals are lower. The other nine took off 766 (761).
+- 4s-31L's two are the same as before, at the same ticks.
+- Two new zaps are the bot's, as group E: cleared head-on along Z (22s seed 3, IBE6855 and JBU5718) and K (22s seed 9, JBU2840 and SAS6900).
+- 4s-4L seed 10 took off 43 (47): IBE5401, re-timed to 157.0 when 2 m from the 4L line's front, held the line from 138 to 152.9. BACKLOG has it.
+
 ### 4. Ramp and an arrival hold each other (zap H1)
 
 22s seed 7. AAL1409 reached T8's S entrance at t67719 and was given a gate. IBE2222 had begun its pushback at t67647. Ramp's check (`startTaxiIn`) was
@@ -106,7 +133,8 @@ for (const d of [471, 481, 486, 491, 496, 501, 511]) scene(`collision 2, F/Y/FA 
 scene('stand-off, B/J', { c: 'AMX8063', type: 'B738', at: at('w5786355-n45354745-n1743722042', 'n1743722042', 25), v: 0, say: 'taxi ramp T4 via B L:HB L:A R:KG' }, { c: 'IBE6766', type: 'A321', at: at('w5786911-n45354745-n5969626570', 'n5969626570', 49), v: 0, say: 'taxi ramp T8 via B L:TA' }, 3000);
 ```
 
-It prints `CONTACT after 8.6 s` for 1; contact at 471, 481, 486, 491 and 501 m for 2; and `no contact in 300 s; 3000 stop events` for 3.
+It prints `CONTACT after 8.6 s` for 1; contact at 471, 481, 486, 491 and 501 m for 2; and `no contact in 300 s; 3000 stop events` for 3
+(before 4.1a; the same scene is now a test in `traffic-converging.test.ts`, with one stop).
 
 ## The zaps
 
@@ -249,7 +277,7 @@ Q, 2026-12-19:
 | What | Verdict |
 |---|---|
 | 1 and 2, the 4s-31L collisions | **Log**, as a sim task for later: one rule for nearby lanes that share no junction, beside Phase 3's 3A.22 and 3A.23 |
-| 3, the stand-off (zaps A1-A15) | **Fix before Q plays**: runway-configs 4.1a |
+| 3, the stand-off (zaps A1-A15) | **Fix before Q plays**: runway-configs 4.1a. Done, 2026-12-19 |
 | B, C, D, E, G (64 zaps) | **Accept**: the bot's, or capacity. Read one by one in review-fixes 3.4, once 3.2 has changed the soak's traffic |
 | F1-F3, the 22s' 31L crossings held over 10 min | **Log.** Watch for it when playing the 22s (4.2) |
 | 4, ramp and an arrival holding each other (H1) | **Log** |

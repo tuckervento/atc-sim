@@ -9,7 +9,7 @@ import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type:
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
 import { edgeLength, indexAirport, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { addAircraft, applyCommand, createSim, footprintsOverlap, getSession, step, type Sim } from './sim.ts';
+import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, getSession, step, type Sim } from './sim.ts';
 import { nextStop } from './stops.ts';
 import { parseTerse } from './terse.ts';
 import { occupancyOf, trafficStop } from './traffic.ts';
@@ -230,6 +230,60 @@ describe("see-and-avoid at a triangle: a yielder waits clear of every way the mo
     expect(getSession(sim).state).toBe('running');
     expect(sim.world.rules.gridlocks).toEqual([]);
     for (const ac of [amx, baw]) expect(ac.s, ac.callsign).toBeGreaterThan(at(ac, KB));
+  });
+});
+
+describe('see-and-avoid: the one in the way keeps its turn once it starts (runway-configs 4.1a; investigations/runway-configs-soak.md, finding 3)', () => {
+  // An aircraft waiting in another's way at a junction goes first. Until 4.1a it lost that the tick it
+  // moved, no longer waiting, so it stopped again, and the two started and stopped every 0.2 s for good.
+  const J_STUB = { edge: 'w5786911-n45354745-n5969626570', from: 'n5969626570' };
+  const B_EAST = { edge: 'w5786355-n45354745-n1743722042', from: 'n1743722042' };
+  interface Placed { callsign: string; type: 'A321' | 'A359' | 'B738' | 'B77W'; at: { edge: string; from: string }; distanceM: number; v: number; blockedBy?: string; say: string }
+
+  /** The two placed as given, then 3 min: fails if they touch. How often either stopped for traffic, and the gridlocks logged. */
+  function meet(configuration: string, junction: string, pair: readonly [Placed, Placed]): { stops: number; gridlocks: number; through: boolean[] } {
+    const sim = createSim(indexAirport(withConfiguration(loadAirport(kjfkBase, kjfkOverrides), configuration)), { seed: 1 });
+    for (const p of pair) {
+      addAircraft(sim, { callsign: p.callsign, type: p.type, at: { kind: 'edge', ...p.at, distanceM: p.distanceM } });
+      transmit(sim, `${p.callsign} ${p.say}`);
+      Object.assign(aircraft(sim, p.callsign), { v: p.v, blockedBy: p.blockedBy ?? null });
+    }
+    expect(drainEvents(sim).filter((e) => e.type === 'unable' || e.type === 'ambiguous')).toEqual([]);
+    const [a, b] = pair;
+    let stops = 0;
+    for (let t = 0; t < 1800; t++) {
+      stepClear(sim, 1, [[a.callsign, b.callsign]]);
+      stops += drainEvents(sim).filter((e) => e.type === 'stopped-for-traffic').length;
+    }
+    expect(getSession(sim)).toEqual({ state: 'running' });
+    return { stops, gridlocks: sim.world.rules.gridlocks.length, through: pair.map((p) => aircraft(sim, p.callsign)).map((ac) => ac.s > at(ac, junction)) };
+  }
+
+  it('each in the other\'s way, both at rest (4s-31L, B/J): AMX8063 on B and IBE6766 on J both get through', () => {
+    const got = meet('4s-31L', 'n45354745', [
+      { callsign: 'AMX8063', type: 'B738', at: B_EAST, distanceM: 25, v: 0, say: 'taxi ramp T4 via B L:HB L:A R:KG' },
+      { callsign: 'IBE6766', type: 'A321', at: J_STUB, distanceM: 49, v: 0, say: 'taxi ramp T8 via B L:TA' },
+    ]);
+    // AMX8063 stops once, for IBE6766 to go.
+    expect(got).toEqual({ stops: 1, gridlocks: 0, through: [true, true] });
+  });
+
+  it("each in the other's way, and the one that has just started can't get past (22s seed 1, B/J): the other goes, not whoever moved first", () => {
+    // SIA3387 on B would meet ASA8416's tail on J's stub. Kept going for having started, it locked the two.
+    const got = meet('22s', 'n45354745', [
+      { callsign: 'SIA3387', type: 'A359', at: B_EAST, distanceM: 10.55, v: 0.05, say: 'taxi ramp T4 via B L:HB L:A R:KG' },
+      { callsign: 'ASA8416', type: 'B738', at: J_STUB, distanceM: 45.65, v: 0, blockedBy: 'SIA3387', say: 'taxi ramp T8 via B L:TA' },
+    ]);
+    expect(got).toEqual({ stops: 1, gridlocks: 0, through: [true, true] });
+  });
+
+  it("only one in the other's way, the other still coming (31s seed 3, P/MD): it goes, and the other waits clear instead of driving up and wedging them", () => {
+    // KLM2469 at MD's end, its nose in QTR1819's way; QTR1819 on P, 100 m out at 5.45 m/s, not yet in KLM2469's.
+    const got = meet('31s', 'n1744054649', [
+      { callsign: 'KLM2469', type: 'B77W', at: { edge: 'w162541642-n5969626549-n1744054649', from: 'n5969626549' }, distanceM: 84.05, v: 0, blockedBy: 'QTR1819', say: 'taxi ramp T4 via P B L:KG' },
+      { callsign: 'QTR1819', type: 'A359', at: { edge: 'w5786157-n1744054649-n45348116', from: 'n45348116' }, distanceM: 11.9, v: 5.45, say: 'taxi ramp T8 via P L:N L:A R:NC' },
+    ]);
+    expect(got).toEqual({ stops: 1, gridlocks: 0, through: [true, true] });
   });
 });
 

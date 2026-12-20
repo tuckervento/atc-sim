@@ -1,17 +1,17 @@
 # STATUS
 
-_Last updated: 2026-12-19 (4.1)_
+_Last updated: 2026-12-19 (4.1a)_
 
 ## Snapshot
 
-17 of 19 tasks done (4.1a was added in 4.1). The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
+18 of 19 tasks done (4.1a was added in 4.1). The junction work (Phase 1) and the groundwork (Phase 2) are finished: 22 of the audit's 69
 failures are left, all accepted. All six new configurations are in and playable: land 22L, depart 22R (3.1, peak 26
 arrivals and 20 departures an hour); the 22s (3.2, peak 15 + 15 and 30); the 13s (3.3, peak 32 and 25); 13L-22L (3.4, peak 20 + 12 and 25, against Q's ~60 arrivals:
 one departing runway's metering holds it there); 4s-4L (3.5, peak 18 + 10 and 22, 4L interleaving landings and
 takeoffs); and 4s-31L (3.6, peak 24 + 12 and 30, 31L from the K4 line, KD and KE). ATIS centres its wind between the
 landing runways. The setup screen offers all eight, grouped by the wind their landing runways suit (3.7). The
-full soak of all eight passed 78 of 80 seeds (4.1); the two failures are collisions in 4s-31L, logged. It also found that two pilots
-can stop for each other at a junction for good, mostly at K/B/J. Next: fix that (4.1a), then Q plays them (4.2).
+full soak of all eight passed 78 of 80 seeds (4.1); the two failures are collisions in 4s-31L, logged. Two pilots no longer stop for each
+other for good at a junction (4.1a). Soaked again, the 22s are 9 of 10: seed 1 now meets the logged K/B/J collision. Next: Q plays them (4.2).
 
 ## Completed
 
@@ -316,6 +316,22 @@ can stop for each other at a junction for good, mostly at K/B/J. Next: fix that 
     baselines, seed 1: 22L-22R 38, 22s 56, 13s 44, 13L-22L 44, 4s-4L 37. The slow unit tests with all their seeds: 10 of 10.
   - **Existing test changed** (Q): `smoke-22s-03.smoke.ts` expected a collision at t68128; it now expects a clean run, and passes.
   - **Not run:** `npm run test:soak` itself; the sweep played its ten sessions, and no sim code changed.
+- [x] 4.1a — Two pilots stop for each other and neither goes — done 2026-12-19 — verified:
+  - **The rule** (`goesFirst`, `src/sim/traffic.ts`): the one already in the other's way at a junction goes first by where it is, so it keeps its turn once it
+    moves. If each is in the other's way, the one that can get past goes.
+  - **Three two-aircraft scenes** in `traffic-converging.test.ts`, each seen failing first: B/J in the 4s-31L (1,800 stops in 3 min), B/J in the 22s (a
+    gridlock if whoever moved first keeps going), P/MD in the 31s (a gridlock without the one-sided half). The existing converging, K/B/J and B/Q tests pass unchanged.
+  - **The soak reports a stand-off** (the harness's `stand-off`, jammed, so the seed fails). Seen catching the real one under the old rule, 4s-4L seed 7.
+  - typecheck exit 0; `npm test` **1598 of 1598** (1594 and 4 new). Smoke **13 of 13**, every takeoff count as in 4.1. CPU time level with the old rule's
+    (31s seed 1 and 4s seed 2, an hour each, twice; one of the four pairs was 6% up).
+  - **The long runs, beside 4.1's:** no stand-off in 40 sessions, and no new kind of collision. Details: `investigations/runway-configs-soak.md`, finding 3.
+
+    | Configuration | Seeds passed | Takeoffs | Landings | Collisions | Zaps |
+    |---|---|---|---|---|---|
+    | 31s (`npm run test:soak`) | 10 of 10 | 1,002 (was 1,002, seed for seed) | 1,170 (1,169) | 0 | 17 (17) |
+    | 22s | 9 of 10 (10) | 833 (843) | 868 (887) | 1 (0) | 15 (31) |
+    | 4s-4L | 10 of 10 | 504 (501) | 824 (823) | 0 | 5 (10) |
+    | 4s-31L | 8 of 10 (8) | 715 (713) | 907 (909) | 2 (2) | 4 (6) |
 
 ## In Progress
 
@@ -476,8 +492,12 @@ can stop for each other at a junction for good, mostly at K/B/J. Next: fix that 
 - **Logged from 4.1, not scheduled** (Q): the 4s-31L collisions, beside Phase 3's 3A.22 and 3A.23; the 22s' long-held 31L crossings,
   to watch for in 4.2; the ramp lock at T8's S. They're in the investigation file, not Phase 3's PLAN.md, which has Q's uncommitted edits.
 - **`soak()`'s `known` faults have no user now** (4.1): 22s seed 3 was the only one. Left in place.
+- **4.1a's rule isn't PLAN's** ("the one let go first keeps going"; Q approved the plan, 2026-12-19): that locked 2 of 13 saved stand-offs for real, because the one
+  that starts can't always get past. It also covers a one-sided form 4.1 hadn't found, where only one is in the way.
+- **A stand-off fails the seed** (4.1a, in the approved plan): it's the sim's bug, never the bot's. `run.test.ts`'s list of bounds gained `standOffS`; its expectation is unchanged.
+- **The 22s' seed 1 now ends on a collision** at 143.7 min (4.1a): 4.1's finding 1, logged and out of scope. Its smoke run (120 min) stops before it, so stays clean.
 
 ## Next Up
 
-- 4.1a — Two pilots stop for each other and neither goes: fix it in `src/sim/traffic.ts`, starting from the B/J scene in
-  `investigations/runway-configs-soak.md` as a failing test. It changes pilots' behaviour everywhere, so baselines may move. Then 4.2, Q plays them.
+- 4.2 — Q plays them: each of the six new configurations, with notes to an investigation file and fixes as new tasks. Watch in the 22s for 31L crossings held a
+  long time (4.1, F1-F3).

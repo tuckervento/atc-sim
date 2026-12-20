@@ -53,6 +53,26 @@ describe('the soak harness', () => {
     expect(run(['g632238190']).stuck).toEqual([]);
   });
 
+  it("calls one that stops for the same aircraft again and again for a minute a stand-off, the sim's (jammed); a follower moving up behind a leader isn't (runway-configs 4.1a)", () => {
+    /** STK1 stopping for LEAD1 every `everyTicks`, for `seconds`. */
+    const run = (everyTicks: number, seconds: number) => {
+      const sim = createSim(KJFK, { seed: 1 });
+      const harness = createHarness(sim, DEFAULT_BOUNDS);
+      addAircraft(sim, { callsign: 'STK1', type: 'A320', at: ON_Z });
+      for (let t = 1; t <= seconds * 10; t++) {
+        step(sim, 1);
+        drainEvents(sim);
+        harness.observe(t % everyTicks === 0 ? [{ type: 'stopped-for-traffic', tick: sim.world.tick, callsign: 'STK1', behind: 'LEAD1' }] : []);
+      }
+      return harness.report();
+    };
+    // Every 0.2 s, as at K/B/J. From its first stop, tick 2.
+    expect(run(2, 70).jammed).toEqual([expect.objectContaining({ callsign: 'STK1', bound: 'stand-off', since: 2 })]);
+    expect(run(2, 55).stuck).toEqual([]);
+    // Moving up 2 m (RESTART_M) from rest to rest takes 3.8 s.
+    expect(run(38, 300).stuck).toEqual([]);
+  });
+
   it('calls an aircraft that stands still past its bound stuck, once, with when it stopped', () => {
     const sim = createSim(KJFK, { seed: 1 });
     const harness = createHarness(sim, { ...DEFAULT_BOUNDS, unmovedS: 60 });

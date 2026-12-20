@@ -62,7 +62,7 @@ describe('the soak runner (1.14)', () => {
   });
 
   it('stops at the first failure and says what it was: every bound 1 s, an aircraft standing still is stuck within the first minutes', () => {
-    const bounds = { checkInToTakeoffS: 1, acceptedToTakeoffS: 1, clearToGateS: 1, clearToGateHoldingS: 1, rampAcceptedToGateS: 1, crossingApprovalS: 1, unmovedS: 1, sameBlockerS: 1, pushDeadlockS: 1 };
+    const bounds = { checkInToTakeoffS: 1, acceptedToTakeoffS: 1, clearToGateS: 1, clearToGateHoldingS: 1, rampAcceptedToGateS: 1, crossingApprovalS: 1, unmovedS: 1, sameBlockerS: 1, pushDeadlockS: 1, standOffS: 1 };
     const r = runSession({ airport, seed: 1, minutes: 5, rates: PEAK, flows: KJFK_FLOWS, bounds });
     expect(r.failure).toMatch(/^stuck: /);
     expect(r.minutes).toBeLessThan(5);

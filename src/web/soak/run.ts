@@ -240,7 +240,7 @@ export const SOAK_MINUTES = 180;
  * The run's sim faults, empty for a pass (1.14's gate; Q, 2026-11-22: only what's the sim's by
  * its cause alone). With zapping on, a run's failure is only a collision, a gridlock with tower's
  * or ramp's aircraft in it, a lost aircraft, an unauthorized crossing, the bot or runner throwing,
- * or too many zaps. Then each stuck bound only tower or ramp can break (`jammed`), zapped or not,
+ * or too many zaps. Then each stuck bound that's the sim's (`jammed`: only tower or ramp can break it, or a stand-off), zapped or not,
  * each departure that rolled outside its release window (3B.7), and a run that stopped short. Stuck and ground-gridlock zaps aren't faults here: the soak line
  * lists them for a person to classify (investigations/1.14-zap-sweep.md).
  */
