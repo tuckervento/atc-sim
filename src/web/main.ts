@@ -20,7 +20,7 @@ import { scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogDetail, type LogLine } from './game/event-log.ts';
 import { frameWork, type FrameState } from './game/frame.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
+import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parseOutParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
 import { loadPassword, savePassword } from './game/voice-password.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
@@ -29,6 +29,7 @@ import { mapClick } from './game/map-click.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
+import { METER_PER_END, type OutPerEnd } from '../sim/metering.ts';
 import type { MissedWindows } from '../sim/release.ts';
 import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
 import { createSilentRadio } from './game/silent-radio.ts';
@@ -94,6 +95,7 @@ async function start(): Promise<void> {
   if (setup.config !== undefined) airport = withConfiguration(airport, setup.config);
   let voice: VoiceStart | null = null;
   let misses: MissedWindows = 'strict';
+  let outPerEnd: OutPerEnd = METER_PER_END;
   let logDetail: LogDetail = 'full';
   let offerAuto = false;
   if (import.meta.env.DEV) {
@@ -104,6 +106,13 @@ async function start(): Promise<void> {
       return;
     }
     misses = missesParam.misses;
+    // Dev only (playtest-2026-12-20 4): departures out for each departing runway before ramp holds the rest; 5 unless ?out=8 or 10.
+    const outParam = parseOutParam(window.location.search);
+    if (!outParam.ok) {
+      showError(outParam.message, []);
+      return;
+    }
+    outPerEnd = outParam.outPerEnd;
     // Dev only (3A.25): how much the event log says; everything unless ?log=quiet.
     const logParam = parseLogParam(window.location.search);
     if (!logParam.ok) {
@@ -146,7 +155,7 @@ async function start(): Promise<void> {
     voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, 'terse', 'on', pauseCap.pauseCapMs, { url: hostedUrl, password: voicePassword });
   }
   try {
-    play(airport, setup, voice, misses, logDetail, offerAuto);
+    play(airport, setup, voice, misses, outPerEnd, logDetail, offerAuto);
   } catch (e) {
     // A session that can't start says why, instead of leaving the page blank (3A.4).
     showError(`${airport.id} could not start: ${e instanceof Error ? e.message : String(e)}`, []);
@@ -154,7 +163,7 @@ async function start(): Promise<void> {
   }
 }
 
-function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows, logDetail: LogDetail, offerAuto: boolean): void {
+function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows, outPerEnd: OutPerEnd, logDetail: LogDetail, offerAuto: boolean): void {
   const seed = setup.seed;
   /** Voice, when on: its radio, and what only voice has (the mic, the session log, its problems). */
   const radio = voice?.on ? voice.voice : null;
@@ -168,6 +177,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     groundStops: setup.groundStops,
     autoHandoffs: setup.autoHandoffs,
     missedWindows: misses,
+    outPerEnd,
     logDetail,
     autoSpeed: offerAuto,
     startAtFirstCall: true,

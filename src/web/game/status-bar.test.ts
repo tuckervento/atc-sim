@@ -119,6 +119,11 @@ describe('the status bar (3A.6): clock, configuration, pending tower requests, c
     expect(statusBar(s).out).toEqual({ text: `OUT 1/${limit}`, holding: true });
   });
 
+  it('"OUT 0/8": the limit is the one the session was given (playtest-2026-12-20 4), at TEST with one departing runway', () => {
+    const out = (outPerEnd?: 8 | 10) => statusBar(createSession(loadAirport(testAirport), { seed: 1, ...(outPerEnd === undefined ? {} : { outPerEnd }) })).out.text;
+    expect([out(), out(8), out(10)]).toEqual(['OUT 0/5', 'OUT 0/8', 'OUT 0/10']);
+  });
+
   it('the counts on one line', () => {
     expect(countsText({ departures: 12, arrivals: 15, ratePerHour: 14.2, peak15PerHour: 20, unauthorizedCrossings: 1 })).toBe('DEP 12 ARR 15 · 27 · 14.2/h · peak 20.0/h · unauth 1');
     expect(countsText({ departures: 0, arrivals: 0, ratePerHour: null, peak15PerHour: null, unauthorizedCrossings: 0 })).toBe('DEP 0 ARR 0 · 0 · —/h · peak —/h · unauth 0');

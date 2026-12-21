@@ -1,10 +1,12 @@
 // Ramp metering (Phase 3 PLAN 3B.4): when departures are backed up, and the demand it counts.
 
 import { describe, expect, it } from 'vitest';
+import kjfkBase from '../../data/airports/KJFK.json' with { type: 'json' };
+import kjfkOverrides from '../../data/airports/KJFK.overrides.json' with { type: 'json' };
 import testAirport from '../../data/airports/TEST.json' with { type: 'json' };
-import { indexAirport } from '../airport/graph.ts';
+import { indexAirport, withConfiguration } from '../airport/graph.ts';
 import { loadAirport } from '../airport/load.ts';
-import { departureDemand, METER_PER_END, meterCapacity, PLAYER_WAIT_S, playersHolds, waitingOnPlayer } from './metering.ts';
+import { departureDemand, METER_PER_END, meterCapacity, OUT_PER_END, PLAYER_WAIT_S, playersHolds, waitingOnPlayer, type OutPerEnd } from './metering.ts';
 import { TICK_HZ } from './movement.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, getAircraft, getGateHolds, step, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
@@ -16,6 +18,17 @@ const TEST = indexAirport(loadAirport(testAirport));
 describe('ramp metering: capacity and demand', () => {
   it('capacity: METER_PER_END for each end the configuration departs from (TEST west: 27 only)', () => {
     expect(meterCapacity(createSim(TEST, { seed: 1 }))).toBe(METER_PER_END);
+  });
+
+  it("capacity at each limit Q is trying (playtest-2026-12-20 4), 5 unless given: once for one departing end (KJFK's 22L-22R), twice for two (the 31s)", () => {
+    const kjfk = loadAirport(kjfkBase, kjfkOverrides);
+    const capacities = (configuration: string) => {
+      const index = indexAirport(withConfiguration(kjfk, configuration));
+      return [meterCapacity(createSim(index, { seed: 1 })), ...OUT_PER_END.map((outPerEnd) => meterCapacity(createSim(index, { seed: 1, outPerEnd })))];
+    };
+    expect(OUT_PER_END).toEqual([5, 8, 10]);
+    expect(capacities('22L-22R')).toEqual([5, 5, 8, 10]);
+    expect(capacities('31s')).toEqual([10, 10, 16, 20]);
   });
 
   it('demand: departures out of their gates and not airborne; not one still at its gate, nor an arrival', () => {
@@ -43,6 +56,27 @@ describe('ramp metering: capacity and demand', () => {
     step(sim, 3000);
     expect(getAircraft(sim, 'DAL1').status).toBe('arrived');
     expect(departureDemand(sim)).toEqual([]);
+  });
+});
+
+describe('ramp metering: the limit Q is trying (playtest-2026-12-20 4)', () => {
+  it('with 5 out at TEST (one departing end), a departure due to push is held at its gate at a limit of 5, and goes at 8', () => {
+    const due = (outPerEnd: OutPerEnd) => {
+      const sim = createSim(TEST, { seed: 1, outPerEnd });
+      for (const [i, node] of ['aW', 'aK', 'a7', 'aD', 'aTB'].entries()) {
+        const via = edgesAt(TEST, node)[0];
+        if (!via) throw new Error(`no edge at ${node}`);
+        addAircraft(sim, { callsign: `OUT${i}`, type: 'A320', at: { kind: 'node', node, arrivedVia: via.id } });
+      }
+      addAircraft(sim, { callsign: 'DAL1', type: 'A320', at: { kind: 'gate', gate: 'T1-1' } });
+      const dal1 = sim.world.ramp.aircraft.find((r) => r.callsign === 'DAL1');
+      if (!dal1) throw new Error('DAL1 not at a gate');
+      dal1.readyTick = 10;
+      step(sim, 20);
+      return { atGate: dal1.phase === 'at-gate', holds: getGateHolds(sim).map((h) => h.callsign) };
+    };
+    expect(due(5)).toEqual({ atGate: true, holds: ['DAL1'] });
+    expect(due(8)).toEqual({ atGate: false, holds: [] });
   });
 });
 

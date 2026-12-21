@@ -9,6 +9,7 @@ import type { HoldShortTarget, Instruction, Taxi } from './commands.ts';
 import type { Rng } from './rng.ts';
 import type { ReachedDestination, RouteStart, RoutePath } from './route.ts';
 import type { RampSetup } from './ramp.ts';
+import type { OutPerEnd } from './metering.ts';
 import type { MissedWindows } from './release.ts';
 import type { ReservationState } from './reservations.ts';
 import type { TowerSetup } from './tower.ts';
@@ -33,6 +34,8 @@ export interface Sim {
   readonly autoHandoffs: boolean;
   /** The options: what a missed release window costs (release.ts `MissedWindows`, 3B.11). */
   readonly missedWindows: MissedWindows;
+  /** The options: how many departures may be out for each departing end before ramp holds the rest at their gates (metering.ts). */
+  readonly outPerEnd: OutPerEnd;
   /** The options: the chance a pilot gets a taxi, or the ATIS letter, wrong (mistakes.ts, 3C.2). 0: never. */
   readonly mistakes: number;
 }

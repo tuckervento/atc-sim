@@ -2,6 +2,7 @@
 
 import { configurationIdOf } from '../../airport/graph.ts';
 import type { Airport } from '../../airport/types.ts';
+import { METER_PER_END, OUT_PER_END, type OutPerEnd } from '../../sim/metering.ts';
 import { MISSED_WINDOWS, type MissedWindows } from '../../sim/release.ts';
 import { LOG_DETAILS, type LogDetail } from './event-log.ts';
 import { DEFAULT_LEVEL, TRAFFIC_LEVELS, type TrafficLevel } from './traffic.ts';
@@ -41,6 +42,20 @@ export function parseMissesParam(search: string): MissesParamResult {
   if (raw === '') return { ok: true, misses: 'strict' };
   if ((MISSED_WINDOWS as readonly string[]).includes(raw)) return { ok: true, misses: raw as MissedWindows };
   return { ok: false, message: `Bad misses "${raw}": use strict, late or short, e.g. ?misses=late.` };
+}
+
+export type OutParamResult = { ok: true; outPerEnd: OutPerEnd } | { ok: false; message: string };
+
+/**
+ * `?out=5|8|10` (dev only, playtest-2026-12-20 4): how many departures may be out for each departing runway
+ * before ramp holds the rest at their gates (metering.ts). Absent or empty: METER_PER_END, until Q has picked.
+ */
+export function parseOutParam(search: string): OutParamResult {
+  const raw = new URLSearchParams(search).get('out') ?? '';
+  if (raw === '') return { ok: true, outPerEnd: METER_PER_END };
+  const outPerEnd = OUT_PER_END.find((n) => String(n) === raw);
+  if (outPerEnd === undefined) return { ok: false, message: `Bad out "${raw}": use ${orList(OUT_PER_END.map(String), 'or')}, e.g. ?out=8.` };
+  return { ok: true, outPerEnd };
 }
 
 export type AutoSpeedParamResult = { ok: true; autoSpeed: 'on' | 'off' } | { ok: false; message: string };

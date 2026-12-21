@@ -44,7 +44,7 @@ import { initialMistakes } from './mistakes.ts';
 import { hashOf } from './hash.ts';
 import { KNOT_MPS, moveTaxiing, PILOT_SPEED_SPREAD, TAXI_SPEED_KT, updateRunways } from './movement.ts';
 import { APPROACH_SPEED_MPS, designators, dropAircraft, FINAL_SPAWN_M, finalOfArrival, initialTowerState, placeOnFinal, recallable, towerDecide, towerMove, towerSetup, towerSpawns, type TowerOptions } from './tower.ts';
-import { departureDemand, meterCapacity } from './metering.ts';
+import { departureDemand, METER_PER_END, meterCapacity, type OutPerEnd } from './metering.ts';
 import { groundStopOf, initialTrafficManager, trafficManagerDecide, type TrafficManagerOptions } from './traffic-manager.ts';
 import { dropTow, towDecide, towMove } from './tow.ts';
 import { adoptAtGate, gateOccupant, initialRampState, placeAtGate, rampDecide, rampDrop, rampMove, rampSetup, rampSpawns, rampTurnarounds, startWarmTurnaround, WARM_FULL_MISSES, warmStartAt, type RampOptions, type WarmStart } from './ramp.ts';
@@ -87,6 +87,8 @@ export interface SimOptions extends TowerOptions, RampOptions {
   autoHandoffs?: boolean;
   /** What a missed release window costs (release.ts, 3B.11): a dev switch. Default strict. */
   missedWindows?: MissedWindows;
+  /** Departures out for each departing end before ramp holds the rest at their gates (metering.ts): a dev switch (playtest-2026-12-20 4). Default METER_PER_END. */
+  outPerEnd?: OutPerEnd;
   /** The chance, 0 to 1, that a pilot gets a taxi or the ATIS letter wrong (mistakes.ts, 3C.2). Default 0: never. */
   mistakes?: number;
   /** The ATIS letter (atis.ts, 3C.1). Default on; off: none, and check-ins carry none. The game has it only with pilots' mistakes (Q, 3C.2). */
@@ -117,7 +119,7 @@ export function createSim(index: AirportIndex, options: SimOptions): Sim {
     atis: options.atis === false ? null : initialAtis(options.seed),
     mistakes: initialMistakes(options.mistakes ?? 0, options.seed),
   };
-  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false, missedWindows: options.missedWindows ?? 'strict', mistakes: options.mistakes ?? 0 };
+  const sim: Sim = { index, world, events: [], runwayAreas: areas, tower, ramp, trafficManager: options.trafficManager ?? null, autoHandoffs: options.autoHandoffs ?? false, missedWindows: options.missedWindows ?? 'strict', outPerEnd: options.outPerEnd ?? METER_PER_END, mistakes: options.mistakes ?? 0 };
   if (options.warmStart) warmStart(sim, options.warmStart);
   return sim;
 }

@@ -483,6 +483,13 @@ describe('missed windows (3B.11)', () => {
   });
 });
 
+describe('how many departures may be out (playtest-2026-12-20 4)', () => {
+  it('reaches the sim when chosen; 5 for each departing runway by default', () => {
+    const sim = (outPerEnd?: 5 | 8 | 10) => createSession(loadAirport(testAirport), { seed: 1, ...(outPerEnd === undefined ? {} : { outPerEnd }) }).sim;
+    expect([sim().outPerEnd, sim(5).outPerEnd, sim(8).outPerEnd, sim(10).outPerEnd]).toEqual([5, 5, 8, 10]);
+  });
+});
+
 describe('the report of uncaught pilot mistakes (3C.3)', () => {
   it('has them in a session with mistakes, and no row in one without', () => {
     const rowOf = (errors: 'high' | 'off') => {

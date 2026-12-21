@@ -4,8 +4,9 @@
 // for delay accounting (3B.6): gate-hold time the player's congestion caused is ATC delay.
 //
 // Backed up (the threshold is the builder's): the departures out of their gates and not yet
-// airborne (`departureDemand`) are METER_PER_END for each end the configuration departs from
-// (`meterCapacity`): the takeoff rate limits them, not the lines' length. One count for the airport: which line a departure joins isn't known until
+// airborne (`departureDemand`) are the limit, METER_PER_END unless SimOptions.outPerEnd says
+// otherwise, for each end the configuration departs from (`meterCapacity`): the takeoff rate limits
+// them, not the lines' length. One count for the airport: which line a departure joins isn't known until
 // ground clears it. A departure due to ask to push (its readyTick past) is held at its gate while
 // that's so; they're released one at a time, oldest first, as demand falls below it. One already
 // asking to push isn't pulled back. A held one never calls ground: the call comes at the end of
@@ -30,9 +31,13 @@ import { emit, type Aircraft, type GateHoldCause, type RampAircraft, type Sim } 
  * up [Builder; Q's pick, 2026-12-10]. A KJFK probe of the soak (4 seeds, after its first 20 min)
  * had 8 out at load 1's median, 10 at its 90th percentile, 13 at its 95th, 16 at most; at 0.75,
  * 5 at the median and 8 at most. So at the 31s (two departing ends, 10) it meters load 1's busy
- * tail and not 0.75. Q tunes it at playtest B.
+ * tail and not 0.75. The default: Q is trying the others in OUT_PER_END (playtest-2026-12-20 4, 8).
  */
-export const METER_PER_END = 5;
+export const METER_PER_END: OutPerEnd = 5;
+
+/** The limits Q is trying, for each departing end (playtest-2026-12-20 4): SimOptions.outPerEnd, the dev switch `?out=`. */
+export const OUT_PER_END = [5, 8, 10] as const;
+export type OutPerEnd = (typeof OUT_PER_END)[number];
 
 /** How long a departure must have waited on the player before the backup counts as the player's, seconds [Builder]. */
 export const PLAYER_WAIT_S = 30;
@@ -54,9 +59,9 @@ export function departureDemand(sim: Sim): Aircraft[] {
   });
 }
 
-/** How many departures can be out before they're backed up: METER_PER_END for each end the configuration departs from. */
+/** How many departures can be out before they're backed up: the limit (`sim.outPerEnd`) for each end the configuration departs from. */
 export function meterCapacity(sim: Sim): number {
-  return [...sim.tower.ends.values()].filter((e) => e.departures).length * METER_PER_END;
+  return [...sim.tower.ends.values()].filter((e) => e.departures).length * sim.outPerEnd;
 }
 
 /** The departures in `demand` that have waited PLAYER_WAIT_S on the player: not ramp's, and their wait charged to the player (delay.ts). */

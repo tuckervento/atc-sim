@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
+import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parseOutParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -54,6 +54,27 @@ describe('parseMissesParam (3B.11: what a missed release window costs)', () => {
   it('survives Start: setupSearch keeps it among the other parameters', () => {
     const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
     expect(setupSearch('TEST', setup, '?airport=TEST&misses=late&seed=3')).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&misses=late');
+  });
+});
+
+describe('parseOutParam (playtest-2026-12-20 4: how many departures may be out for each departing runway)', () => {
+  it('gives 5, the default until Q has picked, when absent or empty, and the limit named', () => {
+    expect(parseOutParam('')).toEqual({ ok: true, outPerEnd: 5 });
+    expect(parseOutParam('?seed=5&out=')).toEqual({ ok: true, outPerEnd: 5 });
+    expect(parseOutParam('?out=5')).toEqual({ ok: true, outPerEnd: 5 });
+    expect(parseOutParam('?seed=5&out=8')).toEqual({ ok: true, outPerEnd: 8 });
+    expect(parseOutParam('?out=10&level=busy')).toEqual({ ok: true, outPerEnd: 10 });
+  });
+
+  it('refuses anything else, saying what to use', () => {
+    for (const bad of ['7', '05', '8.0', '-5', 'x']) {
+      expect(parseOutParam(`?out=${bad}`)).toEqual({ ok: false, message: `Bad out "${bad}": use 5, 8 or 10, e.g. ?out=8.` });
+    }
+  });
+
+  it('survives Start: setupSearch keeps it among the other parameters', () => {
+    const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
+    expect(setupSearch('TEST', setup, '?airport=TEST&out=8&seed=3')).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&out=8');
   });
 });
 

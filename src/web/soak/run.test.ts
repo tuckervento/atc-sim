@@ -34,6 +34,11 @@ describe('the soak runner (1.14)', () => {
     expect([run(), run('late'), run('short')]).toEqual(['strict', 'late', 'short']);
   }, 60_000);
 
+  it("passes the run's limit on departures out (playtest-2026-12-20 4) to the sim: 5 for each departing runway by default", () => {
+    const run = (outPerEnd?: 8 | 10) => runSession({ airport, seed: 1, minutes: 0.1, rates: PEAK, flows: KJFK_FLOWS, ...(outPerEnd ? { outPerEnd } : {}) }).sim.outPerEnd;
+    expect([run(), run(8), run(10)]).toEqual([5, 8, 10]);
+  }, 60_000);
+
   it("counts a roll outside its release window, except one tower launched late inside the grace (3B.11 'late': 'release-late' recorded)", () => {
     const release = { tick: 10_000 }; // the window: 7000 to 13000 (±300 s at 10 Hz)
     const graceEnd = 13_000 + RELEASE_LATE_GRACE_S * 10;

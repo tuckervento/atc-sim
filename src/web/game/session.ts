@@ -6,6 +6,7 @@ import { configurationIdOf, edgePolyline, indexAirport, type AirportIndex } from
 import type { Airport, Point } from '../../airport/types.ts';
 import { applyCommand, createSim, drainEvents, getSession, getUnauthorizedCrossings, listAircraft, needsPlayer, step, TICK_HZ, TICK_S, type Sim, type SimEvent, type WarmStart } from '../../sim/sim.ts';
 import type { Command } from '../../sim/commands.ts';
+import { METER_PER_END, type OutPerEnd } from '../../sim/metering.ts';
 import type { MissedWindows } from '../../sim/release.ts';
 import { parseTerse, type ParseError } from '../../sim/terse.ts';
 import type { Interpretation, NotUnderstood } from '../../voice/answer.ts';
@@ -54,6 +55,8 @@ export interface SessionOptions {
   autoHandoffs?: boolean;
   /** What a missed release window costs (release.ts, 3B.11): the sim's `missedWindows`, a dev switch. Default strict. */
   missedWindows?: MissedWindows;
+  /** Departures out for each departing runway before ramp holds the rest at their gates (metering.ts, playtest-2026-12-20 4): the sim's `outPerEnd`, a dev switch. Default METER_PER_END. */
+  outPerEnd?: OutPerEnd;
   /** How much the event log says (event-log.ts, 3A.25), a dev switch. Default full. */
   logDetail?: LogDetail;
   /** The Auto speed on from the start (3A.26, `rateOf`), a dev switch. Default off. */
@@ -210,6 +213,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     ...(trafficManager ? { trafficManager } : {}),
     autoHandoffs: options.autoHandoffs ?? false,
     missedWindows: options.missedWindows ?? 'strict',
+    outPerEnd: options.outPerEnd ?? METER_PER_END,
     mistakes: MISTAKE_CHANCE[errors],
     // Q (3C.2): "ATIS only being enabled if pilot mistakes are not disabled": an old letter is one of them.
     atis: errors !== 'off',

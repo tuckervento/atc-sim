@@ -22,6 +22,7 @@ import { createBot, type Bot, type BotStats } from '../../sim/test/bot.ts';
 import { configuredExits, flowRules, type FlowSpec } from '../../sim/test/flows.ts';
 import { GRIDLOCK_S } from '../../sim/rules.ts';
 import { createHarness, DEFAULT_BOUNDS, type Harness, type HarnessReport, type StuckBounds } from '../../sim/test/harness.ts';
+import type { OutPerEnd } from '../../sim/metering.ts';
 import { RELEASE_LATE_GRACE_S, releaseWindow, type MissedWindows, type ReleaseOptions } from '../../sim/release.ts';
 import type { TrafficManagerOptions } from '../../sim/traffic-manager.ts';
 import { soakTraffic, type SoakRates } from './traffic.ts';
@@ -45,6 +46,8 @@ export interface RunOptions {
   trafficManager?: TrafficManagerOptions;
   /** What a missed release window costs (3B.11), as the game's `?misses=` (`soak-sweep --misses`). Default strict, as the soak. */
   missedWindows?: MissedWindows;
+  /** Departures out for each departing runway before ramp holds the rest (metering.ts), as the game's `?out=` (playtest-2026-12-20 4). Default METER_PER_END, as the soak. */
+  outPerEnd?: OutPerEnd;
 }
 
 /** A handoff the bot gave (to tower with a departure's taxi, to ramp with an arrival's), and the tick it was scored: took off, or at its gate. */
@@ -119,7 +122,7 @@ export function runSession(options: RunOptions): RunResult {
   const started = Date.now();
   const index = indexAirport(options.airport);
   const traffic = soakTraffic(options.airport, options.seed, options.rates, createSim(index, { seed: options.seed }));
-  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}), ...(options.trafficManager ? { trafficManager: options.trafficManager } : {}), ...(options.missedWindows ? { missedWindows: options.missedWindows } : {}) });
+  const sim = createSim(index, { seed: options.seed, arrivals: traffic.arrivals, departures: traffic.departures, turnaround: traffic.turnaround, ...(options.releases ? { releases: options.releases } : {}), ...(options.trafficManager ? { trafficManager: options.trafficManager } : {}), ...(options.missedWindows ? { missedWindows: options.missedWindows } : {}), ...(options.outPerEnd ? { outPerEnd: options.outPerEnd } : {}) });
   const flows = options.flows === null ? null : flowRules(index, options.flows, configuredExits(index));
   const bot = createBot(sim, { flows });
   const harness = createHarness(sim, options.bounds ?? DEFAULT_BOUNDS);

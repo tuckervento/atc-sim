@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-21 (Task 3)_
+_Last updated: 2026-12-21 (Task 4)_
 
 ## Snapshot
 
-3 of 8 tasks done, and the crossing work with them. A held crossing keeps its turn (1), a landing releases a crossing it can't
-reach (2), and an arrival holds one from 70 s out, not 80 (3; PLAN says 60). Task 4 is next.
+4 of 8 tasks done. The crossing work is in (1-3), and `?out=8` or `?out=10` lets Q try more departures out (4); without it the limit
+is 5 as before. Task 5 is next, once Q's uncommitted PRD edits are settled.
 
 ## Completed
 
@@ -74,6 +74,28 @@ reach (2), and an arrival holds one from 70 s out, not 80 (3; PLAN says 60). Tas
     4s-4L 38 (37); the other ten the same. In all 624 (622); zaps 6 (8), none new.
   - Full soak **21 of 21**, the 31s **10 of 10**: the same takeoffs (1,003) and zaps (11) as task 2, seed for seed.
 
+- [x] 4 — Try 5, 8 or 10 out per runway — done 2026-12-21 — verified:
+  - **The option:** `SimOptions.outPerEnd` (`src/sim/metering.ts` `OUT_PER_END`, default `METER_PER_END` 5), set by the dev switch
+    `?out=5|8|10`. An option on `Sim`, so `World` and its hash are unchanged. The soak runner takes it too (`run.ts`).
+  - **Eight new tests**, seven seen failing: capacity with one and two departing runways, a departure held at 5 and let go at 8, the
+    switch's values and its message for a bad one, the session, the status bar's `OUT 0/8`, the soak runner. The eighth, that the switch
+    survives Start, passed at once: `setupSearch` already keeps it.
+  - typecheck exit 0; `npm test` **1611 of 1611** (1603 + 8).
+  - Smoke **13 of 13**: takeoffs (624) and zaps (6) the same as task 3's, seed for seed.
+  - In the browser, the 31s at the peak: `OUT 7/16` with `?out=8`, `OUT 7/10` with no switch, and for `?out=7`
+    `Bad out "7": use 5, 8 or 10, e.g. ?out=8.`
+  - **Each limit**, seeds 1-3, 120 min, at the peak with releases and the traffic manager, as the smoke. No collisions, go-arounds or sim
+    faults in the 18. The runs at 5 matched the smoke where they share a seed. "Held" is flights held at the gate by metering:
+
+    | | Out | Takeoffs (by seed) | Zaps | Held | Held, minutes (the player's) | Missed release windows | ATC delay |
+    |---|---|---|---|---|---|---|---|
+    | 31s | 5 | 188 (69, 59, 60) | 4 | 160 | 1,388 (134) | 21 | 415 min |
+    | 31s | 8 | 200 (68, 63, 69) | 1 | 36 | 82 (31) | 41 | 420 min |
+    | 31s | 10 | 202 (68, 64, 70) | 2 | 0 | 0 | 39 | 262 min |
+    | 22L-22R | 5 | 108 (36, 36, 36) | 1 | 58 | 293 (17) | 7 | 114 min |
+    | 22L-22R | 8 | 112 (38, 37, 37) | 0 | 14 | 55 (1) | 10 | 123 min |
+    | 22L-22R | 10 | 109 (38, 35, 36) | 0 | 2 | 6 (0) | 10 | 61 min |
+
 ## In Progress
 
 ## Blocked
@@ -104,6 +126,15 @@ reach (2), and an arrival holds one from 70 s out, not 80 (3; PLAN says 60). Tas
 - **PRD not edited** (1): §4.5's "held only for want of room" already covers it. Q's uncommitted PRD and BACKLOG edits are still to be
   settled before Task 5, which changes the PRD.
 
+- **Reading the limits, for Task 8** (4). At 10 the 31s never held a departure, so there 10 is the same as no metering. The 31s' extra
+  takeoffs are from seeds 2 and 3; at 5, seed 3 had three zaps, so its 848 held minutes may owe something to those jams. Missed release
+  windows about doubled in the 31s at 8 and 10; why wasn't traced. Three seeds a cell, played by the bot, which answers at once. The
+  three zaps at 8 and 10 are all in 31s seed 2: THY7916 at both, as at 5, and DAL3374 at 10 (too long behind one aircraft).
+  None was traced.
+- **A slow test close to its limit** (4): `session.test.ts`, "opens a second session on the same seed", timed out once in `npm test` (5.7 s
+  against 5 s) while headless browsers ran beside it. Alone it takes 1.7 s, the same on the commit before; in a quiet full run, 4.2 s.
+  Left as it is.
+
 ## Next Up
 
-- 4 — Try 5, 8 or 10 out per runway
+- 5 — Auto speed for everyone. It changes the PRD, which has uncommitted edits of Q's: settle those first.
