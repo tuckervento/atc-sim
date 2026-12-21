@@ -533,6 +533,11 @@ export interface CrossingRequestState {
   held: boolean;
   /** While held, why: tower's latest reason (`crossingBlocked`). Only shown to the player (waiting.ts). */
   reason: string | null;
+  /**
+   * While held, the last tick at which only runway traffic held it: room beyond, and no crossing traffic. null: never yet.
+   * It keeps its turn before the runway's departures for CROSSING_TURN_S after that (tower.ts, `departureBlocked`).
+   */
+  turnTick: number | null;
   /** Where it's for, or why tower will say unable. */
   target: CrossingTarget | { unable: string };
   /**

@@ -14,7 +14,7 @@ import { placeOf } from './track.ts';
 import { waitingOf } from './waiting.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { FROM_K, FROM_Z, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
-import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
+import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, CROSSING_TURN_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
 import { DECEL_MPS2, KNOT_MPS, TICK_HZ } from './movement.ts';
 import { RELEASE_LATE_GRACE_S, RELEASE_RETIME_S, RELEASE_RETIME_SHORT_S, RELEASE_WINDOW_S, type MissedWindows } from './release.ts';
 
@@ -975,6 +975,69 @@ describe("an approved crossing's room (crossings 2; Q, 2026-12-18: pilots stop s
     expect(tickOf(events, 'DAL1', 'takeoff-roll')).toBeLessThan(tickOf(events, 'DAL2', 'takeoff-roll'));
     expect(tickOf(events, 'DAL2', 'takeoff-roll')).toBeLessThan(Infinity);
     expect(events.filter((e) => e.type === 'crossing-approved')).toEqual([]);
+  });
+
+  /**
+   * takingTurns (above) with DAL4 a B77W, whose room runs on through B/D: held for runway traffic with room beyond, and
+   * stepped until DAL2, at 27's line once DAL1 has rolled, waits for DAL4's turn.
+   */
+  function dal2WaitingItsTurn(): Sim {
+    const sim = createSim(TEST, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'B77W', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+    addAircraft(sim, { callsign: 'DAL1', type: 'B738', at: { kind: 'node', node: 'aE', arrivedVia: 'aP2-aE' } });
+    addAircraft(sim, { callsign: 'DAL2', type: 'B738', at: { kind: 'node', node: 'aP1', arrivedVia: 'aH2-aP1' } });
+    transmit(sim, 'DAL4 taxi hardstand via D B G');
+    transmit(sim, 'DAL1 taxi 27 via A');
+    transmit(sim, 'DAL2 taxi 27 via A');
+    runUntil(sim, (e) => e.type === 'holding-short' && e.callsign === 'DAL4', 600);
+    addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: 60 * 69.45 } });
+    transmit(sim, 'DAL4 request-crossing');
+    runUntil(sim, (e) => e.type === 'crossing-held', 100);
+    transmit(sim, 'DAL1 monitor tower');
+    transmit(sim, 'DAL2 monitor tower');
+    for (let t = 0; t < 3000; t++) {
+      step(sim, 1);
+      if (waitsItsTurn(sim)) return sim;
+    }
+    throw new Error("DAL2 never waited for DAL4's turn");
+  }
+  const waitsItsTurn = (sim: Sim) => sim.world.tower.departures.find((d) => d.callsign === 'DAL2')?.hold?.kind === 'crossing-waiting';
+
+  it("keeps its turn when one taxiing past takes its room for a moment (playtest-2026-12-20 1: 22L-22R's AIC5173 waited 369 s)", () => {
+    const sim = dal2WaitingItsTurn();
+    drainEvents(sim);
+    // GND2 west along B to the hardstand, through B/D, in DAL4's room, while DAL1 is still on its roll.
+    addAircraft(sim, { callsign: 'GND2', type: 'A320', at: { kind: 'edge', edge: 'bE1-bD', from: 'bE1', distanceM: 700 } });
+    transmit(sim, 'GND2 taxi hardstand via B G');
+    const events: SimEvent[] = [];
+    let inTheRoom = false;
+    for (let t = 0; t < 3000 && !events.some((e) => e.type === 'lining-up' && e.callsign === 'DAL2'); t++) {
+      step(sim, 1);
+      const gnd2 = aircraftOf(sim, 'GND2');
+      const bD = nodeAt(gnd2.track, gnd2.track.nodes.indexOf('bD'));
+      if (waitsItsTurn(sim) && gnd2.s >= bD && gnd2.s - gnd2.lengthM <= bD) inTheRoom = true;
+      for (const e of drainEvents(sim)) {
+        events.push(e);
+        if (e.type === 'crossing-approved' && e.callsign === 'DAL4') transmit(sim, 'DAL4 cross 27');
+      }
+    }
+    const across = events.find((e) => e.callsign === 'DAL4' && e.type === 'crossed-runway' && e.runway === '9/27')?.tick ?? Infinity;
+    expect(across).toBeLessThan(Infinity);
+    expect(tickOf(events, 'DAL2', 'lining-up')).toBeGreaterThan(across);
+    expect(inTheRoom).toBe(true);
+  });
+
+  it("loses its turn once its room has been gone CROSSING_TURN_S: it may be waiting on these very departures (playtest-2026-12-20 1)", () => {
+    const sim = dal2WaitingItsTurn();
+    drainEvents(sim);
+    // GND1 stops on D past 27, in DAL4's room, and stays.
+    const gone = sim.world.tick;
+    addAircraft(sim, { callsign: 'GND1', type: 'A320', at: { kind: 'edge', edge: 'dHS-bD', from: 'dHS', distanceM: 45 } });
+    const events = runUntil(sim, (e) => e.type === 'lining-up' && e.callsign === 'DAL2', 3000);
+    expect(events.filter((e) => e.type === 'crossing-approved')).toEqual([]);
+    const afterS = (tickOf(events, 'DAL2', 'lining-up') - gone) / TICK_HZ;
+    expect(afterS).toBeGreaterThanOrEqual(CROSSING_TURN_S);
+    expect(afterS).toBeLessThan(CROSSING_TURN_S + 1);
   });
 });
 

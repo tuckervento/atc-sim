@@ -13,7 +13,8 @@
 //   Q 2026-12-18). A crossing held only for runway traffic and the runway's departures take turns
 //   (1.14): one departure may still line up after the crossing is held; once one has rolled, the
 //   next waits until the crossing is done. One held for room or crossing traffic doesn't (it may be
-//   waiting on those departures).
+//   waiting on those departures), but one that had room keeps its turn for CROSSING_TURN_S after
+//   losing it: usually it's only someone taxiing past (playtest-2026-12-20 1).
 // - Several asked for together (crossings 4; Q, 2026-12-18) are answered as one set: all approved,
 //   each with its own approval (lapse, entry and the unauthorized check stay per aircraft), or all
 //   held, with the callback once all can go. Room is counted for all: those going out the same way
@@ -131,6 +132,14 @@
 // - CROSSING_WINDOW_S 80: an arrival within 80 s of its threshold holds a crossing of its
 //   runway. Mine: 20 s for the decision point, about 45 s for a crosser to start and clear,
 //   about 10 s for the player to pass the clearance on, and a few to spare.
+// - CROSSING_TURN_S 30: how long a held crossing keeps its turn after its room beyond goes
+//   (playtest-2026-12-20 1; Q, 2026-12-20). Judged at that instant alone, someone taxiing past lost it
+//   the turn: in 22L-22R seeds 1 and 2 (120 min) 18 departures lined up past a crossing due its turn,
+//   each 0.1 s after it last had room, and one crossing waited 369 s. Of 956 gaps in a held crossing's
+//   room there and in 4s-31L, each was 4.5 s or less (someone passing) or 9.7 s or more. At 10 s three
+//   departures still got past in those four runs; at 30 none, and 60 or no limit changed nothing more.
+//   It has a limit because the room can fill with a line waiting on the very departure held back
+//   (4s-31L's K4 line, investigations/crossing-room.md): then the departure goes after 30 s.
 // - DEPARTURE_MARGIN_S 15: the margin on tower's line-up estimates (the runway rule above). Mine.
 //   Measured on KJFK 31L and TEST 27 with a full queue, 15 and 30 arrivals an hour, seeds 1–3:
 //   lift-off is never later than the estimate (at most 3.4 s earlier).
@@ -206,6 +215,7 @@ export const DEPARTURE_SPACING_S = 60;
 export const MIN_ARRIVAL_SPACING_S = 100;
 export const ARRIVAL_JITTER = 0.15;
 export const CROSSING_WINDOW_S = 80;
+export const CROSSING_TURN_S = 30;
 export const DEPARTURE_MARGIN_S = 15;
 export const APPROVAL_TIMEOUT_S = 60;
 /** Travel to spare, seconds, when tower judges whether an aircraft can still stop short of a hold it's approved past (cannotStopShort). Mine. */
@@ -803,23 +813,16 @@ function departureBlocked(sim: Sim, ac: Aircraft, end: RunwayEndSetup, path: Run
   // and not before. Otherwise each could wait out the other: at JFK's peak, 31R's gaps are too few
   // for crossings that always come first or always come last. One already on the runway goes first.
   // Only a crossing that runway traffic alone holds takes a turn (crossings 2; Q, 2026-12-18): one with no room beyond,
-  // or crossing traffic, can be waiting on these very departures (4s-31L's K4 line, moving up only as 31L's go).
+  // or crossing traffic, can be waiting on these very departures (4s-31L's K4 line, moving up only as 31L's go). It keeps
+  // the turn for CROSSING_TURN_S after that was last so (`turnTick`, set in answerSet).
   const lastRoll = sim.world.tower.rolls.find((r) => r.runway === end.runway)?.tick ?? -1;
-  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick && onlyRunwayTraffic(sim, heldSet(sim, r)))) return { kind: 'crossing-waiting' };
+  if (start === 'line-up' && sim.world.tower.requests.some((r) => r.held && 'areas' in r.target && r.target.areas.includes(end.runway) && lastRoll >= r.answerTick && r.turnTick !== null && sim.world.tick - r.turnTick <= CROSSING_TURN_S * TICK_HZ)) return { kind: 'crossing-waiting' };
   return null;
 }
 
 /** Whether only runway traffic holds the crossing of `crossers` (crossingBlocked's later checks pass): room beyond, no crossing traffic. */
 function onlyRunwayTraffic(sim: Sim, crossers: readonly Crosser[]): boolean {
   return crossers.every((c) => !crossingTraffic(sim, c.target, c.callsign)) && roomBeyond(sim, crossers);
-}
-
-/** The held set `request` is answered with (crossings 4), as crossers. Every held one has a crossing. */
-function heldSet(sim: Sim, request: CrossingRequestState): Crosser[] {
-  return setOf(sim, request).map((r) => {
-    if ('unable' in r.target) throw new Error(`tower: ${r.callsign}'s request is held with no crossing (${r.target.unable})`);
-    return { callsign: r.callsign, target: r.target };
-  });
 }
 
 /** Another aircraft approved to cross at the same runway node from another hold line: head-on there. */
@@ -987,6 +990,7 @@ export function requestCrossing(sim: Sim, acs: readonly Aircraft[], runway: stri
       answerTick: sim.world.tick + TOWER_BEAT_S * TICK_HZ,
       held: false,
       reason: null,
+      turnTick: null,
       target: crossingTarget(sim, ac, runway),
       group: [...group],
     });
@@ -1064,7 +1068,9 @@ function answerSet(sim: Sim, set: readonly CrossingRequestState[]): void {
     }
     return;
   }
+  const due = onlyRunwayTraffic(sim, members);
   for (const m of members) {
+    if (due) m.request.turnTick = tick;
     // Kept up to date while held, for the player's panel (waiting.ts); the call is made once.
     m.request.reason = blocked;
     if (!m.request.held) {
