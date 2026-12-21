@@ -126,7 +126,7 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
     const report = sessionReport(session);
     expect(report?.ended).toEqual(['You ended it.']);
     expect(report?.rows.map((r) => [r.label, 'total' in r ? r.total : r.value])).toEqual([
-      ['Played', expect.stringMatching(/^\d+:\d\d$/)],
+      ['Played', expect.stringMatching(/^\d+:\d\d \(\d+:\d\d real time\)$/)],
       ['Departures', 1],
       ['Arrivals at gate', 1],
       ['Total', 2],
@@ -136,6 +136,7 @@ describe('the Phase 1 manual test (docs/phase1-manual-test.md), scripted', () =>
       ['Missed release windows', '0'],
       // The doc's player answers only these two, so others wait on them (3B.6).
       ['ATC delay', expect.stringMatching(/^\d+ min/)],
+      ['ATC delay per flight', expect.stringMatching(/^\d+\.\d min \(\d+ flights\)$/)],
     ]);
   }, 60_000);
 });

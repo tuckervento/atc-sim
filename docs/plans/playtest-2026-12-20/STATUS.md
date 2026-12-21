@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-21 (Task 5)_
+_Last updated: 2026-12-21 (Task 6)_
 
 ## Snapshot
 
-5 of 8 tasks done. The crossing work is in (1-3), `?out=8` or `?out=10` lets Q try more departures out (4), and the Auto speed is there
-for everyone, off at the start (5). Task 6 is next.
+6 of 8 tasks done. The crossing work is in (1-3), `?out=8` or `?out=10` lets Q try more departures out (4), the Auto speed is there
+for everyone, off at the start (5), and the end report has the ATC delay per flight and the real time played (6). Task 7 is next.
 
 ## Completed
 
@@ -108,6 +108,18 @@ for everyone, off at the start (5). Task 6 is next.
     "1× · JBU7831 +1 need you"; `A` in the console only types; the controls fit the panel in two rows; no page errors.
   - **Not tried:** the hosted site itself, or a build with voice.
 
+- [x] 6 — Average delay and real time in the report — done 2026-12-21 — verified:
+  - **The change:** "Played" reads `5:22 (0:40 real time)`, and a new row under ATC delay reads `ATC delay per flight  3.4 min (10 flights)`
+    (`src/web/game/report.ts`). The session keeps `realS` and `called` (`session.ts`), outside `World`. PRD §4.8's list and sample updated.
+  - **Four new tests**, each seen failing without what it checks: the average over delayed and undelayed callers, without one held at its gate
+    that never called; no row when none has called; real time at 8× with a pause, and none added after the end (the player's or a
+    collision's); a flight still counted once it has left the frequency.
+  - typecheck exit 0; `npm test` **1614 of 1614** (1610 + 4).
+  - Smoke **13 of 13**, no collisions or unauthorized crossings: takeoffs (624) the same as task 5's seed for seed, zaps the same in all (6).
+  - **In the browser**, a production build at 1280×800, KJFK seed 12345, busy, headless Chrome with real clicks and keys: 40.3 s at 8× by a
+    stopwatch, without a 15 s pause, reads 0:40; the 10 flights are the ten calls in the log; every row fits on one line; no page errors.
+  - **Not tried:** a computer that sleeps with the game unpaused; that time might count as played.
+
 ## In Progress
 
 ## Blocked
@@ -153,6 +165,10 @@ for everyone, off at the start (5). Task 6 is next.
 - **The walkthrough branch still has `?autospeed`** (5): `worktree-walkthrough` passes `offerAuto` in `main.ts` and edits the same help
   lines, so its merge will conflict there.
 
+- **The average has its own row** (6; in the plan Q approved). PLAN has it in the ATC delay row, which is nearly full.
+- **Total ÷ flights can be a little above the average** (6; in the plan Q approved): a departure held at its gate that never called ground is in
+  the total, not the average.
+
 ## Next Up
 
-- 6 — Average delay and real time in the report.
+- 7 — The report while paused.

@@ -206,15 +206,16 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
   - uncaught pilot mistakes
   - tows called
   - missed release windows, and how many the player caused **[Q]**
-  - total ATC delay, in minutes **[Proposal]**
+  - total ATC delay, in minutes **[Proposal]**, and its average over every flight that called ground, delayed or not **[Q]** (2026-12-20)
+  - time played, in the game's time and in real time, leaving out pauses **[Q]** (2026-12-20)
   - collision or gridlock (yes/no, and what happened)
 
 ```
-SESSION OVER — 47:12
+SESSION OVER — 47:12 (12:30 real time)
 Departures     38      Arrivals to gate   41
 Avg rate   100/hr      Peak rate (15 min) 132/hr
 Unauthorized crossings  1   Uncaught pilot mistakes  2   Tows  0
-Missed release windows  3 (yours: 1)            ATC delay 42 min
+Missed release windows  3 (yours: 1)            ATC delay 42 min (0.5 min a flight)
 ```
 
 ---

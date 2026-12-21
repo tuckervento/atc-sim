@@ -14,11 +14,11 @@ describe('reportFrom', () => {
     score.departures.push({ tick: 10 * MINUTE, callsign: 'D1' }, { tick: 12 * MINUTE, callsign: 'D2' });
     score.arrivals.push({ tick: 11 * MINUTE, callsign: 'A1' });
     // Opened at 4:00, ended at 34:00: 30 minutes played.
-    const report = reportFrom({ outcome: { by: 'player', tick: 34 * MINUTE }, score: scoreView(score, 34 * MINUTE, 4 * MINUTE), openedTick: 4 * MINUTE, unauthorizedCrossings: 1, gridlocks: 1, tows: 2, missed: { total: 3, yours: 1 }, delays: [delay({ line: 600 * 20, answer: 600 * 5 }), delay({ handoff: 600 * 7, 'gate-hold': 600 * 10 }), delay({})] });
+    const report = reportFrom({ outcome: { by: 'player', tick: 34 * MINUTE }, score: scoreView(score, 34 * MINUTE, 4 * MINUTE), openedTick: 4 * MINUTE, realS: 12 * 60 + 5.9, called: new Set(['DAL1', 'UAL2']), unauthorizedCrossings: 1, gridlocks: 1, tows: 2, missed: { total: 3, yours: 1 }, delays: [delay({ line: 600 * 20, answer: 600 * 5 }), delay({ handoff: 600 * 7, 'gate-hold': 600 * 10 }), delay({})] });
     expect(report.title).toBe('Session over at 34:00');
     expect(report.ended).toEqual(['You ended it.']);
     expect(report.rows).toEqual([
-      { label: 'Played', value: '30:00' },
+      { label: 'Played', value: '30:00 (12:05 real time)' },
       { label: 'Departures', total: 2, perHour: 4, peakPerHour: 8 },
       { label: 'Arrivals at gate', total: 1, perHour: 2, peakPerHour: 4 },
       { label: 'Total', total: 3, perHour: 6, peakPerHour: 12 },
@@ -28,11 +28,12 @@ describe('reportFrom', () => {
       { label: 'Missed release windows', value: '3 (yours: 1)' },
       // The three biggest causes (3B.6).
       { label: 'ATC delay', value: '42 min (stuck in line 20, gate holds 10, no handoff 7)', details: ['DAL1 25 min: stuck in line 20, waiting for you 5', 'DAL1 17 min: gate holds 10, no handoff 7'] },
+      { label: 'ATC delay per flight', value: '21.0 min (2 flights)' },
     ]);
   });
 
   it('the delay rows with nothing to report (3B.6): 0 and 0 min; under a minute in all, no causes', () => {
-    const rows = (delays: AircraftDelay[]) => reportFrom({ outcome: { by: 'player', tick: MINUTE }, score: scoreView(initialScore(), MINUTE, 0), openedTick: 0, unauthorizedCrossings: 0, gridlocks: 0, tows: 0, missed: { total: 0, yours: 0 }, delays }).rows.slice(-2);
+    const rows = (delays: AircraftDelay[]) => reportFrom({ outcome: { by: 'player', tick: MINUTE }, score: scoreView(initialScore(), MINUTE, 0), openedTick: 0, realS: 90, called: new Set<string>(), unauthorizedCrossings: 0, gridlocks: 0, tows: 0, missed: { total: 0, yours: 0 }, delays }).rows.slice(-2);
     expect(rows([])).toEqual([
       { label: 'Missed release windows', value: '0' },
       { label: 'ATC delay', value: '0 min' },
@@ -42,13 +43,13 @@ describe('reportFrom', () => {
 
   it("ended by a collision: the banner's title and lines say how", () => {
     const text = { title: 'Session over at 12:00: collision', details: ['DAL1 and DAL2 collided near A.', 'Origin: player — both were yours.'], log: '' };
-    const report = reportFrom({ outcome: { by: 'collision', tick: 12 * MINUTE, text }, score: scoreView(initialScore(), 12 * MINUTE, 0), openedTick: 0, unauthorizedCrossings: 0, gridlocks: 0, tows: 0, missed: { total: 0, yours: 0 }, delays: [] });
+    const report = reportFrom({ outcome: { by: 'collision', tick: 12 * MINUTE, text }, score: scoreView(initialScore(), 12 * MINUTE, 0), openedTick: 0, realS: 90, called: new Set<string>(), unauthorizedCrossings: 0, gridlocks: 0, tows: 0, missed: { total: 0, yours: 0 }, delays: [] });
     expect(report.title).toBe('Session over at 12:00: collision');
     expect(report.ended).toEqual(text.details);
-    expect(report.rows[0]).toEqual({ label: 'Played', value: '12:00' });
+    expect(report.rows[0]).toEqual({ label: 'Played', value: '12:00 (1:30 real time)' });
   });
 
-  const base = { outcome: { by: 'player' as const, tick: 40 * MINUTE }, score: scoreView(initialScore(), 40 * MINUTE, 0), openedTick: 0, unauthorizedCrossings: 2, gridlocks: 1, tows: 1, missed: { total: 2, yours: 1 }, delays: [] as AircraftDelay[] };
+  const base = { outcome: { by: 'player' as const, tick: 40 * MINUTE }, score: scoreView(initialScore(), 40 * MINUTE, 0), openedTick: 0, realS: 90, called: new Set<string>(), unauthorizedCrossings: 2, gridlocks: 1, tows: 1, missed: { total: 2, yours: 1 }, delays: [] as AircraftDelay[] };
   const detailsOf = (rows: ReturnType<typeof reportFrom>['rows'], label: string) => rows.find((r) => r.label === label)?.details;
 
   it('3A.16: each count names its aircraft with the time as the log has it: crossings with the runway, tows, gridlocks with their aircraft, missed windows saying yours', () => {
@@ -79,6 +80,27 @@ describe('reportFrom', () => {
       ],
     });
     expect(detailsOf(rows, 'ATC delay')).toEqual(['BIG3 12 min: stuck in line 10, waiting for you 2', 'MID2 7 min: held 5, crossings 2']);
+  });
+
+  it('the ATC delay per flight (playtest-2026-12-20 6): over every flight that called ground, delayed or not; one held at its gate that never called is in the total only', () => {
+    const named = (callsign: string, player: AircraftDelay['player']): AircraftDelay => ({ ...delay(player), callsign });
+    const { rows } = reportFrom({
+      ...base,
+      // LATE1's gate hold came before it called: its delay all the same.
+      delays: [named('LATE1', { line: 4 * MINUTE, 'gate-hold': 2 * MINUTE }), named('LATE2', { answer: 3 * MINUTE }), named('GATE3', { 'gate-hold': 20 * MINUTE })],
+      called: new Set(['LATE1', 'LATE2', 'FINE4', 'FINE5']),
+    });
+    // 9 min over 4 flights, not over the 2 delayed, nor with GATE3's 20.
+    expect(rows.slice(-2)).toMatchObject([
+      { label: 'ATC delay', value: '29 min (gate holds 22, stuck in line 4, waiting for you 3)' },
+      { label: 'ATC delay per flight', value: '2.3 min (4 flights)' },
+    ]);
+  });
+
+  it('no flight has called ground: no delay per flight, even with one delayed at its gate', () => {
+    const { rows } = reportFrom({ ...base, delays: [delay({ 'gate-hold': 5 * MINUTE })] });
+    expect(rows.map((r) => r.label)).not.toContain('ATC delay per flight');
+    expect(rows.at(-1)).toMatchObject({ label: 'ATC delay', value: '5 min (gate holds 5)' });
   });
 
   it('3A.16: a row with nothing to list has no details at all, so the card has nothing to open', () => {

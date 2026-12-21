@@ -311,6 +311,60 @@ describe('a session', () => {
     expect(drawnAircraft(session)).toEqual(drawn);
   });
 
+  it('counts the real time played, without pauses, for the report (playtest-2026-12-20 6): at 8×, 10 s, a 30 s pause and 5 s more are 2:00 of the game in 0:15; nothing more once it has ended, by the player or a collision', () => {
+    const played = (session: Session) => sessionReport(session)?.rows.find((r) => r.label === 'Played');
+    /** `realS` real seconds of 1/16 s frames: 5 ticks each at 8×. */
+    const frames = (session: Session, realS: number) => {
+      for (let i = 0; i < realS * 16; i++) advance(session, 1 / 16);
+    };
+    const session = createSession(TEST, { seed: 1 });
+    session.controls.speed = 8;
+    frames(session, 10);
+    session.controls.paused = true;
+    frames(session, 30);
+    session.controls.paused = false;
+    frames(session, 5);
+    endByPlayer(session);
+    expect(played(session)).toEqual({ label: 'Played', value: '2:00 (0:15 real time)' });
+    session.controls.paused = false;
+    frames(session, 5);
+    expect(played(session)).toEqual({ label: 'Played', value: '2:00 (0:15 real time)' });
+
+    const collided = createSession(TEST, { seed: 1 });
+    for (const callsign of ['DAL1', 'DAL2']) addAircraft(collided.sim, { callsign, type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    frames(collided, 1);
+    expect(sessionOutcome(collided)?.by).toBe('collision');
+    const atEnd = played(collided);
+    frames(collided, 5);
+    expect(played(collided)).toEqual(atEnd);
+  });
+
+  it("counts every flight that called ground for the report's delay per flight (playtest-2026-12-20 6), each once, and still after it has left the frequency", () => {
+    const calls: string[] = [];
+    const radio: SessionRadio = {
+      transmission: () => {},
+      events: (events) => void calls.push(...events.flatMap((e) => ((e.type === 'check-in' || e.type === 'clear-of-runway') && e.callsign !== null ? [e.callsign] : []))),
+      notUnderstood: () => {},
+      onAir: () => {},
+    };
+    const session = createSession(TEST, { seed: 1, radio });
+    addAircraft(session.sim, { callsign: 'AAL1', type: 'A320', terminal: 'T2', at: { kind: 'final', runwayEnd: '27', distanceM: 3000 } });
+    const onGround = () => session.calledAt.has('AAL1');
+    const until = (done: () => boolean) => {
+      for (let i = 0; i < 20_000 && !done(); i++) advance(session, TICK_S);
+      expect(done()).toBe(true);
+    };
+    until(onGround);
+    expect(submit(session, 'AAL1 taxi ramp T2 via A, monitor ramp').ok).toBe(true);
+    until(() => !onGround());
+    // And one of the airport's own, still on it.
+    until(() => calls.length > 1);
+    expect(calls).toContain('AAL1');
+    endByPlayer(session);
+    const row = sessionReport(session)?.rows.find((r) => r.label === 'ATC delay per flight');
+    expect(row).toMatchObject({ value: expect.stringMatching(new RegExp(`^\\d+\\.\\d min \\(${new Set(calls).size} flights\\)$`)) });
+  });
+
   it('takes one picture of the aircraft in a one-tick frame: the last frame\'s "after" is this one\'s "before" (review-fixes 1.6)', () => {
     const session = createSession(TEST, { seed: 1 });
     run(session, 120);

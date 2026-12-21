@@ -111,6 +111,8 @@ export interface Session {
   clock: ClockState;
   /** How the last second kept to the speed asked for (clock.ts `achievedRate`); empty while paused. */
   pace: Pace;
+  /** Real time played, seconds: every frame's while the game ran, so without pauses, whatever the speed (the report's, playtest-2026-12-20 6). */
+  realS: number;
   log: LogState;
   /** How much of it the event log says (3A.25). */
   readonly logDetail: LogDetail;
@@ -132,6 +134,8 @@ export interface Session {
   readonly understood: Map<string, Understood>;
   /** The tick each aircraft on ground's frequency called it (`check-in`, `clear-of-runway`), for the strips' order (3A.6). */
   readonly calledAt: Map<string, number>;
+  /** Every flight that has called ground, kept after it leaves: what the report's delay per flight is over (playtest-2026-12-20 6). */
+  readonly called: Set<string>;
   /** The transcript of ground's frequency (3A.7, radio-log.ts), oldest first. Empty with no radio. */
   readonly radioLog: RadioLogEntry[];
 }
@@ -235,6 +239,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     auto: false,
     clock: initialClock(),
     pace: NO_PACE,
+    realS: 0,
     log: initialLog(),
     logDetail: options.logDetail ?? 'full',
     logContext: { tickHz: TICK_HZ, gateLabel: gateLabeler(airport), holdLine: holdLineLabeler(airport, runwayName), entranceName: entranceNamer(airport), clock: (tick) => timeOfDay(SESSION_START_MIN, tick), endLine: (ended) => sessionEnd(ended, endContext).log, gridlockLine: (g) => gridlockLine(g, endContext) },
@@ -247,6 +252,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     openingLines: [],
     understood: new Map(),
     calledAt: new Map(),
+    called: new Set(),
     radioLog: [],
     departureEnds: (config?.runways ?? []).filter((r) => r.roles.includes('departures')).map((r) => r.end),
   };
@@ -307,6 +313,7 @@ export function toggleAuto(session: Session): void {
 export function advance(session: Session, realDtS: number): LogLine[] {
   // Ended by the player (3A.5): stopped for good, whatever the controls say.
   if (session.endedByPlayer !== null) return [];
+  if (!session.controls.paused && getSession(session.sim).state === 'running') session.realS += realDtS;
   const { rate } = rateOf(session);
   const due = advanceClock(session.clock, realDtS, { ...session.controls, speed: rate }, { tickS: TICK_S, maxTicksPerFrame: MAX_TICKS_PER_FRAME });
   session.clock = due.state;
@@ -473,10 +480,13 @@ function noteUnderstood(session: Session, command: Command, events: readonly Sim
 /**
  * Keeps the strips' records (3A.6) to the aircraft on ground's frequency: a first call notes its
  * tick; an aircraft gone from the sim, or taken by tower or ramp, loses its records.
+ * `called` keeps every flight that called, for the report.
  */
 function noteFrequency(session: Session, events: readonly SimEvent[]): void {
   for (const e of events) {
-    if (e.callsign !== null && FIRST_CALL_TYPES.has(e.type)) session.calledAt.set(e.callsign, e.tick);
+    if (e.callsign === null || !FIRST_CALL_TYPES.has(e.type)) continue;
+    session.calledAt.set(e.callsign, e.tick);
+    session.called.add(e.callsign);
   }
   // Read only, as the soak reads it (soak/run.ts): views of every aircraft each drain would be waste.
   const ground = new Set(session.sim.world.aircraft.filter((a) => a.controller === 'ground').map((a) => a.callsign));
