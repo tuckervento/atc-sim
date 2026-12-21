@@ -64,8 +64,7 @@ export interface SidePanel {
   setEnded(): void;
 }
 
-/** `offerAuto`: whether there's an Auto button (`?autospeed=on`, 3A.26). */
-export function buildSidePanel(title: string, handlers: SidePanelHandlers, offerAuto: boolean): SidePanel {
+export function buildSidePanel(title: string, handlers: SidePanelHandlers): SidePanel {
   const side = el('aside', 'side');
 
   // Pause, speed, End (the clock is in the status bar).
@@ -82,7 +81,7 @@ export function buildSidePanel(title: string, handlers: SidePanelHandlers, offer
   const auto = el('button', 'auto', 'Auto (A)');
   auto.title = 'Drops to 1× while a pilot needs you, then back to the speed you picked';
   auto.addEventListener('click', () => handlers.onToggleAuto());
-  if (offerAuto) speeds.append(auto);
+  speeds.append(auto);
   // End session (3A.5): the first click arms it for END_CONFIRM_MS, the second ends.
   const end = el('button', 'end', 'End session');
   let armed: number | null = null;
@@ -486,7 +485,7 @@ const HELP_GROUPS: ReadonlyArray<{ title: string; lines: readonly string[] }> = 
   },
   {
     title: 'Keys (for the selected aircraft)',
-    lines: ['R asks tower for the selected aircraft\'s runway crossings', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4, 8 set the speed', 'L shows the radio log · ? shows this help'],
+    lines: ['R asks tower for the selected aircraft\'s runway crossings', 'T calls a tug; T again, before it comes, calls it off', 'H hold · C continue · M monitor the next facility', 'P pauses · 1, 2, 4, 8 set the speed', 'A turns Auto speed on or off: 1× while a pilot needs you, then back to your speed', 'L shows the radio log · ? shows this help'],
   },
 ];
 

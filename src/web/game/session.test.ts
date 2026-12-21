@@ -11,7 +11,7 @@ import type { ErrorRate } from './params.ts';
 import { sessionReport } from './report.ts';
 import { addAircraft, drainEvents, step, TICK_S, type SimEvent } from '../../sim/sim.ts';
 import { achievedRate } from './clock.ts';
-import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio } from './session.ts';
+import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, toggleAuto, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -505,8 +505,9 @@ describe('the report of uncaught pilot mistakes (3C.3)', () => {
 
 describe('the speed (3A.26)', () => {
   /** No traffic (TEST's east): only DAL4, at ramp 7's edge, which has called and has no taxi. */
-  const calling = (autoSpeed?: boolean) => {
-    const session = createSession(withConfiguration(TEST, 'east'), { seed: 1, ...(autoSpeed === undefined ? {} : { autoSpeed }) });
+  const calling = (auto?: 'auto') => {
+    const session = createSession(withConfiguration(TEST, 'east'), { seed: 1 });
+    if (auto === 'auto') session.auto = true;
     addAircraft(session.sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
     step(session.sim, 1);
     return session;
@@ -526,7 +527,7 @@ describe('the speed (3A.26)', () => {
   });
 
   it('Auto: 1× while a pilot needs the player, saying who, and the speed picked once none does; the speed picked stays as it was', () => {
-    const session = calling(true);
+    const session = calling('auto');
     session.controls.speed = 8;
     expect(rateOf(session)).toEqual({ rate: 1, slowedFor: ['DAL4'] });
     expect(second(session)).toBe(10);
@@ -552,7 +553,21 @@ describe('the speed (3A.26)', () => {
   });
 
   it('Auto at 1× picked slows nothing, and says so of no one', () => {
-    expect(rateOf(calling(true))).toEqual({ rate: 1, slowedFor: [] });
+    expect(rateOf(calling('auto'))).toEqual({ rate: 1, slowedFor: [] });
+  });
+
+  it('Auto starts off, and toggles; once the session is over, a toggle changes nothing (playtest-2026-12-20 5)', () => {
+    const session = calling();
+    session.controls.speed = 8;
+    expect(session.auto).toBe(false);
+    expect(second(session)).toBe(80);
+    toggleAuto(session);
+    expect(second(session)).toBe(10);
+    toggleAuto(session);
+    expect(second(session)).toBe(80);
+    endByPlayer(session);
+    toggleAuto(session);
+    expect(session.auto).toBe(false);
   });
 });
 

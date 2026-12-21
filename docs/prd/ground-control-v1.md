@@ -286,7 +286,7 @@ Q picked layout **C** (map, flight strips, status bar and radio log), with the r
 - A radio-log toggle key.
 - Pause.
 - Speed: 1×, 2×, 4× and 8×, by button or keys 1, 2, 4 and 8 (§8.2). **[Q]** (2026-11-23; 8× 2026-12-16)
-- **Auto speed:** a toggle (A) beside the speeds. The game runs at the speed picked, and at 1× while a pilot needs the player: no taxi given yet, a handoff not given, a crossing not requested, or a staged plane once it could go. Not one at a hold-short. Behind a dev switch until Q has played it. **[Q]** (2026-12-16)
+- **Auto speed:** a toggle (A) beside the speeds. The game runs at the speed picked, and at 1× while a pilot needs the player: no taxi given yet, a handoff not given, a crossing not requested, or a staged plane once it could go. Not one at a hold-short. Always offered, and off at the start. **[Q]** (2026-12-16; offered to everyone 2026-12-20)
 - Enter focuses the command console; Esc leaves it. **[Q]** (2026-11-16)
 
 **Reference material in the game:** **[Q]**
@@ -619,7 +619,7 @@ Resolved:
 | Route refinements: connectors are turns, straight on within 10° and 3× shorter ways taken without asking, ramp stubs, arrival entrances, refusals name the joining taxiway (2026-11-15 to 2026-12-05) | Q |
 | Interpreter answers in terse syntax, not strict JSON (2026-11-22) | Q |
 | Say-again replays the same audio (2026-11-22) | Q |
-| Speed 8×, and an Auto speed behind a dev switch (2026-12-16) | Q |
+| Speed 8×, and an Auto speed, off at the start (2026-12-16, 2026-12-20) | Q |
 | Session opens at the first call; speed 1×/2×/4×; panel cards, multi-select, paths, exit cue, gate and entrance highlights (2026-11-16 to 2026-11-23) | Q |
 | "No gate yet" shown on the map and card, not said (2026-11-23) | Q |
 | Tower's answers are text only; tower exit priorities (typed) and the 100 kt rollout (2026-11-23) | Q |

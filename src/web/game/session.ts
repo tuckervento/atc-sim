@@ -59,8 +59,6 @@ export interface SessionOptions {
   outPerEnd?: OutPerEnd;
   /** How much the event log says (event-log.ts, 3A.25), a dev switch. Default full. */
   logDetail?: LogDetail;
-  /** The Auto speed on from the start (3A.26, `rateOf`), a dev switch. Default off. */
-  autoSpeed?: boolean;
 }
 
 /** How long `startAtFirstCall` looks for the first call, sim seconds. */
@@ -108,7 +106,7 @@ export interface Session {
   readonly radio: SessionRadio | null;
   /** Speed and pause; the page sets them. */
   controls: ClockControls;
-  /** The Auto speed (3A.26): the game runs at 1× while a pilot needs the player (`rateOf`). The page sets it. */
+  /** The Auto speed (3A.26): the game runs at 1× while a pilot needs the player (`rateOf`). Off at the start; `toggleAuto` turns it on and off. */
   auto: boolean;
   clock: ClockState;
   /** How the last second kept to the speed asked for (clock.ts `achievedRate`); empty while paused. */
@@ -234,7 +232,7 @@ export function createSession(airport: Airport, options: SessionOptions): Sessio
     counters: options.counters ?? NO_COUNTERS,
     radio: options.radio ?? null,
     controls: { speed: 1, paused: false },
-    auto: options.autoSpeed ?? false,
+    auto: false,
     clock: initialClock(),
     pace: NO_PACE,
     log: initialLog(),
@@ -294,6 +292,12 @@ export function rateOf(session: Session): { rate: number; slowedFor: string[] } 
   const { speed } = session.controls;
   const slowedFor = session.auto && speed > 1 ? needsPlayer(session.sim) : [];
   return { rate: slowedFor.length > 0 ? 1 : speed, slowedFor };
+}
+
+/** The Auto speed on or off (3A.26): the button and A. Nothing once the session's over. */
+export function toggleAuto(session: Session): void {
+  if (sessionOutcome(session) !== null) return;
+  session.auto = !session.auto;
 }
 
 /**

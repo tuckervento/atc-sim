@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import testAirport from '../../../data/airports/TEST.json' with { type: 'json' };
 import { loadAirport } from '../../airport/load.ts';
-import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parseOutParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
+import { parseInterpParam, parseLogParam, parseMissesParam, parseOutParam, parsePauseCapParam, parseRadioFxParam, parseSeedParam, parseSetupParams, searchWithoutSeed, setupSearch } from './params.ts';
 
 describe('parseSeedParam', () => {
   it('reads ?seed=<whole number>, default 1', () => {
@@ -75,21 +75,6 @@ describe('parseOutParam (playtest-2026-12-20 4: how many departures may be out f
   it('survives Start: setupSearch keeps it among the other parameters', () => {
     const setup = { seed: 9, level: 'light', config: 'east', errors: 'high', groundStops: false, autoHandoffs: false } as const;
     expect(setupSearch('TEST', setup, '?airport=TEST&out=8&seed=3')).toBe('?airport=TEST&seed=9&level=light&config=east&errors=high&groundstops=off&handoffs=said&out=8');
-  });
-});
-
-describe('parseAutoSpeedParam (3A.26: the Auto speed, for Q to try)', () => {
-  it('gives off, the default until Q has played it, when absent or empty, and the one named', () => {
-    expect(parseAutoSpeedParam('')).toEqual({ ok: true, autoSpeed: 'off' });
-    expect(parseAutoSpeedParam('?seed=5&autospeed=')).toEqual({ ok: true, autoSpeed: 'off' });
-    expect(parseAutoSpeedParam('?autospeed=off')).toEqual({ ok: true, autoSpeed: 'off' });
-    expect(parseAutoSpeedParam('?seed=5&autospeed=on')).toEqual({ ok: true, autoSpeed: 'on' });
-  });
-
-  it('refuses anything else, saying what to use', () => {
-    for (const bad of ['ON', '8', 'x']) {
-      expect(parseAutoSpeedParam(`?autospeed=${bad}`)).toEqual({ ok: false, message: `Bad autospeed "${bad}": use on or off, e.g. ?autospeed=on.` });
-    }
   });
 });
 

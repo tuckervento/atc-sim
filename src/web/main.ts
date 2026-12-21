@@ -20,7 +20,7 @@ import { scoreCounters } from './game/counters.ts';
 import { formatSimTime, type LogDetail, type LogLine } from './game/event-log.ts';
 import { frameWork, type FrameState } from './game/frame.ts';
 import { hotkeyFor } from './game/hotkeys.ts';
-import { parseAutoSpeedParam, parseInterpParam, parseLogParam, parseMissesParam, parseOutParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
+import { parseInterpParam, parseLogParam, parseMissesParam, parseOutParam, parsePauseCapParam, parseRadioFxParam, parseSetupParams, setupSearch, type Setup } from './game/params.ts';
 import { showSetup } from './game/setup.ts';
 import { loadPassword, savePassword } from './game/voice-password.ts';
 import { cardsOf, exitPrioritiesText } from './game/card.ts';
@@ -31,7 +31,7 @@ import { typedRow } from './game/radio-log.ts';
 import { sessionReport, type Report } from './game/report.ts';
 import { METER_PER_END, type OutPerEnd } from '../sim/metering.ts';
 import type { MissedWindows } from '../sim/release.ts';
-import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
+import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, toggleAuto, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
 import { createSilentRadio } from './game/silent-radio.ts';
 import { atisReadout } from './game/atis.ts';
 import { speedText, statusBar } from './game/status-bar.ts';
@@ -97,7 +97,6 @@ async function start(): Promise<void> {
   let misses: MissedWindows = 'strict';
   let outPerEnd: OutPerEnd = METER_PER_END;
   let logDetail: LogDetail = 'full';
-  let offerAuto = false;
   if (import.meta.env.DEV) {
     // Dev only (3B.11): what a missed release window costs; strict unless ?misses=late or short.
     const missesParam = parseMissesParam(window.location.search);
@@ -120,13 +119,6 @@ async function start(): Promise<void> {
       return;
     }
     logDetail = logParam.log;
-    // Dev only (3A.26): the Auto speed, offered and on from the start with ?autospeed=on.
-    const autoParam = parseAutoSpeedParam(window.location.search);
-    if (!autoParam.ok) {
-      showError(autoParam.message, []);
-      return;
-    }
-    offerAuto = autoParam.autoSpeed === 'on';
     // Dev only (2.10): which interpreter reads spoken transmissions; terse unless ?interp=json.
     const interp = parseInterpParam(window.location.search);
     if (!interp.ok) {
@@ -155,7 +147,7 @@ async function start(): Promise<void> {
     voice = await (await import('./game/voice-setup.ts')).startVoice(airport, setup.seed, 'terse', 'on', pauseCap.pauseCapMs, { url: hostedUrl, password: voicePassword });
   }
   try {
-    play(airport, setup, voice, misses, outPerEnd, logDetail, offerAuto);
+    play(airport, setup, voice, misses, outPerEnd, logDetail);
   } catch (e) {
     // A session that can't start says why, instead of leaving the page blank (3A.4).
     showError(`${airport.id} could not start: ${e instanceof Error ? e.message : String(e)}`, []);
@@ -163,7 +155,7 @@ async function start(): Promise<void> {
   }
 }
 
-function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows, outPerEnd: OutPerEnd, logDetail: LogDetail, offerAuto: boolean): void {
+function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: MissedWindows, outPerEnd: OutPerEnd, logDetail: LogDetail): void {
   const seed = setup.seed;
   /** Voice, when on: its radio, and what only voice has (the mic, the session log, its problems). */
   const radio = voice?.on ? voice.voice : null;
@@ -179,7 +171,6 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     missedWindows: misses,
     outPerEnd,
     logDetail,
-    autoSpeed: offerAuto,
     startAtFirstCall: true,
     counters: scoreCounters(),
     radio: air.speaker,
@@ -204,7 +195,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     },
     onTogglePause: () => togglePause(),
     onSpeed: (speed) => setSpeed(speed),
-    onToggleAuto: () => toggleAuto(),
+    onToggleAuto: () => switchAuto(),
     onEnd: () => {
       endByPlayer(session);
       air.pause();
@@ -213,7 +204,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     onPickStrip: (callsign, shift) => select(click(selection, callsign, shift)),
     onToggleRadioLog: () => toggleRadioLog(),
     onToggleHelp: () => help.toggle(),
-  }, offerAuto);
+  });
   const status: StatusBarView = buildStatusBar(() => atis.open(atisReadout(session)));
   const radioLog = buildRadioLog();
   const help = buildHelp(helpContent(airport, session), () => help.toggle());
@@ -411,10 +402,9 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     panel.setSpeed(speed);
   }
 
-  /** The Auto speed on or off (3A.26): its button and A. Nothing where it isn't offered, or once the session's over. */
-  function toggleAuto(): void {
-    if (!offerAuto || sessionOutcome(session) !== null) return;
-    session.auto = !session.auto;
+  /** The Auto speed on or off (3A.26): its button and A. */
+  function switchAuto(): void {
+    toggleAuto(session);
     panel.setAuto(session.auto);
     refreshStatus(session, status, panel);
   }
@@ -443,7 +433,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     else if (key === 'speed-2') setSpeed(2);
     else if (key === 'speed-4') setSpeed(4);
     else if (key === 'speed-8') setSpeed(8);
-    else if (key === 'toggle-auto') toggleAuto();
+    else if (key === 'toggle-auto') switchAuto();
     else if (key === 'send-route') sendDraft();
     else if (key === 'cancel-route') setDraft(null);
     else if (key === 'undo-leg') setDraft(draft === null ? null : undo(draft));

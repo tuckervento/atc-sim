@@ -1,11 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-21 (Task 4)_
+_Last updated: 2026-12-21 (Task 5)_
 
 ## Snapshot
 
-4 of 8 tasks done. The crossing work is in (1-3), and `?out=8` or `?out=10` lets Q try more departures out (4); without it the limit
-is 5 as before. Task 5 is next, once Q's uncommitted PRD edits are settled.
+5 of 8 tasks done. The crossing work is in (1-3), `?out=8` or `?out=10` lets Q try more departures out (4), and the Auto speed is there
+for everyone, off at the start (5). Task 6 is next.
 
 ## Completed
 
@@ -96,6 +96,18 @@ is 5 as before. Task 5 is next, once Q's uncommitted PRD edits are settled.
     | 22L-22R | 8 | 112 (38, 37, 37) | 0 | 14 | 55 (1) | 10 | 123 min |
     | 22L-22R | 10 | 109 (38, 35, 36) | 0 | 2 | 6 (0) | 10 | 61 min |
 
+- [x] 5 — Auto speed for everyone — done 2026-12-21 — verified:
+  - **The change:** the Auto button and `A` are always there and start off (`toggleAuto` in `src/web/game/session.ts`). `?autospeed` is gone;
+    an old link with it opens normally, with Auto off. The help screen's Keys now list `A`. PRD §5 and its decision table updated.
+  - **One new test** in `session.test.ts` (seen failing first): off at the start, 80 ticks a second at 8× with DAL4 waiting, 10 once
+    toggled, 80 toggled back; nothing changes once the session is over. The switch's two tests went with it.
+  - typecheck exit 0; `npm test` **1610 of 1610** (1611 - 2 + 1).
+  - Smoke **13 of 13**, no collisions or unauthorized crossings: takeoffs (624) the same as task 4's seed for seed, zaps the same in all (6).
+  - **In the browser**, a production build at 1280×800, KJFK seed 12345, busy, headless Chrome with real clicks and keys: the button is
+    unlit at the start; a click and `A` each turn it on and off; at 8×, 8 sim seconds a second with it off and 1 with it on, saying
+    "1× · JBU7831 +1 need you"; `A` in the console only types; the controls fit the panel in two rows; no page errors.
+  - **Not tried:** the hosted site itself, or a build with voice.
+
 ## In Progress
 
 ## Blocked
@@ -135,6 +147,12 @@ is 5 as before. Task 5 is next, once Q's uncommitted PRD edits are settled.
   against 5 s) while headless browsers ran beside it. Alone it takes 1.7 s, the same on the commit before; in a quiet full run, 4.2 s.
   Left as it is.
 
+- **The help screen lists `A`** (5; in the plan Q approved). PLAN didn't mention the help.
+- **`npm run build` empties `dist/`** (5), which also holds the map sheets (`dist/maps/`) and soak output (`dist/soak/`). The check built to
+  a folder outside the repo instead: `npx vite build --outDir <folder>`.
+- **The walkthrough branch still has `?autospeed`** (5): `worktree-walkthrough` passes `offerAuto` in `main.ts` and edits the same help
+  lines, so its merge will conflict there.
+
 ## Next Up
 
-- 5 — Auto speed for everyone. It changes the PRD, which has uncommitted edits of Q's: settle those first.
+- 6 — Average delay and real time in the report.

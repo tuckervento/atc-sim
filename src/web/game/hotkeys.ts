@@ -8,7 +8,7 @@
 // - Escape: deselect.
 // - 1, 2, 4: set the speed to 1×, 2×, 4× (playtest P.17; Q: "i want to press 1 2 and 4 to
 //   automatically make the game switch to those speeds"); 8 to 8× (3A.26).
-// - A: the Auto speed on or off (3A.26; nothing where the page doesn't offer it).
+// - A: the Auto speed on or off (3A.26).
 // - Enter: back to the console (Q: "pressing enter should switch to the text box if it doesn't
 //   have focus"). In the console, Enter applies the command; the console handles that itself.
 // - H, C, M: hold position, continue, monitor the next facility, for the selected aircraft (3A.2).

@@ -41,7 +41,8 @@ describe('the speed run, when it isn\'t the speed picked (review-fixes 1.4)', ()
   });
 
   it('with Auto on, who it is at 1× for, as before; both when it can\'t keep even that', () => {
-    const s = createSession(withConfiguration(loadAirport(testAirport), 'east'), { seed: 1, autoSpeed: true });
+    const s = createSession(withConfiguration(loadAirport(testAirport), 'east'), { seed: 1 });
+    s.auto = true;
     addAircraft(s.sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'rb7', arrivedVia: 'rb7-l7A' } });
     s.controls.speed = 8;
     advance(s, 0.1);
