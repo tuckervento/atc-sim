@@ -16,6 +16,7 @@ import type { AircraftTypeCode } from './aircraft-types.ts';
 import { FROM_K, FROM_Z, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
 import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, CROSSING_TURN_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
 import { DECEL_MPS2, KNOT_MPS, TICK_HZ } from './movement.ts';
+import { SPACING_M } from './traffic.ts';
 import { RELEASE_LATE_GRACE_S, RELEASE_RETIME_S, RELEASE_RETIME_SHORT_S, RELEASE_WINDOW_S, type MissedWindows } from './release.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -590,7 +591,7 @@ describe('crossing requests', () => {
     expect(runUntil(sim, (e) => e.type === 'crossing-approved', 100).at(-1)).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4', holdShort: 'hDN' });
   });
 
-  it('acceptance: are held while an arrival is inside the window, with the callback once it is clear (TEST, 27 on D)', () => {
+  it("acceptance: are held while an arrival is inside the window, with the callback once it has turned off short of the crossing, before it's clear (TEST, 27 on D; playtest-2026-12-20 2)", () => {
     const sim = createSim(TEST, { seed: 1 });
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
     transmit(sim, 'DAL4 taxi hardstand via D B G');
@@ -600,16 +601,30 @@ describe('crossing requests', () => {
     transmit(sim, 'DAL4 request-crossing');
     drainEvents(sim);
     const asked = sim.world.tick;
-    const events = runUntil(sim, (e) => e.type === 'crossing-approved', 3000);
+    const baw = sim.world.aircraft.find((a) => a.callsign === 'BAW175');
+    if (!baw) throw new Error('no BAW175');
+    const events: SimEvent[] = [];
+    let offTick: number | null = null;
+    const clearOf27 = (e: SimEvent) => e.callsign === 'BAW175' && e.type === 'crossed-runway' && e.runway === '9/27';
+    for (let t = 0; t < 3000 && !(events.some((e) => e.callsign === 'DAL4' && e.type === 'crossing-approved') && events.some(clearOf27)); t++) {
+      step(sim, 1);
+      events.push(...drainEvents(sim));
+      const exit = sim.world.tower.arrivals.find((a) => a.callsign === 'BAW175')?.exit;
+      if (offTick === null && exit && baw.s > exit.nodeAt) offTick = sim.world.tick;
+    }
     const towerSays = events.filter((e) => e.type.startsWith('crossing-') && e.type !== 'crossed-runway');
     expect(towerSays).toEqual([
       { type: 'crossing-held', tick: asked + 30, callsign: 'DAL4', runways: ['9/27'], designators: ['27'], reason: 'traffic on final', group: ['DAL4'] },
       { type: 'crossing-approved', tick: expect.any(Number), callsign: 'DAL4', runways: ['9/27'], designators: ['27'], taxiway: 'D', holdShort: 'hDN', group: ['DAL4'] },
     ]);
-    // The callback comes once the arrival is clear of 27: off at C, as DAL4's route uses both D exits.
-    const clear = events.find((e) => e.callsign === 'BAW175' && e.type === 'crossed-runway' && e.runway === '9/27');
+    // The callback comes once the arrival's nose has left the centerline at C, 600 m short of D (DAL4's route uses both
+    // D exits), before its body is clear of 27.
+    const clear = events.find(clearOf27);
     const approved = towerSays[1];
-    expect(clear && approved && approved.tick >= clear.tick).toBe(true);
+    if (!clear || !approved || offTick === null) throw new Error(`clear ${clear?.tick}, approved ${approved?.tick}, off ${offTick}`);
+    expect(approved.tick - offTick).toBeGreaterThanOrEqual(0);
+    expect(approved.tick - offTick).toBeLessThanOrEqual(1);
+    expect(approved.tick).toBeLessThan(clear.tick);
     // Its call to ground comes after, once it has stopped.
     const call = runUntil(sim, (e) => e.type === 'clear-of-runway', 600).find((e) => e.type === 'clear-of-runway');
     expect(call).toMatchObject({ callsign: 'BAW175', exit: 'C' });
@@ -824,8 +839,79 @@ describe('crossing requests', () => {
     expect(events.filter((e) => e.type.startsWith('crossing-')).map((e) => e.type)).toEqual(['crossing-held', 'crossing-approved']);
     expect(events.find((e) => e.type === 'crossing-held')).toMatchObject({ reason: 'traffic on final' });
     expect(events.at(-1)).toMatchObject(approved);
-    const clear = events.find((e) => e.callsign === 'AAL100' && e.type === 'crossed-runway' && e.runway === '13R/31L');
-    expect(clear && clear.tick <= (events.at(-1)?.tick ?? 0)).toBe(true);
+    // KE crosses 31L 98 m inside its threshold, short of the touchdown point: AAL100 is past it, by more than DAL4's
+    // half-span plus spacing, the moment it lands, so the callback comes then, before it's clear (playtest-2026-12-20 2).
+    const landed = events.find((e) => e.callsign === 'AAL100' && e.type === 'landed');
+    const approvedTick = events.at(-1)?.tick ?? NaN;
+    if (!landed) throw new Error('AAL100 never landed');
+    expect(approvedTick - landed.tick).toBeGreaterThanOrEqual(0);
+    expect(approvedTick - landed.tick).toBeLessThanOrEqual(1);
+    const rest = runUntil(busy, (e) => e.callsign === 'AAL100' && e.type === 'crossed-runway' && e.runway === '13R/31L', 3000);
+    expect(rest.at(-1)?.tick ?? NaN).toBeGreaterThan(approvedTick);
+  });
+});
+
+describe("a landing releases a crossing once it can't reach it (playtest-2026-12-20 2)", () => {
+  const OPEN_C = indexAirport(loadAirport({ ...testAirport, edges: testAirport.edges.map((e) => ('closed' in e ? { ...e, closed: undefined } : e)) }));
+
+  /**
+   * DAL4 holds short of 27 at C north and asks to cross while BAW175, 40 s out, is sent to D: it lands past C and
+   * rolls 600 m on to its exit. DAL4 crosses as soon as it's approved. One sample per tick while BAW175 is tower's, until DAL4 is across and BAW175 is off.
+   * C is open south of 27 here (as in mistakes.test.ts), so the crossing at C leads somewhere.
+   */
+  function passingC() {
+    const sim = createSim(OPEN_C, { seed: 1 });
+    addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aC', arrivedVia: 'aTB-aC' } });
+    transmit(sim, 'DAL4 taxi hardstand via C B G');
+    runUntil(sim, (e) => e.type === 'holding-short', 600);
+    transmit(sim, 'tower exits 27 D');
+    addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: 40 * 69.45 } });
+    transmit(sim, 'DAL4 request-crossing');
+    drainEvents(sim);
+    const dal = sim.world.aircraft.find((a) => a.callsign === 'DAL4');
+    const baw = sim.world.aircraft.find((a) => a.callsign === 'BAW175');
+    if (!dal || !baw) throw new Error('no DAL4 or BAW175');
+    const events: SimEvent[] = [];
+    const samples: { tick: number; airborne: boolean; nose: number; tail: number; reason: string | null; approved: boolean }[] = [];
+    const done = () => events.some((e) => e.type === 'crossed-runway' && e.callsign === 'DAL4') && events.some((e) => e.type === 'clear-of-runway');
+    for (let t = 0; t < 3000 && !done(); t++) {
+      step(sim, 1);
+      for (const e of drainEvents(sim)) {
+        events.push(e);
+        if (e.type === 'crossing-approved' && e.callsign === 'DAL4') transmit(sim, 'DAL4 cross 27');
+      }
+      const request = sim.world.tower.requests.find((r) => r.callsign === 'DAL4');
+      const tower = sim.world.tower.arrivals.some((a) => a.callsign === 'BAW175');
+      if (!tower) continue;
+      samples.push({ tick: sim.world.tick, airborne: baw.airborne, nose: baw.s, tail: baw.s - baw.lengthM, reason: request?.held ? request.reason : null, approved: sim.world.tower.approvals.some((a) => a.callsign === 'DAL4') });
+    }
+    // Where BAW175's track meets C, and the margin past it: DAL4's half-span plus see-and-avoid's spacing.
+    const atC = nodeAt(baw.track, baw.track.nodes.indexOf('r1C'));
+    return { events, samples, atC, pastC: atC + dal.wingspanM / 2 + SPACING_M };
+  }
+
+  it("acceptance: approved once the arrival has landed and its tail is past C by DAL4's half-span plus spacing, before it's clear (TEST, 27 on C)", () => {
+    const { events, samples, pastC } = passingC();
+    expect(events.find((e) => e.type === 'clear-of-runway')).toMatchObject({ callsign: 'BAW175', exit: 'D' });
+    const passed = samples.find((s) => !s.airborne && s.tail >= pastC);
+    const approved = events.find((e) => e.type === 'crossing-approved' && e.callsign === 'DAL4');
+    const clear = events.find((e) => e.type === 'crossed-runway' && e.callsign === 'BAW175' && e.runway === '9/27');
+    if (!passed || !approved || !clear) throw new Error(`passed ${passed?.tick}, approved ${approved?.tick}, clear ${clear?.tick}`);
+    expect(approved.tick - passed.tick).toBeGreaterThanOrEqual(0);
+    expect(approved.tick - passed.tick).toBeLessThanOrEqual(1);
+    expect(approved.tick).toBeLessThan(clear.tick);
+    expect(events.filter((e) => e.type === 'go-around' || e.type === 'session-ended' || e.type === 'unauthorized-crossing')).toEqual([]);
+    expect(events.some((e) => e.type === 'crossed-runway' && e.callsign === 'DAL4')).toBe(true);
+  });
+
+  it("holds it for landing traffic while the arrival is rolling toward C, and while its body is over C or within the margin past it (TEST, 27 on C)", () => {
+    const { samples, atC, pastC } = passingC();
+    const rolling = samples.filter((s) => !s.airborne && s.tail < pastC);
+    // Down short of C, nose past C with the tail short of it, and tail past C within the margin: all seen.
+    expect(rolling.some((s) => s.nose < atC)).toBe(true);
+    expect(rolling.some((s) => s.nose >= atC && s.tail < atC)).toBe(true);
+    expect(rolling.some((s) => s.tail >= atC)).toBe(true);
+    expect(rolling.filter((s) => s.approved || s.reason !== 'landing traffic')).toEqual([]);
   });
 });
 

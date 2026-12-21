@@ -8,7 +8,8 @@
 // - Departures: taken at the departure line's front hold once handed off ("monitor tower"),
 //   lined up, launched with spacing, and removed once past the runway's far end.
 // - Crossing requests: answered after a beat, approved if the crossing is clear, else held,
-//   with a callback when it clears. Current approvals are kept for 1.12's checks, and each keeps
+//   with a callback when it clears: no traffic on final within CROSSING_WINDOW_S, and no movement on the runway that can
+//   still reach it (the runway rule, below). Current approvals are kept for 1.12's checks, and each keeps
 //   its crosser's room beyond the runway until the crosser is clear (crossing-room.ts; crossings 2,
 //   Q 2026-12-18). A crossing held only for runway traffic and the runway's departures take turns
 //   (1.14): one departure may still line up after the crossing is held; once one has rolled, the
@@ -31,7 +32,20 @@
 // depends on it: they share a runway, or one's path passes through the other's runway's area
 // (an intersection). A takeoff that starts past the intersection, so that none of its path touches
 // the other runway's area (KJFK's 31L from K, with 4L/22R), doesn't depend on it (runway-configs
-// 2.2). No crossing downfield behind a landing aircraft.
+// 2.2). Judged on the arrival's track from its tail on, an arrival past an intersection, or sent to an exit short of it,
+// no longer depends on that runway.
+//
+// A crossing of a runway waits while tower's movement on it can reach the crossing (`crossingBlocked`). A departure counts
+// until it lifts off. A landing counts until it can't reach the crossing any more (playtest-2026-12-20 2; Q, 2026-12-20: a
+// landing should release a crossing as a takeoff does), the intersection rule above applied along the centerline, since
+// a crossing lies inside the arrival's own runway's area. It can't once it has landed and either:
+// - its tail is past the crossing's last point on its centerline by the crosser's half-span plus SPACING_M, or
+// - its nose has left the centerline at its exit, and that exit's node is short of the crossing's first point by its own
+//   half-span more (its wing as it turns).
+// The crossing's points are the nodes of the crosser's way across that are on the centerline (`wayAcross`). One with
+// none (only through the area beside an intersection) counts until the arrival is clear, as before. Until 2026-12-21
+// every landing counted until clear: a crossing at KJFK's KE, 98 m inside 31L's threshold, waited out the whole rollout
+// behind an arrival that had touched down past it.
 //
 // The exceptions are same-runway separation from FAA Order JO 7110.65BB (faa.gov's HTML
 // edition, chapter 3 sections 9 and 10, read 2026-11-15; which change it carries wasn't
@@ -140,6 +154,10 @@
 //   departures still got past in those four runs; at 30 none, and 60 or no limit changed nothing more.
 //   It has a limit because the room can fill with a line waiting on the very departure held back
 //   (4s-31L's K4 line, investigations/crossing-room.md): then the departure goes after 30 s.
+// - A landing's margins past a crossing (the runway rule; playtest-2026-12-20 2): the crosser's half-span plus SPACING_M
+//   (traffic.ts's 20 m), the gap see-and-avoid keeps at an occupied junction, so the crosser never stops for the
+//   arrival's tail; the arrival's own half-span more past its exit. Mine: about 38 m for an A320 crossing, 60 m for an
+//   A388.
 // - DEPARTURE_MARGIN_S 15: the margin on tower's line-up estimates (the runway rule above). Mine.
 //   Measured on KJFK 31L and TEST 27 with a full queue, 15 and 30 arrivals an hour, seeds 1–3:
 //   lift-off is never later than the estimate (at most 3.4 s earlier).
@@ -1103,9 +1121,11 @@ function notOneSet(sim: Sim, members: readonly Crosser[]): string | null {
 /** Why the crossing of `crossers`, asked for together (one, or a set: crossings 4), can't be approved now, or null. */
 function crossingBlocked(sim: Sim, crossers: readonly Crosser[]): string | null {
   const movements = activeMovements(sim);
-  for (const { target } of crossers) {
+  for (const crosser of crossers) {
     for (const m of movements) {
-      if (target.areas.includes(m.runway)) return m.kind === 'arrival' ? 'landing traffic' : 'departing traffic';
+      if (!crosser.target.areas.includes(m.runway)) continue;
+      if (m.kind === 'departure') return 'departing traffic';
+      if (landingCanReach(sim, m.callsign, crosser)) return 'landing traffic';
     }
   }
   for (const { target } of crossers) {
@@ -1117,6 +1137,55 @@ function crossingBlocked(sim: Sim, crossers: readonly Crosser[]): string | null 
   if (crossers.some((c) => crossingTraffic(sim, c.target, c.callsign))) return 'crossing traffic';
   if (!roomBeyond(sim, crossers)) return 'no room beyond the runway';
   return null;
+}
+
+/**
+ * Whether landing arrival `callsign` can still reach `crosser`'s crossing (playtest-2026-12-20 2; the header, "The runway
+ * rule"). It can't once it has landed and either its tail is past the crossing's last point on its centerline by the
+ * crosser's half-span plus SPACING_M, or its nose has left the centerline at an exit short of the crossing's first point
+ * by its own half-span more. A crossing with no point on its centerline (only through its area beside an intersection)
+ * it can always reach, until clear.
+ */
+function landingCanReach(sim: Sim, callsign: string, crosser: Crosser): boolean {
+  const arrival = sim.world.tower.arrivals.find((a) => a.callsign === callsign);
+  if (!arrival) throw new Error(`${callsign}: a landing movement that isn't tower's arrival`);
+  const ac = aircraftOf(sim, callsign);
+  const exit = arrival.exit;
+  if (ac.airborne || !exit) return true;
+  const end = setupOf(sim, arrival.runwayEnd);
+  // end.nodeAt is the arrival's own track frame up to its exit: the same centerline, built the same way (decideLanding).
+  const points = wayAcross(sim, crosser).flatMap((n) => {
+    const at = end.nodeAt[end.nodes.indexOf(n)];
+    return at === undefined ? [] : [at];
+  });
+  if (points.length === 0) return true;
+  const other = aircraftOf(sim, crosser.callsign);
+  const gap = other.wingspanM / 2 + SPACING_M;
+  const passed = ac.s - ac.lengthM >= Math.max(...points) + gap;
+  const turnedOff = ac.s > exit.nodeAt && exit.nodeAt + ac.wingspanM / 2 + gap <= Math.min(...points);
+  return !passed && !turnedOff;
+}
+
+/**
+ * The nodes of `crosser`'s way across: on its route from the hold line, every node of the edges in a runway area (walked
+ * as `roomFor` walks it). With no route, or the hold not on it, only the target's runway node.
+ */
+function wayAcross(sim: Sim, crosser: Crosser): NodeId[] {
+  const path = aircraftOf(sim, crosser.callsign).clearance?.path;
+  const hold = path?.holdShorts.find((h) => h.id === crosser.target.holdShort);
+  if (!path || !hold) return [crosser.target.runwayNode];
+  const nodes: NodeId[] = [];
+  let inside = false;
+  for (let j = hold.index; j < path.edges.length; j++) {
+    const inArea = sim.runwayAreas.has(path.edges[j] ?? '');
+    if (inArea) inside = true;
+    else if (inside) break;
+    if (!inArea) continue;
+    const [a, b] = [path.nodes[j], path.nodes[j + 1]];
+    if (a === undefined || b === undefined) throw new Error(`${crosser.callsign}: route edge ${j} has no nodes`);
+    nodes.push(a, b);
+  }
+  return nodes;
 }
 
 /**

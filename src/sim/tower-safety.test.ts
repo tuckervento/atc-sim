@@ -16,6 +16,7 @@ import type { RunwayId } from '../airport/types.ts';
 import { addAircraft, applyCommand, createSim, drainEvents, footprintsOverlap, removeAircraft, stateHash, step, type ArrivalStream, type Sim } from './sim.ts';
 import { parseTerse } from './terse.ts';
 import { seeds } from './test/deep.ts';
+import { SPACING_M } from './traffic.ts';
 import { FROM_K, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
 
 const TEST = indexAirport(loadAirport(testAirport));
@@ -177,7 +178,8 @@ function run(scenario: Scenario, seed: number, ticks: number, check: boolean): {
  * once a departure ahead is airborne 6,000 ft ahead (3-9-6a, `rollConflicts`) or an arrival ahead
  * is clear (3-9-6b); if it rolled sooner, it would be 'taking-off' on the runway with the other,
  * which this flags. Nor is a takeoff that starts past a crossing runway, and tower's traffic on that
- * runway rolling over the crossing behind it (`startsPast`). Overlaps are checked for every pair.
+ * runway rolling over the crossing behind it (`startsPast`). Nor an approved crosser that a landed arrival can no longer
+ * reach (`crossingOutOfReach`, playtest-2026-12-20 2). Overlaps are checked for every pair.
  */
 function conflicts(sim: Sim): string[] {
   const found: string[] = [];
@@ -186,7 +188,7 @@ function conflicts(sim: Sim): string[] {
     if (!['landing', 'lining-up', 'lined-up', 'taking-off'].includes(ac.status)) continue;
     const runway = towerRunway(sim, ac.callsign);
     for (const other of ground) {
-      if (other === ac || !other.runways.includes(runway) || luawBehind(sim, ac, other) || luawBehind(sim, other, ac) || startsPast(sim, ac, other)) continue;
+      if (other === ac || !other.runways.includes(runway) || luawBehind(sim, ac, other) || luawBehind(sim, other, ac) || startsPast(sim, ac, other) || crossingOutOfReach(sim, ac, other)) continue;
       found.push(`${sim.world.tick}: ${ac.callsign} (${ac.status}) and ${other.callsign} (${other.status}) on ${runway}`);
     }
   }
@@ -212,6 +214,24 @@ function luawBehind(sim: Sim, follower: Aircraft, leader: Aircraft): boolean {
   const arrival = sim.world.tower.arrivals.find((a) => a.callsign === leader.callsign);
   if (!arrival || arrival.runwayEnd !== f.runwayEnd || leader.status !== 'landing') return false;
   return centerlineOfArrival(leader) - leader.lengthM > centerlineOfDeparture(sim, f.runwayEnd, follower);
+}
+
+/**
+ * `ac` has landed and `other` is crossing on an approval that `ac` can no longer reach (playtest-2026-12-20 2), worked out
+ * here from the approval's runway node alone, not tower's own way across: `ac`'s tail is past that node on its centerline
+ * by `other`'s half-span plus SPACING_M, or its nose has left the centerline at an exit short of it by both half-spans more.
+ */
+function crossingOutOfReach(sim: Sim, ac: Aircraft, other: Aircraft): boolean {
+  const arrival = sim.world.tower.arrivals.find((a) => a.callsign === ac.callsign);
+  const approval = sim.world.tower.approvals.find((a) => a.callsign === other.callsign);
+  const end = arrival === undefined ? undefined : sim.tower.ends.get(arrival.runwayEnd);
+  if (!arrival?.exit || !approval || !end || ac.airborne) return false;
+  const at = end.nodeAt[end.nodes.indexOf(approval.runwayNode)];
+  if (at === undefined) return false;
+  const gap = other.wingspanM / 2 + SPACING_M;
+  const passed = centerlineOfArrival(ac) - ac.lengthM >= at + gap;
+  const turnedOff = ac.s > arrival.exit.nodeAt && arrival.exit.nodeAt + ac.wingspanM / 2 + gap <= at;
+  return passed || turnedOff;
 }
 
 /** `ac` is a departure, `other` tower's on another runway, and none of `ac`'s way touches that runway's area (runway-configs 2.2). */
