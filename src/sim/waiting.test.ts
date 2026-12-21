@@ -110,7 +110,7 @@ describe('waitingOf', () => {
     const since = held?.tick;
     step(sim, 10);
     expect(waitingOf(sim, 'DAL4')).toEqual({ kind: 'crossing', runways: ['27'], state: 'not-requested', reason: null, sinceTick: since });
-    // 60 s out: inside tower's 80 s window, so the crossing is held.
+    // 60 s out: inside tower's 70 s window, so the crossing is held.
     addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: 60 * 69.45 } });
     transmit(sim, 'DAL4 request-crossing');
     step(sim, 1);

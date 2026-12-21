@@ -143,9 +143,17 @@
 //   closer than MIN_ARRIVAL_SPACING_S. Each is due on the stream's schedule, so one held back
 //   (spacing, the interleave) doesn't push the rest back (1.14a). Interim until Phase 3's traffic
 //   generator.
-// - CROSSING_WINDOW_S 80: an arrival within 80 s of its threshold holds a crossing of its
-//   runway. Mine: 20 s for the decision point, about 45 s for a crosser to start and clear,
-//   about 10 s for the player to pass the clearance on, and a few to spare.
+// - CROSSING_WINDOW_S 70: an arrival within 70 s of its threshold holds a crossing of its
+//   runway (Q, 2026-12-21; 80 until then). 20 s of it is the decision point, where a crosser still on
+//   the runway sends the arrival around; the other 50 s are for the player to pass the clearance on and
+//   the crosser to clear. From approval to clear, with the clearance passed on at once, took 25-34 s at
+//   the median and 33-64 s at the 95th percentile, by run (KJFK 22s, 4s-31L and 4s-4L, seeds 1-3, 120
+//   min each, at the peak). In those nine runs, by how late the clearance was passed on, go-arounds
+//   (every one in the 22s, a crosser still on 22R) and the mean crossing wait:
+//     at once: 80 s 0, 49 s; 70 s 0, 48 s; 60 s 0, 45 s
+//     10 s:    80 s 0, 56 s; 70 s 1, 50 s; 60 s 5, 43 s
+//     15 s:    80 s 0, 55 s; 70 s 2, 52 s
+//   The soak's bot passes it on at once, so it doesn't show what a shorter window costs a player.
 // - CROSSING_TURN_S 30: how long a held crossing keeps its turn after its room beyond goes
 //   (playtest-2026-12-20 1; Q, 2026-12-20). Judged at that instant alone, someone taxiing past lost it
 //   the turn: in 22L-22R seeds 1 and 2 (120 min) 18 departures lined up past a crossing due its turn,
@@ -232,7 +240,7 @@ export const HEAVY_TYPES: readonly string[] = ['B763', 'B789', 'A333', 'A359', '
 export const DEPARTURE_SPACING_S = 60;
 export const MIN_ARRIVAL_SPACING_S = 100;
 export const ARRIVAL_JITTER = 0.15;
-export const CROSSING_WINDOW_S = 80;
+export const CROSSING_WINDOW_S = 70;
 export const CROSSING_TURN_S = 30;
 export const DEPARTURE_MARGIN_S = 15;
 export const APPROVAL_TIMEOUT_S = 60;

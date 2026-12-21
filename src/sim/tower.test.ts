@@ -14,7 +14,7 @@ import { placeOf } from './track.ts';
 import { waitingOf } from './waiting.ts';
 import type { AircraftTypeCode } from './aircraft-types.ts';
 import { FROM_K, FROM_Z, KJFK_PAST_CROSSING } from './test/kjfk-past-crossing.ts';
-import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, CROSSING_TURN_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy } from './tower.ts';
+import { APPROACH_SPEED_MPS, APPROVAL_TIMEOUT_S, CROSSING_TURN_S, ROLLOUT_DECEL_MAX_MPS2, ROLLOUT_KT, rolloutOccupancy, TOWER_BEAT_S } from './tower.ts';
 import { DECEL_MPS2, KNOT_MPS, TICK_HZ } from './movement.ts';
 import { SPACING_M } from './traffic.ts';
 import { RELEASE_LATE_GRACE_S, RELEASE_RETIME_S, RELEASE_RETIME_SHORT_S, RELEASE_WINDOW_S, type MissedWindows } from './release.ts';
@@ -596,7 +596,7 @@ describe('crossing requests', () => {
     addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
     transmit(sim, 'DAL4 taxi hardstand via D B G');
     runUntil(sim, (e) => e.type === 'holding-short', 600);
-    // 60 s out: inside the 80 s window.
+    // 60 s out: inside the 70 s window.
     addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: 60 * 69.45 } });
     transmit(sim, 'DAL4 request-crossing');
     drainEvents(sim);
@@ -629,6 +629,22 @@ describe('crossing requests', () => {
     const call = runUntil(sim, (e) => e.type === 'clear-of-runway', 600).find((e) => e.type === 'clear-of-runway');
     expect(call).toMatchObject({ callsign: 'BAW175', exit: 'C' });
     expect(getAircraft(sim, 'DAL4').status).toBe('holding-short');
+  });
+
+  it('are held for an arrival 65 s from its threshold when tower answers, and approved with one 75 s out (TEST, 27 on D; playtest-2026-12-20 3)', () => {
+    const answer = (secondsOut: number) => {
+      const sim = createSim(TEST, { seed: 1 });
+      addAircraft(sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'dI', arrivedVia: 'aD-dI' } });
+      transmit(sim, 'DAL4 taxi hardstand via D B G');
+      runUntil(sim, (e) => e.type === 'holding-short', 600);
+      // Tower answers a beat after the request: the arrival has come that much closer.
+      addAircraft(sim, { callsign: 'BAW175', type: 'A320', at: { kind: 'final', runwayEnd: '27', distanceM: (secondsOut + TOWER_BEAT_S) * APPROACH_SPEED_MPS } });
+      transmit(sim, 'DAL4 request-crossing');
+      drainEvents(sim);
+      return runUntil(sim, (e) => e.type === 'crossing-held' || e.type === 'crossing-approved', 100).at(-1);
+    };
+    expect(answer(65)).toMatchObject({ type: 'crossing-held', callsign: 'DAL4', reason: 'traffic on final' });
+    expect(answer(75)).toMatchObject({ type: 'crossing-approved', callsign: 'DAL4' });
   });
 
   /**

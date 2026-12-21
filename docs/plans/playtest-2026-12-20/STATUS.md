@@ -1,12 +1,11 @@
 # STATUS
 
-_Last updated: 2026-12-21 (Task 2)_
+_Last updated: 2026-12-21 (Task 3)_
 
 ## Snapshot
 
-2 of 8 tasks done. A held crossing keeps its turn (1), and a landing releases a crossing once it has passed it or turned off
-short of it (2). Over nine seeds of the 22s, 4s-31L and 4s-4L, the mean crossing wait went from 54 to 49 s with task 2.
-Task 3 is next.
+3 of 8 tasks done, and the crossing work with them. A held crossing keeps its turn (1), a landing releases a crossing it can't
+reach (2), and an arrival holds one from 70 s out, not 80 (3; PLAN says 60). Task 4 is next.
 
 ## Completed
 
@@ -51,12 +50,39 @@ Task 3 is next.
 
     Two of the nine got slightly worse on the mean: 22s seed 2 (78 → 80 s) and 4s-31L seed 2 (41 → 44 s).
 
+- [x] 3 — A 70 s approach window (PLAN says 60) — done 2026-12-21 — verified:
+  - **The change:** `CROSSING_WINDOW_S` 80 → 70 in `src/sim/tower.ts`, with the reasoning and figures in its header.
+  - **One new test** in `tower.test.ts`: an arrival 65 s out holds a crossing and one 75 s out doesn't (seen failing at 80).
+  - **Before and after**, 22s, 4s-31L and 4s-4L, seeds 1-3, 120 min, no releases or traffic manager. "Reply" is how long after
+    tower's approval the bot says "cross"; the soak's bot has none, so the others ran in a throwaway copy:
+
+    | Reply | Window | Go-arounds | Mean wait (22s, 4s-31L, 4s-4L) | Takeoffs | Zaps |
+    |---|---|---|---|---|---|
+    | 0 s | 80 | 0 | 49 s (64, 37, 71) | 461 | 1 |
+    | 0 s | **70** | 0 | 48 s (63, 35, 71) | 464 | 0 |
+    | 0 s | 60 | 0 | 45 s (51, 35, 70) | 461 | 0 |
+    | 10 s | 80 | 0 | 56 s (66, 46, 79) | 458 | 3 |
+    | 10 s | **70** | 1 | 50 s (57, 41, 69) | 458 | 2 |
+    | 10 s | 60 | 5 | 43 s (47, 33, 68) | 454 | 3 |
+    | 15 s | 80 | 0 | 55 s (71, 43, 80) | 455 | 3 |
+    | 15 s | **70** | 2 | 52 s (59, 43, 71) | 457 | 3 |
+
+    Every go-around was in the 22s: a crosser still on 22R when the arrival had to decide. No unauthorized crossings. One
+    collision, 4s-31L seed 3 at 60 s with a 10 s reply (105 min): the logged one at K/B/J, with no runway in it.
+  - typecheck exit 0; `npm test` **1603 of 1603** (1602 + 1).
+  - Smoke **13 of 13**, no collisions or unauthorized crossings. **New takeoff baselines** (task 2's): seed 1 of 22s 55 (54) and
+    4s-4L 38 (37); the other ten the same. In all 624 (622); zaps 6 (8), none new.
+  - Full soak **21 of 21**, the 31s **10 of 10**: the same takeoffs (1,003) and zaps (11) as task 2, seed for seed.
+
 ## In Progress
 
 ## Blocked
 
 ## Deviations & Decisions
 
+- **70 s, not PLAN's 60** (3; Q, 2026-12-21). 60 passes PLAN's test as written, no more go-arounds than at 80, but only because the
+  bot says "cross" at once. With a reply after 10 s, as a player might, it gave five go-arounds against none at 80, and 70 gave
+  one.
 - **Two existing tests changed beyond the approved plan** (2; Q agreed to each, 2026-12-21). Both had the old rule written in:
   - `tower.test.ts`, the KJFK KE crossing: approval now comes as AAL100 lands, not once it's clear. KE is 98 m inside 31L's
     threshold, so it touches down already past it.
@@ -80,4 +106,4 @@ Task 3 is next.
 
 ## Next Up
 
-- 3 — A 60 s approach window
+- 4 — Try 5, 8 or 10 out per runway
