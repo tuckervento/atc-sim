@@ -249,7 +249,7 @@
         padding-left: 5ch;
         color: var(--dim);
       }
-      /* The end-of-session report (3A.5, report.ts): a card over the map, which stays as it was under it. */
+      /* The report (report.ts), at the end (3A.5) and while paused: a card over the map, which stays as it was under it. */
       .map .report {
         position: absolute;
         top: 32px;
@@ -262,6 +262,11 @@
         border: 1px solid var(--edge);
         border-radius: 8px;
         z-index: 2;
+      }
+      /* So far, while paused (playtest-2026-12-20 7): it stops above the corner box, scrolling if opened rows need more. */
+      .map .report.so-far {
+        max-height: calc(100% - 182px);
+        overflow-y: auto;
       }
       .map .report h2 {
         margin: 0 0 6px;
@@ -289,8 +294,9 @@
         font-weight: normal;
         color: var(--dim);
       }
-      /* The map is fixed, so its own stacking context: the corner box would draw over an opened report's buttons. Not needed then. */
-      #app:has(.map .report) .legend {
+      /* The map is fixed, so its own stacking context: the corner box would draw over an opened report's buttons. Not needed
+         at the end; while paused it stays (the map's attribution), and the report keeps clear of it. */
+      #app:has(.map .report:not(.so-far)) .legend {
         display: none;
       }
       /* A row's aircraft (3A.16): the label opens them, closed to start. */
@@ -541,6 +547,10 @@
         background: var(--panel);
         border: 1px solid var(--edge);
         border-radius: 6px;
+      }
+      .legend .buttons {
+        display: flex;
+        gap: 8px;
       }
       .legend p {
         margin: 4px 0;

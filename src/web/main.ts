@@ -28,7 +28,7 @@ import { draftShape, extendTo, nearestNode, sendText, startDraft, toggleMarkAt, 
 import { mapClick } from './game/map-click.ts';
 import { clear, click, colorsOf, emptySelection, primary, prune, type Selection } from './game/selection.ts';
 import { typedRow } from './game/radio-log.ts';
-import { sessionReport, type Report } from './game/report.ts';
+import { reportSoFar, sessionReport, type Report } from './game/report.ts';
 import { METER_PER_END, type OutPerEnd } from '../sim/metering.ts';
 import type { MissedWindows } from '../sim/release.ts';
 import { advance, callTug, createSession, drawnAircraft, endByPlayer, requestCrossing, sessionOutcome, startupLines, submit, toggleAuto, type Session, type SessionRadio, type SubmitResult } from './game/session.ts';
@@ -209,7 +209,8 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
   const radioLog = buildRadioLog();
   const help = buildHelp(helpContent(airport, session), () => help.toggle());
   const atis = buildAtis();
-  root.replaceChildren(status.element, mapBox, mapCorner(airport, () => map.fit()), panel.element, radioLog.element, help.element, atis.element);
+  const corner = mapCorner(airport, () => map.fit(), () => minimizeSoFar(false));
+  root.replaceChildren(status.element, mapBox, corner.element, panel.element, radioLog.element, help.element, atis.element);
   const map: MapHandle = mountMap(mapBox, buildScene(airport), drawnAircraft(session), {
     onPick: (callsign, clicked) => pick(callsign, clicked),
     // While a route is drawn, only an aircraft on ground's frequency, by its body, takes a click:
@@ -369,9 +370,42 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     reported = true;
     panel.setEnded();
     refreshStatus(session, status, panel);
-    mapBox.append(reportCard(report, airport.id));
+    refreshSoFar();
+    mapBox.append(endCard(report, airport.id));
     if (sessionOutcome(session)?.by === 'player') panel.appendLines([infoLine(session, `${report.title}: you ended it.`)]);
     radio?.logRow({ kind: 'report', title: report.title, ended: report.ended, rows: report.rows });
+  }
+
+  /**
+   * The report so far (playtest-2026-12-20 7), while paused: a card over the map or, minimized, a
+   * button in the map's corner. The next pause shows whichever the player left.
+   */
+  let soFarMinimized = false;
+  let soFar: { card: HTMLElement; report: string } | null = null;
+  /** The session's `changes` it was worked out at: a command while paused can change it (a tug called). */
+  let soFarFor = -1;
+  function refreshSoFar(): void {
+    soFarFor = session.changes;
+    const report = session.controls.paused ? reportSoFar(session) : null;
+    corner.offerReport(report !== null && soFarMinimized);
+    const shown = report === null || soFarMinimized ? null : report;
+    // The same report keeps its card, and the rows the player has opened in it.
+    const text = JSON.stringify(shown);
+    if (soFar?.report === text) return;
+    soFar?.card.remove();
+    soFar = null;
+    if (shown === null) return;
+    const minimize = el('button', '', 'Minimize');
+    minimize.addEventListener('click', () => minimizeSoFar(true));
+    const card = reportCard(shown, [minimize]);
+    card.classList.add('so-far');
+    mapBox.append(card);
+    soFar = { card, report: text };
+  }
+
+  function minimizeSoFar(minimized: boolean): void {
+    soFarMinimized = minimized;
+    refreshSoFar();
   }
 
   function togglePause(): void {
@@ -385,6 +419,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     if (paused) air.pause();
     else air.resume();
     refreshStatus(session, status, panel);
+    refreshSoFar();
   }
 
   /**
@@ -503,6 +538,7 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
     }
     // Pausing, Auto and the end refresh it themselves.
     if (work.overlays) refreshStatus(session, status, panel);
+    if (session.controls.paused && session.changes !== soFarFor) refreshSoFar();
     // A collision ends it (the sim keeps drawing; the score has frozen): the report.
     if (!reported && sessionOutcome(session) !== null) showEnd();
     requestAnimationFrame(frame);
@@ -510,8 +546,18 @@ function play(airport: Airport, setup: Setup, voice: VoiceStart | null, misses: 
   requestAnimationFrame(frame);
 }
 
-/** The end-of-session report (3A.5, report.ts) as a card over the map: how it ended, the rows, then New session and Close. */
-function reportCard(report: Report, airportId: string): HTMLElement {
+/** The end-of-session report (3A.5) as a card over the map, with New session and Close. */
+function endCard(report: Report, airportId: string): HTMLElement {
+  const again = el('a', 'button', 'New session');
+  again.setAttribute('href', `?airport=${encodeURIComponent(airportId)}`);
+  const close = el('button', '', 'Close');
+  const card = reportCard(report, [again, close]);
+  close.addEventListener('click', () => card.remove());
+  return card;
+}
+
+/** A report (report.ts) as a card: its title, how it ended, the rows, then `actions`. */
+function reportCard(report: Report, actions: HTMLElement[]): HTMLElement {
   const card = el('section', 'report');
   card.setAttribute('role', 'dialog');
   card.append(el('h2', '', report.title), ...report.ended.map((line) => el('p', '', line)));
@@ -539,12 +585,8 @@ function reportCard(report: Report, airportId: string): HTMLElement {
     }
     table.append(tr);
   }
-  const again = el('a', 'button', 'New session');
-  again.setAttribute('href', `?airport=${encodeURIComponent(airportId)}`);
-  const close = el('button', '', 'Close');
-  close.addEventListener('click', () => card.remove());
   const buttons = el('p', 'buttons');
-  buttons.append(again, close);
+  buttons.append(...actions);
   card.append(table, buttons);
   return card;
 }
@@ -585,14 +627,30 @@ function helpContent(airport: Airport, session: Session): HelpContent {
   };
 }
 
-/** Bottom-left of the map: "Fit airport", and the data's attribution, which stays on the map at all times (the OpenStreetMap licence). */
-function mapCorner(airport: Airport, onFit: () => void): HTMLElement {
+interface MapCorner {
+  element: HTMLElement;
+  /** Shows or hides "Report so far" (playtest-2026-12-20 7). */
+  offerReport(offered: boolean): void;
+}
+
+/** Bottom-left of the map: "Fit airport", "Report so far" while that's minimized, and the data's attribution, which stays on the map at all times (the OpenStreetMap licence). */
+function mapCorner(airport: Airport, onFit: () => void, onReport: () => void): MapCorner {
   const box = el('aside', 'legend');
   const fit = el('button', '', 'Fit airport');
   fit.addEventListener('click', onFit);
-  box.append(fit);
+  const report = el('button', '', 'Report so far');
+  report.hidden = true;
+  report.addEventListener('click', onReport);
+  const buttons = el('div', 'buttons');
+  buttons.append(fit, report);
+  box.append(buttons);
   if (airport.source?.license) box.append(el('p', 'license', airport.source.license));
-  return box;
+  return {
+    element: box,
+    offerReport(offered) {
+      report.hidden = !offered;
+    },
+  };
 }
 
 function showError(message: string, issues: string[]): void {

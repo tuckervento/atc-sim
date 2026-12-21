@@ -1,11 +1,12 @@
 # STATUS
 
-_Last updated: 2026-12-21 (Task 6)_
+_Last updated: 2026-12-21 (Task 7)_
 
 ## Snapshot
 
-6 of 8 tasks done. The crossing work is in (1-3), `?out=8` or `?out=10` lets Q try more departures out (4), the Auto speed is there
-for everyone, off at the start (5), and the end report has the ATC delay per flight and the real time played (6). Task 7 is next.
+7 of 8 tasks done. The crossing work is in (1-3), `?out=8` or `?out=10` lets Q try more departures out (4), the Auto speed is there
+for everyone, off at the start (5), the end report has the ATC delay per flight and the real time played (6), and pausing
+shows the report so far (7). Only task 8 is left: Q's playtest and the out limit.
 
 ## Completed
 
@@ -120,6 +121,23 @@ for everyone, off at the start (5), and the end report has the ATC delay per fli
     stopwatch, without a 15 s pause, reads 0:40; the 10 flights are the ten calls in the log; every row fits on one line; no page errors.
   - **Not tried:** a computer that sleeps with the game unpaused; that time might count as played.
 
+- [x] 7 — The report while paused — done 2026-12-21 — verified:
+  - **The change:** pausing opens "So far, at 9:45", a card over the map with the end report's rows. Minimize makes it a "Report so far" button
+    beside "Fit airport"; the next pause opens the way it was left. Resuming or ending removes it. `reportSoFar` (`src/web/game/report.ts`)
+    and `sessionReport` share one set of figures. PRD §4.8 has a line on it.
+  - **Three new tests:** the title and rows while still playing (seen failing); the paused rows equal the end report's at the same tick, with
+    12 minutes of unanswered calls (seen failing); a tug called while paused counts, and there's no report so far once it's over
+    (seen failing without that rule).
+  - typecheck exit 0; `npm test` **1617 of 1617** (1614 + 3).
+  - Smoke **13 of 13**: takeoffs (624) the same as task 6's seed for seed, zaps the same in all (6); no collisions, gridlocks or
+    unauthorized crossings.
+  - **In the browser**, a production build at 1280×800, KJFK seed 12345, busy, an aircraft selected, headless Chrome with real clicks and
+    keys: open, minimized, reopened, resumed and paused again both ways; strips take clicks while it's minimized, and
+    the pointer reaches the map where the card was; Tows went 0, 1,
+    0, 1 as a tug was called, called off and called again; ending while paused leaves only the end report, with the same rows; no page errors.
+    The card stops above the corner box with the radio log open and at 480 px high, where it scrolls.
+  - **Not tried:** the pause a hidden tab makes (the same code path), or a build with voice.
+
 ## In Progress
 
 ## Blocked
@@ -169,6 +187,12 @@ for everyone, off at the start (5), and the end report has the ATC delay per fli
 - **Total ÷ flights can be a little above the average** (6; in the plan Q approved): a departure held at its gate that never called ground is in
   the total, not the average.
 
+- **A pop-up over the map, not beside it** (7; Q, 2026-12-21: "a pop-up over the map, which can be minimized into a button"). PLAN had it
+  beside the map; a column there would have shrunk the whole-airport view to about 60%.
+- **The next pause opens the way the last was left** (7; in the plan Q approved). PLAN left it open.
+- **The walkthrough branch** (7) changes `main.ts` and `index.html` too, so its merge may conflict there, and pausing in a lesson would open
+  this card.
+
 ## Next Up
 
-- 7 — The report while paused.
+- 8 — Q plays it and picks the limit.

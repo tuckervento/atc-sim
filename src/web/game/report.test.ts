@@ -49,6 +49,16 @@ describe('reportFrom', () => {
     expect(report.rows[0]).toEqual({ label: 'Played', value: '12:00 (1:30 real time)' });
   });
 
+  it('still being played (playtest-2026-12-20 7): so far, with nothing on how it ended, and the rows of a session ended at that tick', () => {
+    const score = initialScore();
+    score.departures.push({ tick: 10 * MINUTE, callsign: 'D1' });
+    const input = { score: scoreView(score, 34 * MINUTE, 4 * MINUTE), openedTick: 4 * MINUTE, realS: 725, called: new Set(['DAL1']), unauthorizedCrossings: 1, gridlocks: 0, tows: 2, missed: { total: 1, yours: 1 }, delays: [delay({ line: 5 * MINUTE })] };
+    const report = reportFrom({ ...input, outcome: { by: 'playing', tick: 34 * MINUTE } });
+    expect(report.title).toBe('So far, at 34:00');
+    expect(report.ended).toEqual([]);
+    expect(report.rows).toEqual(reportFrom({ ...input, outcome: { by: 'player', tick: 34 * MINUTE } }).rows);
+  });
+
   const base = { outcome: { by: 'player' as const, tick: 40 * MINUTE }, score: scoreView(initialScore(), 40 * MINUTE, 0), openedTick: 0, realS: 90, called: new Set<string>(), unauthorizedCrossings: 2, gridlocks: 1, tows: 1, missed: { total: 2, yours: 1 }, delays: [] as AircraftDelay[] };
   const detailsOf = (rows: ReturnType<typeof reportFrom>['rows'], label: string) => rows.find((r) => r.label === label)?.details;
 

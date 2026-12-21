@@ -209,6 +209,7 @@ So both directions happen: ATC tells pilots about traffic-flow delays, and pilot
   - total ATC delay, in minutes **[Proposal]**, and its average over every flight that called ground, delayed or not **[Q]** (2026-12-20)
   - time played, in the game's time and in real time, leaving out pauses **[Q]** (2026-12-20)
   - collision or gridlock (yes/no, and what happened)
+- **While paused, the same report so far,** as a pop-up over the map that can be minimized into a button. **[Q]** (2026-12-21)
 
 ```
 SESSION OVER — 47:12 (12:30 real time)

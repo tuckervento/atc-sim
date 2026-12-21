@@ -8,10 +8,10 @@ import { withConfiguration } from '../../airport/graph.ts';
 import { loadAirport } from '../../airport/load.ts';
 import type { LogLine } from './event-log.ts';
 import type { ErrorRate } from './params.ts';
-import { sessionReport } from './report.ts';
+import { reportSoFar, sessionReport } from './report.ts';
 import { addAircraft, drainEvents, step, TICK_S, type SimEvent } from '../../sim/sim.ts';
 import { achievedRate } from './clock.ts';
-import { advance, ALERT_S, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, toggleAuto, type Session, type SessionRadio } from './session.ts';
+import { advance, ALERT_S, callTug, createSession, drawnAircraft, endByPlayer, rateOf, requestCrossing, sessionOutcome, startupLines, submit, toggleAuto, type Session, type SessionRadio } from './session.ts';
 
 const TEST = loadAirport(testAirport);
 
@@ -363,6 +363,43 @@ describe('a session', () => {
     endByPlayer(session);
     const row = sessionReport(session)?.rows.find((r) => r.label === 'ATC delay per flight');
     expect(row).toMatchObject({ value: expect.stringMatching(new RegExp(`^\\d+\\.\\d min \\(${new Set(calls).size} flights\\)$`)) });
+  });
+
+  it("reports a paused session so far with the end report's figures at the same tick (playtest-2026-12-20 7)", () => {
+    const session = createSession(TEST, { seed: 1, errors: 'low' });
+    // Nobody answers the calls: delays build up.
+    run(session, 12 * 60);
+    session.controls.paused = true;
+    for (let i = 0; i < 50; i++) advance(session, 0.2);
+    const soFar = reportSoFar(session);
+    expect(soFar?.title).toMatch(/^So far, at 12:0\d$/);
+    expect(sessionReport(session)).toBeNull();
+    endByPlayer(session);
+    expect(soFar?.rows).toEqual(sessionReport(session)?.rows);
+    // Figures to compare, not a blank report's.
+    const value = (label: string) => soFar?.rows.map((r) => (r.label === label && 'value' in r ? r.value : '')).join('');
+    expect(value('Played')).toMatch(/^12:0\d \(3:00 real time\)$/);
+    expect(value('ATC delay')).toMatch(/^[1-9]\d* min \(waiting for you/);
+    expect(value('ATC delay per flight')).toMatch(/flights\)$/);
+  });
+
+  it('a tug called while paused is in the report so far, as it is in the end report; there is no report so far once the session is over (playtest-2026-12-20 7)', () => {
+    const session = createSession(TEST, { seed: 1 });
+    // Stopped on A with a junction behind it, so a tug can take it.
+    addAircraft(session.sim, { callsign: 'DAL4', type: 'A320', at: { kind: 'node', node: 'aTC', arrivedVia: 'aC-aTC' } });
+    expect(submit(session, 'DAL4 taxi 27 via A').ok).toBe(true);
+    run(session, 15);
+    expect(submit(session, 'DAL4 hold').ok).toBe(true);
+    run(session, 15);
+    session.controls.paused = true;
+    const tows = () => reportSoFar(session)?.rows.find((r) => r.label === 'Tows');
+    expect(tows()).toEqual({ label: 'Tows', value: '0' });
+    callTug(session, 'DAL4');
+    expect(tows()).toMatchObject({ value: '1', details: [expect.stringContaining('DAL4')] });
+    const soFar = reportSoFar(session);
+    endByPlayer(session);
+    expect(reportSoFar(session)).toBeNull();
+    expect(sessionReport(session)?.rows).toEqual(soFar?.rows);
   });
 
   it('takes one picture of the aircraft in a one-tick frame: the last frame\'s "after" is this one\'s "before" (review-fixes 1.6)', () => {

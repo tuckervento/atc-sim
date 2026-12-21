@@ -1,4 +1,5 @@
-// The end-of-session report (Phase 3, 3A.5; PRD §4.8): how the session ended, the time played (the
+// The session's report (Phase 3, 3A.5; PRD §4.8), at its end and, so far, while it's paused
+// (playtest-2026-12-20 7), with the same figures: how the session ended, the time played (the
 // game's, and real time without pauses), departures and arrivals at gate (each and both: total, average an hour, 15-minute peak an hour),
 // unauthorized crossings, gridlocks and tows called (3A.8), missed release windows and the ATC delay
 // (3B.6), and uncaught pilot mistakes (3C.3). Pure.
@@ -24,14 +25,15 @@ export type ReportRow = (
 
 export interface Report {
   title: string;
-  /** How it ended, one line each. */
+  /** How it ended, one line each; empty while it's played. */
   ended: string[];
   rows: ReportRow[];
 }
 
 export interface ReportInput {
-  outcome: SessionOutcome;
-  /** The score as of the end, averaged from the opening (getScore(sim, openedTick)). */
+  /** How it ended, or that it's still being played, as of `tick`. */
+  outcome: SessionOutcome | { by: 'playing'; tick: number };
+  /** The score as of `outcome.tick`, averaged from the opening (getScore(sim, openedTick)). */
   score: ScoreView;
   openedTick: number;
   /** Real time played, seconds, without pauses (Session.realS). */
@@ -129,15 +131,26 @@ function listed(lines: string[]): { details?: string[] } {
   return lines.length === 0 ? {} : { details: lines };
 }
 
+/** The report's title, and how the session ended. */
+function heading(outcome: ReportInput['outcome']): Pick<Report, 'title' | 'ended'> {
+  const at = formatSimTime(outcome.tick / TICK_HZ);
+  switch (outcome.by) {
+    case 'playing':
+      return { title: `So far, at ${at}`, ended: [] };
+    case 'player':
+      return { title: `Session over at ${at}`, ended: ['You ended it.'] };
+    case 'collision':
+      return { title: outcome.text.title, ended: outcome.text.details };
+  }
+}
+
 export function reportFrom(input: ReportInput): Report {
   const { outcome, score } = input;
-  const at = formatSimTime(outcome.tick / TICK_HZ);
   const time = (tick: number) => formatSimTime(tick / TICK_HZ);
   const who = input.who;
   const rates = (label: string, r: Rates): ReportRow => ({ label, total: r.total, perHour: r.perHour, peakPerHour: r.peakPerHour });
   return {
-    title: outcome.by === 'player' ? `Session over at ${at}` : outcome.text.title,
-    ended: outcome.by === 'player' ? ['You ended it.'] : outcome.text.details,
+    ...heading(outcome),
     rows: [
       { label: 'Played', value: `${formatSimTime((outcome.tick - input.openedTick) / TICK_HZ)} (${formatSimTime(input.realS)} real time)` },
       rates('Departures', score.departures),
@@ -157,7 +170,16 @@ export function reportFrom(input: ReportInput): Report {
 /** The report for an ended session; null while it runs. */
 export function sessionReport(session: Session): Report | null {
   const outcome = sessionOutcome(session);
-  if (outcome === null) return null;
+  return outcome === null ? null : reportAsOf(session, outcome);
+}
+
+/** The report so far, for a session still being played (paused, on the page); null once it has ended. */
+export function reportSoFar(session: Session): Report | null {
+  return sessionOutcome(session) === null ? reportAsOf(session, { by: 'playing', tick: session.sim.world.tick }) : null;
+}
+
+/** Both reports, from the one set of figures: the sim's, as they stand. */
+function reportAsOf(session: Session, outcome: ReportInput['outcome']): Report {
   const sim = session.sim;
   const missed = getMissedReleases(sim);
   const crossings = getUnauthorizedCrossings(sim);
@@ -165,7 +187,7 @@ export function sessionReport(session: Session): Report | null {
   const tows = getTows(sim);
   return reportFrom({
     outcome,
-    score: getScore(session.sim, session.openedTick),
+    score: getScore(sim, session.openedTick),
     openedTick: session.openedTick,
     realS: session.realS,
     unauthorizedCrossings: crossings.length,
