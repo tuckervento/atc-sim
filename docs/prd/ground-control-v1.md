@@ -259,9 +259,9 @@ Q picked layout **C** (map, flight strips, status bar and radio log), with the r
   - release time, and any delay or restriction flag
   - for arrivals, gate status (assigned, occupied, open)
   - crossing-request state
-- A strip shows the instruction as the game understood the player, never the pilot's readback. Pilot mistakes have to be caught by ear. A mishearing by the game can show up on the strip, which is fair, since that one is the game's fault.
+- A strip shows the instruction as the game understood the player, never the pilot's readback. A pilot's mistake is caught by ear, or by seeing that the card or the map's route differs from the strip. A mishearing by the game can show up on the strip, which is fair, since that one is the game's fault.
 - **Until strips are built, a panel card per selected aircraft** shows what it's doing, who it's talking to, where it is, its instructions, and what it's waiting on and for how long. **[Q]** (2026-11-23)
-  - **Open for Phase 3:** the card shows the instructions as the pilot understood them (Q's playtest note). That's the same as the player's today, but once pilots make mistakes (§4.6) it would show the mistake, which the strip rule above keeps off the screen.
+  - **The card shows the instructions as the pilot understood them,** and the selected aircraft's route on the map follows them, so both show a pilot's mistake (§4.6). **[Q]** (2026-12-16)
 
 **Status bar:** ATIS letter, game clock, active runway configuration, pending tower requests, traffic-flow notices (e.g. "GROUND STOP ATL"), and the live departure and arrival counts. **[Proposal]**
 
